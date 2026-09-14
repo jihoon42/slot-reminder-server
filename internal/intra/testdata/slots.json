@@ -1,0 +1,4652 @@
+[
+ {
+  "id": 7000001,
+  "begin_at": "2026-01-19T02:30:00.000Z",
+  "end_at": "2026-01-19T02:45:00.000Z",
+  "scale_team": {
+   "id": 9000039,
+   "scale_id": 55193,
+   "comment": "(redacted)",
+   "created_at": "2026-01-19T01:52:07.062Z",
+   "updated_at": "2026-01-19T03:19:09.201Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-01-19T02:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100017,
+     "login": "user17",
+     "url": "https://api.intra.42.fr/v2/users/user17"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-19T03:07:30.801Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000002,
+  "begin_at": "2026-01-19T02:45:00.000Z",
+  "end_at": "2026-01-19T03:00:00.000Z",
+  "scale_team": {
+   "id": 9000039,
+   "scale_id": 55193,
+   "comment": "(redacted)",
+   "created_at": "2026-01-19T01:52:07.062Z",
+   "updated_at": "2026-01-19T03:19:09.201Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-01-19T02:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100017,
+     "login": "user17",
+     "url": "https://api.intra.42.fr/v2/users/user17"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-19T03:07:30.801Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000003,
+  "begin_at": "2026-01-21T03:30:00.000Z",
+  "end_at": "2026-01-21T03:45:00.000Z",
+  "scale_team": {
+   "id": 9000035,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-01-21T02:49:55.139Z",
+   "updated_at": "2026-01-21T04:15:19.337Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-21T03:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100028,
+     "login": "user28",
+     "url": "https://api.intra.42.fr/v2/users/user28"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-21T04:09:22.539Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000004,
+  "begin_at": "2026-01-21T03:45:00.000Z",
+  "end_at": "2026-01-21T04:00:00.000Z",
+  "scale_team": {
+   "id": 9000035,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-01-21T02:49:55.139Z",
+   "updated_at": "2026-01-21T04:15:19.337Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-21T03:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100028,
+     "login": "user28",
+     "url": "https://api.intra.42.fr/v2/users/user28"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-21T04:09:22.539Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000005,
+  "begin_at": "2026-01-21T13:15:00.000Z",
+  "end_at": "2026-01-21T13:30:00.000Z",
+  "scale_team": {
+   "id": 9000031,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-01-21T12:43:57.661Z",
+   "updated_at": "2026-01-21T14:23:17.590Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-21T13:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100008,
+     "login": "user08",
+     "url": "https://api.intra.42.fr/v2/users/user08"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-21T14:17:45.326Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000006,
+  "begin_at": "2026-01-21T13:30:00.000Z",
+  "end_at": "2026-01-21T13:45:00.000Z",
+  "scale_team": {
+   "id": 9000031,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-01-21T12:43:57.661Z",
+   "updated_at": "2026-01-21T14:23:17.590Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-21T13:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100008,
+     "login": "user08",
+     "url": "https://api.intra.42.fr/v2/users/user08"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-21T14:17:45.326Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000007,
+  "begin_at": "2026-01-24T16:30:00.000Z",
+  "end_at": "2026-01-24T16:45:00.000Z",
+  "scale_team": {
+   "id": 9000024,
+   "scale_id": 57543,
+   "comment": "(redacted)",
+   "created_at": "2026-01-24T14:47:11.406Z",
+   "updated_at": "2026-01-24T18:17:36.443Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-24T16:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100023,
+     "login": "user23",
+     "url": "https://api.intra.42.fr/v2/users/user23"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-24T17:43:25.836Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000008,
+  "begin_at": "2026-01-24T16:45:00.000Z",
+  "end_at": "2026-01-24T17:00:00.000Z",
+  "scale_team": {
+   "id": 9000024,
+   "scale_id": 57543,
+   "comment": "(redacted)",
+   "created_at": "2026-01-24T14:47:11.406Z",
+   "updated_at": "2026-01-24T18:17:36.443Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-24T16:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100023,
+     "login": "user23",
+     "url": "https://api.intra.42.fr/v2/users/user23"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-24T17:43:25.836Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000009,
+  "begin_at": "2026-01-24T17:00:00.000Z",
+  "end_at": "2026-01-24T17:15:00.000Z",
+  "scale_team": {
+   "id": 9000024,
+   "scale_id": 57543,
+   "comment": "(redacted)",
+   "created_at": "2026-01-24T14:47:11.406Z",
+   "updated_at": "2026-01-24T18:17:36.443Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-24T16:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100023,
+     "login": "user23",
+     "url": "https://api.intra.42.fr/v2/users/user23"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-24T17:43:25.836Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000010,
+  "begin_at": "2026-01-24T17:15:00.000Z",
+  "end_at": "2026-01-24T17:30:00.000Z",
+  "scale_team": {
+   "id": 9000024,
+   "scale_id": 57543,
+   "comment": "(redacted)",
+   "created_at": "2026-01-24T14:47:11.406Z",
+   "updated_at": "2026-01-24T18:17:36.443Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-01-24T16:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100023,
+     "login": "user23",
+     "url": "https://api.intra.42.fr/v2/users/user23"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-01-24T17:43:25.836Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000011,
+  "begin_at": "2026-03-06T12:30:00.000Z",
+  "end_at": "2026-03-06T12:45:00.000Z",
+  "scale_team": {
+   "id": 9000023,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-06T11:54:43.817Z",
+   "updated_at": "2026-03-06T14:10:25.723Z",
+   "feedback": "(redacted)",
+   "final_mark": 110,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-06T12:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100022,
+     "login": "user22",
+     "url": "https://api.intra.42.fr/v2/users/user22"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-06T14:01:04.494Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000012,
+  "begin_at": "2026-03-06T12:45:00.000Z",
+  "end_at": "2026-03-06T13:00:00.000Z",
+  "scale_team": {
+   "id": 9000023,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-06T11:54:43.817Z",
+   "updated_at": "2026-03-06T14:10:25.723Z",
+   "feedback": "(redacted)",
+   "final_mark": 110,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-06T12:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100022,
+     "login": "user22",
+     "url": "https://api.intra.42.fr/v2/users/user22"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-06T14:01:04.494Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000013,
+  "begin_at": "2026-03-06T13:00:00.000Z",
+  "end_at": "2026-03-06T13:15:00.000Z",
+  "scale_team": {
+   "id": 9000023,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-06T11:54:43.817Z",
+   "updated_at": "2026-03-06T14:10:25.723Z",
+   "feedback": "(redacted)",
+   "final_mark": 110,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-06T12:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100022,
+     "login": "user22",
+     "url": "https://api.intra.42.fr/v2/users/user22"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-06T14:01:04.494Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000014,
+  "begin_at": "2026-03-06T13:15:00.000Z",
+  "end_at": "2026-03-06T13:30:00.000Z",
+  "scale_team": {
+   "id": 9000023,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-06T11:54:43.817Z",
+   "updated_at": "2026-03-06T14:10:25.723Z",
+   "feedback": "(redacted)",
+   "final_mark": 110,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-06T12:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100022,
+     "login": "user22",
+     "url": "https://api.intra.42.fr/v2/users/user22"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-06T14:01:04.494Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000015,
+  "begin_at": "2026-03-07T09:30:00.000Z",
+  "end_at": "2026-03-07T09:45:00.000Z",
+  "scale_team": {
+   "id": 9000022,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-03-07T08:51:04.879Z",
+   "updated_at": "2026-03-07T10:35:37.096Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-07T09:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100021,
+     "login": "user21",
+     "url": "https://api.intra.42.fr/v2/users/user21"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-07T10:27:18.350Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000016,
+  "begin_at": "2026-03-07T09:45:00.000Z",
+  "end_at": "2026-03-07T10:00:00.000Z",
+  "scale_team": {
+   "id": 9000022,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-03-07T08:51:04.879Z",
+   "updated_at": "2026-03-07T10:35:37.096Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-07T09:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100021,
+     "login": "user21",
+     "url": "https://api.intra.42.fr/v2/users/user21"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-07T10:27:18.350Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000017,
+  "begin_at": "2026-03-11T22:15:00.000Z",
+  "end_at": "2026-03-11T22:30:00.000Z",
+  "scale_team": {
+   "id": 9000021,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-11T09:05:41.897Z",
+   "updated_at": "2026-03-11T23:42:29.544Z",
+   "feedback": "(redacted)",
+   "final_mark": 115,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-11T22:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100020,
+     "login": "user20",
+     "url": "https://api.intra.42.fr/v2/users/user20"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-11T23:41:01.543Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000018,
+  "begin_at": "2026-03-11T22:30:00.000Z",
+  "end_at": "2026-03-11T22:45:00.000Z",
+  "scale_team": {
+   "id": 9000021,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-11T09:05:41.897Z",
+   "updated_at": "2026-03-11T23:42:29.544Z",
+   "feedback": "(redacted)",
+   "final_mark": 115,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-11T22:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100020,
+     "login": "user20",
+     "url": "https://api.intra.42.fr/v2/users/user20"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-11T23:41:01.543Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000019,
+  "begin_at": "2026-03-11T22:45:00.000Z",
+  "end_at": "2026-03-11T23:00:00.000Z",
+  "scale_team": {
+   "id": 9000021,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-11T09:05:41.897Z",
+   "updated_at": "2026-03-11T23:42:29.544Z",
+   "feedback": "(redacted)",
+   "final_mark": 115,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-11T22:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100020,
+     "login": "user20",
+     "url": "https://api.intra.42.fr/v2/users/user20"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-11T23:41:01.543Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000020,
+  "begin_at": "2026-03-11T23:00:00.000Z",
+  "end_at": "2026-03-11T23:15:00.000Z",
+  "scale_team": {
+   "id": 9000021,
+   "scale_id": 58789,
+   "comment": "(redacted)",
+   "created_at": "2026-03-11T09:05:41.897Z",
+   "updated_at": "2026-03-11T23:42:29.544Z",
+   "feedback": "(redacted)",
+   "final_mark": 115,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-03-11T22:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100020,
+     "login": "user20",
+     "url": "https://api.intra.42.fr/v2/users/user20"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-03-11T23:41:01.543Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000021,
+  "begin_at": "2026-05-08T22:00:00.000Z",
+  "end_at": "2026-05-08T22:15:00.000Z",
+  "scale_team": {
+   "id": 9000011,
+   "scale_id": 58787,
+   "comment": "(redacted)",
+   "created_at": "2026-05-08T18:21:06.236Z",
+   "updated_at": "2026-05-08T23:16:16.259Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-08T22:00:00.000Z",
+   "correcteds": [
+    {
+     "id": 100013,
+     "login": "user13",
+     "url": "https://api.intra.42.fr/v2/users/user13"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-08T23:09:10.073Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000022,
+  "begin_at": "2026-05-08T22:15:00.000Z",
+  "end_at": "2026-05-08T22:30:00.000Z",
+  "scale_team": {
+   "id": 9000011,
+   "scale_id": 58787,
+   "comment": "(redacted)",
+   "created_at": "2026-05-08T18:21:06.236Z",
+   "updated_at": "2026-05-08T23:16:16.259Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-08T22:00:00.000Z",
+   "correcteds": [
+    {
+     "id": 100013,
+     "login": "user13",
+     "url": "https://api.intra.42.fr/v2/users/user13"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-08T23:09:10.073Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000023,
+  "begin_at": "2026-05-21T18:30:00.000Z",
+  "end_at": "2026-05-21T18:45:00.000Z",
+  "scale_team": {
+   "id": 9000010,
+   "scale_id": 57531,
+   "comment": "(redacted)",
+   "created_at": "2026-05-21T17:34:37.694Z",
+   "updated_at": "2026-05-21T19:48:59.240Z",
+   "feedback": "(redacted)",
+   "final_mark": 96,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-21T18:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100012,
+     "login": "user12",
+     "url": "https://api.intra.42.fr/v2/users/user12"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-21T19:20:24.478Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000024,
+  "begin_at": "2026-05-21T18:45:00.000Z",
+  "end_at": "2026-05-21T19:00:00.000Z",
+  "scale_team": {
+   "id": 9000010,
+   "scale_id": 57531,
+   "comment": "(redacted)",
+   "created_at": "2026-05-21T17:34:37.694Z",
+   "updated_at": "2026-05-21T19:48:59.240Z",
+   "feedback": "(redacted)",
+   "final_mark": 96,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-21T18:30:00.000Z",
+   "correcteds": [
+    {
+     "id": 100012,
+     "login": "user12",
+     "url": "https://api.intra.42.fr/v2/users/user12"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-21T19:20:24.478Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000025,
+  "begin_at": "2026-05-24T10:45:00.000Z",
+  "end_at": "2026-05-24T11:00:00.000Z",
+  "scale_team": {
+   "id": 9000009,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-05-24T10:09:19.921Z",
+   "updated_at": "2026-05-24T11:24:34.231Z",
+   "feedback": "(redacted)",
+   "final_mark": 125,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-24T10:45:00.000Z",
+   "correcteds": [
+    {
+     "id": 100011,
+     "login": "user11",
+     "url": "https://api.intra.42.fr/v2/users/user11"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-24T11:18:12.111Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000026,
+  "begin_at": "2026-05-24T11:00:00.000Z",
+  "end_at": "2026-05-24T11:15:00.000Z",
+  "scale_team": {
+   "id": 9000009,
+   "scale_id": 57523,
+   "comment": "(redacted)",
+   "created_at": "2026-05-24T10:09:19.921Z",
+   "updated_at": "2026-05-24T11:24:34.231Z",
+   "feedback": "(redacted)",
+   "final_mark": 125,
+   "flag": {
+    "id": 9,
+    "name": "Outstanding project",
+    "positive": true,
+    "icon": "star-1",
+    "created_at": "2017-05-18T14:07:37.380Z",
+    "updated_at": "2017-05-18T14:12:07.415Z"
+   },
+   "begin_at": "2026-05-24T10:45:00.000Z",
+   "correcteds": [
+    {
+     "id": 100011,
+     "login": "user11",
+     "url": "https://api.intra.42.fr/v2/users/user11"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-05-24T11:18:12.111Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000027,
+  "begin_at": "2026-08-08T09:15:00.000Z",
+  "end_at": "2026-08-08T09:30:00.000Z",
+  "scale_team": {
+   "id": 9000005,
+   "scale_id": 57525,
+   "comment": "(redacted)",
+   "created_at": "2026-08-08T08:34:40.932Z",
+   "updated_at": "2026-08-08T09:45:22.727Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-08-08T09:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100006,
+     "login": "user06",
+     "url": "https://api.intra.42.fr/v2/users/user06"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-08-08T09:41:21.035Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000028,
+  "begin_at": "2026-08-08T09:30:00.000Z",
+  "end_at": "2026-08-08T09:45:00.000Z",
+  "scale_team": {
+   "id": 9000005,
+   "scale_id": 57525,
+   "comment": "(redacted)",
+   "created_at": "2026-08-08T08:34:40.932Z",
+   "updated_at": "2026-08-08T09:45:22.727Z",
+   "feedback": "(redacted)",
+   "final_mark": 100,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-08-08T09:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100006,
+     "login": "user06",
+     "url": "https://api.intra.42.fr/v2/users/user06"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-08-08T09:41:21.035Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000029,
+  "begin_at": "2026-08-08T10:30:00.000Z",
+  "end_at": "2026-08-08T10:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000030,
+  "begin_at": "2026-08-08T10:45:00.000Z",
+  "end_at": "2026-08-08T11:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000031,
+  "begin_at": "2026-08-08T11:15:00.000Z",
+  "end_at": "2026-08-08T11:30:00.000Z",
+  "scale_team": {
+   "id": 9000004,
+   "scale_id": 57525,
+   "comment": "(redacted)",
+   "created_at": "2026-08-08T10:33:40.033Z",
+   "updated_at": "2026-08-08T12:07:46.989Z",
+   "feedback": "(redacted)",
+   "final_mark": 0,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-08-08T11:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100005,
+     "login": "user05",
+     "url": "https://api.intra.42.fr/v2/users/user05"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-08-08T11:59:40.429Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000032,
+  "begin_at": "2026-08-08T11:30:00.000Z",
+  "end_at": "2026-08-08T11:45:00.000Z",
+  "scale_team": {
+   "id": 9000004,
+   "scale_id": 57525,
+   "comment": "(redacted)",
+   "created_at": "2026-08-08T10:33:40.033Z",
+   "updated_at": "2026-08-08T12:07:46.989Z",
+   "feedback": "(redacted)",
+   "final_mark": 0,
+   "flag": {
+    "id": 1,
+    "name": "Ok",
+    "positive": true,
+    "icon": "check-4",
+    "created_at": "2015-09-14T23:06:52.000Z",
+    "updated_at": "2015-09-14T23:06:52.000Z"
+   },
+   "begin_at": "2026-08-08T11:15:00.000Z",
+   "correcteds": [
+    {
+     "id": 100005,
+     "login": "user05",
+     "url": "https://api.intra.42.fr/v2/users/user05"
+    }
+   ],
+   "corrector": {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   },
+   "truant": {},
+   "filled_at": "2026-08-08T11:59:40.429Z",
+   "questions_with_answers": []
+  },
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000033,
+  "begin_at": "2026-08-08T12:30:00.000Z",
+  "end_at": "2026-08-08T12:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000034,
+  "begin_at": "2026-08-08T12:45:00.000Z",
+  "end_at": "2026-08-08T13:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000035,
+  "begin_at": "2026-08-08T13:00:00.000Z",
+  "end_at": "2026-08-08T13:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000036,
+  "begin_at": "2026-08-08T13:15:00.000Z",
+  "end_at": "2026-08-08T13:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000037,
+  "begin_at": "2026-08-08T13:30:00.000Z",
+  "end_at": "2026-08-08T13:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000038,
+  "begin_at": "2026-08-08T13:45:00.000Z",
+  "end_at": "2026-08-08T14:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000039,
+  "begin_at": "2026-08-08T14:00:00.000Z",
+  "end_at": "2026-08-08T14:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000040,
+  "begin_at": "2026-08-08T14:15:00.000Z",
+  "end_at": "2026-08-08T14:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000041,
+  "begin_at": "2026-08-08T14:30:00.000Z",
+  "end_at": "2026-08-08T14:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000042,
+  "begin_at": "2026-08-08T14:45:00.000Z",
+  "end_at": "2026-08-08T15:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000043,
+  "begin_at": "2026-08-08T15:00:00.000Z",
+  "end_at": "2026-08-08T15:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000044,
+  "begin_at": "2026-08-08T15:15:00.000Z",
+  "end_at": "2026-08-08T15:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000045,
+  "begin_at": "2026-08-08T15:30:00.000Z",
+  "end_at": "2026-08-08T15:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000046,
+  "begin_at": "2026-08-08T15:45:00.000Z",
+  "end_at": "2026-08-08T16:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000047,
+  "begin_at": "2026-08-08T16:00:00.000Z",
+  "end_at": "2026-08-08T16:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000048,
+  "begin_at": "2026-08-08T16:15:00.000Z",
+  "end_at": "2026-08-08T16:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000049,
+  "begin_at": "2026-08-08T16:30:00.000Z",
+  "end_at": "2026-08-08T16:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000050,
+  "begin_at": "2026-08-08T16:45:00.000Z",
+  "end_at": "2026-08-08T17:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000051,
+  "begin_at": "2026-08-08T17:00:00.000Z",
+  "end_at": "2026-08-08T17:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000052,
+  "begin_at": "2026-08-08T17:15:00.000Z",
+  "end_at": "2026-08-08T17:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000053,
+  "begin_at": "2026-08-08T17:30:00.000Z",
+  "end_at": "2026-08-08T17:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000054,
+  "begin_at": "2026-08-08T17:45:00.000Z",
+  "end_at": "2026-08-08T18:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000055,
+  "begin_at": "2026-09-10T07:00:00.000Z",
+  "end_at": "2026-09-10T07:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000056,
+  "begin_at": "2026-09-10T07:15:00.000Z",
+  "end_at": "2026-09-10T07:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000057,
+  "begin_at": "2026-09-10T07:30:00.000Z",
+  "end_at": "2026-09-10T07:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000058,
+  "begin_at": "2026-09-10T07:45:00.000Z",
+  "end_at": "2026-09-10T08:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000059,
+  "begin_at": "2026-09-10T08:30:00.000Z",
+  "end_at": "2026-09-10T08:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000060,
+  "begin_at": "2026-09-10T08:45:00.000Z",
+  "end_at": "2026-09-10T09:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000061,
+  "begin_at": "2026-09-10T09:00:00.000Z",
+  "end_at": "2026-09-10T09:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000062,
+  "begin_at": "2026-09-10T09:15:00.000Z",
+  "end_at": "2026-09-10T09:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000063,
+  "begin_at": "2026-09-10T10:00:00.000Z",
+  "end_at": "2026-09-10T10:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000064,
+  "begin_at": "2026-09-10T10:15:00.000Z",
+  "end_at": "2026-09-10T10:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000065,
+  "begin_at": "2026-09-10T10:30:00.000Z",
+  "end_at": "2026-09-10T10:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000066,
+  "begin_at": "2026-09-10T10:45:00.000Z",
+  "end_at": "2026-09-10T11:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000067,
+  "begin_at": "2026-09-10T11:30:00.000Z",
+  "end_at": "2026-09-10T11:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000068,
+  "begin_at": "2026-09-10T11:45:00.000Z",
+  "end_at": "2026-09-10T12:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000069,
+  "begin_at": "2026-09-10T12:00:00.000Z",
+  "end_at": "2026-09-10T12:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000070,
+  "begin_at": "2026-09-10T12:15:00.000Z",
+  "end_at": "2026-09-10T12:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000071,
+  "begin_at": "2026-09-10T13:00:00.000Z",
+  "end_at": "2026-09-10T13:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000072,
+  "begin_at": "2026-09-10T13:15:00.000Z",
+  "end_at": "2026-09-10T13:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000073,
+  "begin_at": "2026-09-10T13:30:00.000Z",
+  "end_at": "2026-09-10T13:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000074,
+  "begin_at": "2026-09-10T13:45:00.000Z",
+  "end_at": "2026-09-10T14:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000075,
+  "begin_at": "2026-09-18T08:00:00.000Z",
+  "end_at": "2026-09-18T08:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000076,
+  "begin_at": "2026-09-18T08:15:00.000Z",
+  "end_at": "2026-09-18T08:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000077,
+  "begin_at": "2026-09-18T08:30:00.000Z",
+  "end_at": "2026-09-18T08:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000078,
+  "begin_at": "2026-09-18T08:45:00.000Z",
+  "end_at": "2026-09-18T09:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000079,
+  "begin_at": "2026-09-18T09:00:00.000Z",
+  "end_at": "2026-09-18T09:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000080,
+  "begin_at": "2026-09-18T09:15:00.000Z",
+  "end_at": "2026-09-18T09:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000081,
+  "begin_at": "2026-09-18T09:30:00.000Z",
+  "end_at": "2026-09-18T09:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000082,
+  "begin_at": "2026-09-18T09:45:00.000Z",
+  "end_at": "2026-09-18T10:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000083,
+  "begin_at": "2026-09-19T08:00:00.000Z",
+  "end_at": "2026-09-19T08:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000084,
+  "begin_at": "2026-09-19T08:15:00.000Z",
+  "end_at": "2026-09-19T08:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000085,
+  "begin_at": "2026-09-19T08:30:00.000Z",
+  "end_at": "2026-09-19T08:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000086,
+  "begin_at": "2026-09-19T08:45:00.000Z",
+  "end_at": "2026-09-19T09:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000087,
+  "begin_at": "2026-09-19T09:00:00.000Z",
+  "end_at": "2026-09-19T09:15:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000088,
+  "begin_at": "2026-09-19T09:15:00.000Z",
+  "end_at": "2026-09-19T09:30:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000089,
+  "begin_at": "2026-09-19T09:30:00.000Z",
+  "end_at": "2026-09-19T09:45:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ },
+ {
+  "id": 7000090,
+  "begin_at": "2026-09-19T09:45:00.000Z",
+  "end_at": "2026-09-19T10:00:00.000Z",
+  "scale_team": null,
+  "user": {
+   "id": 100001,
+   "email": "user01@example.com",
+   "login": "user01",
+   "first_name": "User",
+   "last_name": "01",
+   "usual_full_name": "User 01",
+   "usual_first_name": null,
+   "url": "https://api.intra.42.fr/v2/users/user01",
+   "phone": "hidden",
+   "displayname": "User 01",
+   "kind": "student",
+   "image": {
+    "link": "https://cdn.example.com/users/user01.jpg",
+    "versions": {
+     "large": "https://cdn.example.com/users/large/user01.jpg",
+     "medium": "https://cdn.example.com/users/medium/user01.jpg",
+     "small": "https://cdn.example.com/users/small/user01.jpg",
+     "micro": "https://cdn.example.com/users/micro/user01.jpg"
+    }
+   },
+   "staff?": false,
+   "correction_point": 0,
+   "pool_month": null,
+   "pool_year": null,
+   "location": null,
+   "wallet": 0,
+   "anonymize_date": null,
+   "data_erasure_date": null,
+   "created_at": null,
+   "updated_at": null,
+   "alumnized_at": null,
+   "alumni?": false,
+   "active?": true
+  }
+ }
+]

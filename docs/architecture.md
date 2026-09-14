@@ -1,6 +1,6 @@
 # 42 슬롯 리마인더 — 서버 아키텍처 v0.1
 
-작성일: 2026-09-14 · 전제: `docs/data-model.md` v0.1, `api/openapi.yaml` 0.1.0 · 스택: Go 1.26 (goose v3.28 이 요구), net/http + chi, pgx + sqlc + goose, oapi-codegen, x/oauth2, x/time/rate, log/slog, sideshow/apns2, firebase-admin-go, golang-ical
+작성일: 2026-09-14 · 전제: `docs/data-model.md` v0.1, `api/openapi.yaml` 0.1.0 · 스택: Go 1.26 (goose v3.28 이 요구), net/http + chi, pgx + sqlc + goose, oapi-codegen, log/slog, sideshow/apns2, firebase-admin-go, golang-ical (42 클라이언트는 표준 라이브러리만)
 
 ## 1. 목표와 제약
 
@@ -113,7 +113,7 @@ sync ─▶ intra, notify(plan), dbgen, store
 notify.dispatch ─▶ apns, fcm, dbgen, store
 auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
 schedule, notify.plan ─▶ (dbgen 타입만; DB·네트워크 없음)
-intra ─▶ (표준 라이브러리 + x/oauth2 + x/time/rate)
+intra ─▶ (표준 라이브러리만)
 ```
 
 `sync`가 `api`를 모르고, `api`가 `sync`를 모른다. 앱이 "지금 동기화해 줘"라고 하면 `api`는 `sync_states.next_sync_at`을 당겨 놓을 뿐이고, 워커가 다음 틱에 집어 간다. 둘 사이의 유일한 통로는 DB다.
@@ -122,14 +122,14 @@ intra ─▶ (표준 라이브러리 + x/oauth2 + x/time/rate)
 
 ```go
 type Source interface {
-    Me(ctx) (User, error)
-    ScaleTeams(ctx, userID int64, from, to time.Time) ([]ScaleTeam, error) // /v2/users/{id}/scale_teams?range[begin_at]
-    Slots(ctx, from, to time.Time) ([]Slot, error)                          // /v2/me/slots?range[begin_at]
+    Me(ctx) (Me, error)
+    ScaleTeams(ctx, userID int64, from, to time.Time) (List[ScaleTeam], error) // /v2/users/{id}/scale_teams?range[begin_at]
+    Slots(ctx, from, to time.Time) (List[Slot], error)                          // /v2/me/slots?range[begin_at]
     Project(ctx, id int64) (Project, error)
 }
 ```
 
-실제 구현은 HTTP 클라이언트, 테스트 구현은 `intra-probe`가 저장한 raw JSON을 읽는 `FixtureSource`다. 엔진 테스트는 네트워크 없이 돈다(11절).
+`List[T]`는 항목과 `X-Total`, 그리고 페이지 상한에 잘렸는지(`Truncated`)를 함께 돌려준다 — 잘린 목록으로는 "사라진 것" 처리를 하면 안 되기 때문이다(5.2절 4단계). 실제 구현은 `Client.WithToken(token)`이 돌려주는 HTTP 클라이언트, 테스트 구현은 `intra-probe` 캡처를 익명화한 `testdata/`를 읽는 `intra.Fixture`다(호출 기록, 예약된 실패, `Shift`로 시각 이동). 엔진 테스트는 네트워크 없이 돈다(11절).
 
 ## 5. 핵심 흐름
 
@@ -189,7 +189,7 @@ sequenceDiagram
 엔진의 단계와 규칙:
 
 1. **토큰.** `access_token_expires_at - now < 5m`이면 먼저 refresh. 42 호출이 401을 돌려주면 refresh 한 번 후 재시도. refresh가 `invalid_grant`면 `intra_tokens.invalid_since`, `sync_states.paused_reason = 'token_invalid'`, `intra_token_invalid` 알림(하루 한 번 키) 후 종료. 새 토큰(액세스·리프레시 둘 다 — 리프레시 토큰도 회전한다)은 **응답을 받은 즉시 저장**한다. 프로브로 확인한 대로 42는 refresh 순간 옛 액세스 토큰을 무효화하므로, 저장에 실패하면 그 사용자는 재로그인해야 한다. refresh는 사용자당 직렬화한다(같은 사용자를 두 워커가 동시에 refresh하면 한쪽의 리프레시 토큰이 죽는다 — 리스가 그 보장이다).
-2. **수집.** 두 호출, 둘 다 `range[begin_at]`을 붙인다 — 슬롯은 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 평가는 `/v2/users/{id}/scale_teams`를 쓴다: `/v2/me/scale_teams`는 프로브에서 지난 평가를 전혀 주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 확인됐다. 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답의 페이지 수가 상한(3)을 넘으면 그 이후는 버리고 경고 로그 — 한 사용자가 300개 넘는 미래 평가나 슬롯 청크를 가질 일은 없다.
+2. **수집.** 두 호출, 둘 다 `range[begin_at]`을 붙인다 — 슬롯은 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 평가는 `/v2/users/{id}/scale_teams`를 쓴다: `/v2/me/scale_teams`는 프로브에서 지난 평가를 전혀 주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 확인됐다. 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답이 페이지 상한(5)을 넘으면 `List.Truncated`가 서고 경고 로그가 남는다 — 그 목록으로는 4단계(사라진 것)를 건너뛴다. 500청크는 30일 안에 125시간을 여는 양이라 실제로는 닿지 않는다.
 3. **관찰 집합 → DB.** 각 scale_team에 대해 project 확인(모르면 `Project(id)` 호출 1회 후 캐시), 참여자 `intra_users` upsert, `UpsertEvaluation`(이전 `begin_at`이 돌아옴), 참여자 삭제 후 재삽입. 슬롯은 `UpsertSlot`. 여기까지 한 트랜잭션.
 4. **사라진 것.** `CancelVanishedEvaluations(user, syncStartedAt + 2m, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만** 실행한다 — 2단계가 실패하면 여기까지 오지 않는다.
 5. **이벤트.** 엔진이 만드는 이벤트는 넷: `EvaluationCreated{eval, role}`, `EvaluationCancelled{eval, role}`, `EvaluationRescheduled{eval, role, previousBegin}`, `TokenInvalid`. 슬롯에는 이벤트가 없다(창 리마인더는 상태로부터 계획된다).
@@ -244,11 +244,12 @@ sequenceDiagram
 
 ## 6. 42 API 클라이언트 (`internal/intra`)
 
-- 인터페이스는 4절의 `Source`. 실제 클라이언트는 사용자 토큰을 요청마다 받는다(`WithToken(ctx, token)`) — 클라이언트 인스턴스는 프로세스에 하나, 토큰은 사용자마다.
-- **레이트 리미터**: `x/time/rate`로 초당 버킷(2/s, burst 2)과 시간당 버킷(1200/h, burst 1200) 둘을 두고 둘 다 통과해야 호출한다. 여기에 429를 받으면 `Retry-After`(있으면) 또는 60초의 전역 쿨다운. `Budget() int`가 이번 시간의 남은 예산을 돌려주고, 스케줄러는 `Budget()/2 - 여유 20`명까지만 클레임한다. 예산은 프로세스 메모리이므로 재시작하면 0부터 세는데, 42 쪽 창(window)이 우리와 어긋나면 429가 나고 쿨다운이 흡수한다. 42는 응답마다 `X-Hourly-Ratelimit-Remaining`과 `X-Secondly-Ratelimit-Remaining`을 돌려주므로(프로브로 확인) 매 응답에서 로컬 계수기를 이 값으로 덮어쓴다 — 재시작 뒤에도 첫 응답 한 번이면 정확해진다.
-- **타입**: 42의 다형 필드를 명시적으로 표현한다. `corrector`/`correcteds`는 객체·배열 또는 문자열 `"invisible"`이므로 `Maybe[User]{Visible bool; User User}` 같은 타입에 커스텀 `UnmarshalJSON`(프로브에서 지난 평가 27건은 전부 객체였지만, 시작 전 상태는 미확인이라 유지). `scale.duration`은 초로 확인됐다 → 클라이언트 경계에서 `time.Duration`으로 바꿔 엔진은 단위를 모른다.
-- **페이지네이션**: `page[size]=100`, `page[number]` 반복, 상한 3. `X-Total`이 있으면 로그에 남긴다.
-- **픽스처**: `intra-probe`의 `raw/*.json`(이제 실제 scale_team 42건, 슬롯 500청크가 있다)을 `internal/intra/testdata/`로 옮겨 디코딩 테스트와 `FixtureSource`에 쓴다. 옮기기 전에 익명화 스크립트로 로그인·이름·이미지 URL을 치환한다(다른 학생 27명의 로그인이 들어 있다). 실제 응답 모양이 테스트에 박히므로 42가 필드를 바꾸면 테스트가 먼저 안다.
+- 인터페이스는 4절의 `Source`. `intra.New(clientID, secret)`으로 프로세스에 하나 만들고, 사용자 토큰은 `client.WithToken(token)`으로 묶어 `Source`를 얻는다 — 토큰이 갱신되면 다시 묶는다. 표준 라이브러리만 쓴다: OAuth는 `AuthorizeURL`·`Exchange`·`Refresh` 세 함수(리프레시 토큰 회전을 DB에 즉시 저장해야 하므로 `x/oauth2`의 자동 갱신은 오히려 방해다), 리미터는 응답 헤더로 보정해야 해서 직접 만들었다.
+- **에러 분류**: 모든 실패는 `*intra.Error{Kind, Op, Status, RetryAfter}`이고 `errors.Is(err, intra.ErrUnauthorized | ErrRateLimited | ErrTransient | ErrPermanent | ErrInvalidGrant)`로 분기한다. 401→Unauthorized, 429와 리미터 거부→RateLimited, 네트워크·5xx→Transient, 그 밖의 4xx와 디코딩 실패→Permanent, 토큰 엔드포인트의 `invalid_grant`→InvalidGrant. 에러 문자열에 토큰은 들어가지 않는다.
+- **레이트 리미터** (`intra.Limiter`): 초당 한도는 슬라이딩 윈도(1초 안에 시작 2회)로 예약제 — 호출자는 예약된 시각까지만 잔다. 시간당 한도는 로컬 계수기로 시작(1200)하고 응답의 `X-Hourly-Ratelimit-Remaining`으로 매번 덮어쓴다(재시작 뒤 첫 응답이면 정확). 계수기가 0이 되거나 429를 받으면 쿨다운(`Retry-After` > 시간당 잔여가 남았으면 1초(초당 한도) > 60초)에 들어가고, 그동안 `Acquire`는 자지 않고 `RetryAfter`를 담은 RateLimited 에러를 즉시 돌려준다 — 동기화는 빨리 실패하고 다음 틱에 재시도한다. 42는 리셋 시각을 알려주지 않으므로 쿨다운이 끝나면 **탐침 한 건**만 내보내고 그 응답 헤더로 시간이 넘어갔는지 안다. `Budget()`이 남은 예산이고 스케줄러는 `Budget()/2 - 여유 20`명까지만 클레임한다.
+- **타입**: 42의 다형 필드는 경계에서 평평하게 만든다. `corrector`는 객체 또는 `"invisible"`·null → `Corrector *UserRef` + `CorrectorHidden bool`, `correcteds`도 같은 식, `truant: {}`는 없음. `scale.duration`(초, 프로브 확인) → `time.Duration`과 `EndAt`. `/v2/me`는 email·phone·wallet을 포함하지만 `Me`에는 옮기지 않는다. id·`begin_at`·양수 `scale.duration`이 없는 scale_team은 디코딩 에러(Permanent)다 — 조용한 0이 끝나지 않는 평가가 되는 것보다 낫다.
+- **페이지네이션**: `page[size]=100`, `page[number]` 반복. `X-Total`이 있으면 그것으로 끝을 알고, 없으면 짧은 페이지로 안다. 상한은 5페이지(슬롯 500청크 = 30일 안에 125시간 열기)이고 넘치면 `Truncated`와 경고 로그. 프로브에서 본 헤더 `X-Page`/`X-Per-Page`/`X-Total`이 그대로 테스트 서버에도 있다.
+- **픽스처**: `scripts/anonymize_probe.py probe-out internal/intra/testdata`가 `intra-probe` 캡처(scale_team 42건, 슬롯 500청크 중 예약 30 + 빈 60)를 익명화한다: 사람은 id·로그인을 다시 매기고(user01…, 100001…) 이름·이메일·전화·이미지·코멘트·피드백·저장소 필드는 지우거나 가짜로, 사람에게 닿는 id(scale_team·team·slot)도 다시 매긴다. 원래 로그인이 하나라도 남으면 쓰기를 거부한다. `intra.LoadFixture`는 HTTP 클라이언트와 같은 디코더로 읽으므로 "픽스처가 읽히면 서버도 읽는다". 골든 테스트가 42건·15 corrector·27 corrected·30분 33건·60분 9건을 박아 두어 42가 응답 모양을 바꾸면 테스트가 먼저 안다.
 
 ## 7. 스케줄러
 
@@ -333,9 +334,9 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 
 ## 13. 다음 단계 (구현 순서)
 
-1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보.
-2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다.
-3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스).
+1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보. — 완료(두 항목은 예정된 평가가 생기면 재확인).
+2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다. — 완료.
+3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스). — 완료(6절).
 4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게).
 5. `sync` 엔진 + 스케줄러, 시나리오 테스트.
 6. `notify.Plan` → `Dispatch`(APNs 먼저, FCM 다음).

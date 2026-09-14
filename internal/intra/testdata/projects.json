@@ -1,0 +1,177 @@
+[
+ {
+  "id": 1255,
+  "name": "C Piscine Shell 00",
+  "slug": "c-piscine-shell-00"
+ },
+ {
+  "id": 1256,
+  "name": "C Piscine Shell 01",
+  "slug": "c-piscine-shell-01"
+ },
+ {
+  "id": 1257,
+  "name": "C Piscine C 00",
+  "slug": "c-piscine-c-00"
+ },
+ {
+  "id": 1258,
+  "name": "C Piscine C 01",
+  "slug": "c-piscine-c-01"
+ },
+ {
+  "id": 1259,
+  "name": "C Piscine C 02",
+  "slug": "c-piscine-c-02"
+ },
+ {
+  "id": 1260,
+  "name": "C Piscine C 03",
+  "slug": "c-piscine-c-03"
+ },
+ {
+  "id": 1261,
+  "name": "C Piscine C 04",
+  "slug": "c-piscine-c-04"
+ },
+ {
+  "id": 1262,
+  "name": "C Piscine C 05",
+  "slug": "c-piscine-c-05"
+ },
+ {
+  "id": 1263,
+  "name": "C Piscine C 06",
+  "slug": "c-piscine-c-06"
+ },
+ {
+  "id": 1264,
+  "name": "C Piscine C 08",
+  "slug": "c-piscine-c-08"
+ },
+ {
+  "id": 1265,
+  "name": "C Piscine C 09",
+  "slug": "c-piscine-c-09"
+ },
+ {
+  "id": 1270,
+  "name": "C Piscine C 07",
+  "slug": "c-piscine-c-07"
+ },
+ {
+  "id": 1301,
+  "name": "C Piscine Exam 00",
+  "slug": "c-piscine-exam-00"
+ },
+ {
+  "id": 1302,
+  "name": "C Piscine Exam 01",
+  "slug": "c-piscine-exam-01"
+ },
+ {
+  "id": 1303,
+  "name": "C Piscine Exam 02",
+  "slug": "c-piscine-exam-02"
+ },
+ {
+  "id": 1304,
+  "name": "C Piscine Final Exam",
+  "slug": "c-piscine-final-exam"
+ },
+ {
+  "id": 1305,
+  "name": "C Piscine BSQ",
+  "slug": "c-piscine-bsq"
+ },
+ {
+  "id": 1308,
+  "name": "C Piscine Rush 00",
+  "slug": "c-piscine-rush-00"
+ },
+ {
+  "id": 1309,
+  "name": "C Piscine Rush 02",
+  "slug": "c-piscine-rush-02"
+ },
+ {
+  "id": 1314,
+  "name": "Libft",
+  "slug": "42cursus-libft"
+ },
+ {
+  "id": 1316,
+  "name": "ft_printf",
+  "slug": "42cursus-ft_printf"
+ },
+ {
+  "id": 1320,
+  "name": "Exam Rank 02",
+  "slug": "exam-rank-02"
+ },
+ {
+  "id": 1321,
+  "name": "Exam Rank 03",
+  "slug": "exam-rank-03"
+ },
+ {
+  "id": 1322,
+  "name": "Exam Rank 04",
+  "slug": "exam-rank-04"
+ },
+ {
+  "id": 1326,
+  "name": "cub3d",
+  "slug": "cub3d"
+ },
+ {
+  "id": 1327,
+  "name": "get_next_line",
+  "slug": "42cursus-get_next_line"
+ },
+ {
+  "id": 1331,
+  "name": "minishell",
+  "slug": "42cursus-minishell"
+ },
+ {
+  "id": 1334,
+  "name": "Philosophers",
+  "slug": "42cursus-philosophers"
+ },
+ {
+  "id": 1338,
+  "name": "CPP Module 00",
+  "slug": "cpp-module-00"
+ },
+ {
+  "id": 1471,
+  "name": "push_swap",
+  "slug": "42cursus-push_swap"
+ },
+ {
+  "id": 1476,
+  "name": "fract-ol",
+  "slug": "42cursus-fract-ol"
+ },
+ {
+  "id": 1994,
+  "name": "Born2beroot",
+  "slug": "born2beroot"
+ },
+ {
+  "id": 2005,
+  "name": "minitalk",
+  "slug": "minitalk"
+ },
+ {
+  "id": 2007,
+  "name": "NetPractice",
+  "slug": "netpractice"
+ },
+ {
+  "id": 2315,
+  "name": "C-piscine-reloaded",
+  "slug": "c-piscine-reloaded"
+ }
+]

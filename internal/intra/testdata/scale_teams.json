@@ -1,0 +1,4874 @@
+[
+ {
+  "id": 9000001,
+  "scale_id": 68180,
+  "comment": "(redacted)",
+  "created_at": "2026-08-09T01:11:14.618Z",
+  "updated_at": "2026-08-09T08:27:30.194Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-08-09T04:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100002,
+   "login": "user02",
+   "url": "https://api.intra.42.fr/v2/users/user02"
+  },
+  "truant": {},
+  "filled_at": "2026-08-09T07:53:49.006Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 68180,
+   "evaluation_id": 9561,
+   "name": "scale 13.0",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-07-06T08:10:21.110Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000001,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000001",
+   "final_mark": 108,
+   "project_id": 1334,
+   "created_at": "2026-03-29T13:59:59.652Z",
+   "updated_at": "2026-08-09T08:27:30.894Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-29T13:59:59.689Z",
+   "closed_at": "2026-08-09T01:10:12.906Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000002,
+  "scale_id": 68180,
+  "comment": "(redacted)",
+  "created_at": "2026-08-09T01:14:44.626Z",
+  "updated_at": "2026-08-09T08:07:41.987Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-08-09T03:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100003,
+   "login": "user03",
+   "url": "https://api.intra.42.fr/v2/users/user03"
+  },
+  "truant": {},
+  "filled_at": "2026-08-09T05:48:15.264Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 68180,
+   "evaluation_id": 9561,
+   "name": "scale 13.0",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-07-06T08:10:21.110Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000001,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000001",
+   "final_mark": 108,
+   "project_id": 1334,
+   "created_at": "2026-03-29T13:59:59.652Z",
+   "updated_at": "2026-08-09T08:27:30.894Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-29T13:59:59.689Z",
+   "closed_at": "2026-08-09T01:10:12.906Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000003,
+  "scale_id": 68180,
+  "comment": "(redacted)",
+  "created_at": "2026-08-09T01:12:32.486Z",
+  "updated_at": "2026-08-09T08:17:20.264Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-08-09T01:45:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100004,
+   "login": "user04",
+   "url": "https://api.intra.42.fr/v2/users/user04"
+  },
+  "truant": {},
+  "filled_at": "2026-08-09T03:50:39.860Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 68180,
+   "evaluation_id": 9561,
+   "name": "scale 13.0",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-07-06T08:10:21.110Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000001,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000001",
+   "final_mark": 108,
+   "project_id": 1334,
+   "created_at": "2026-03-29T13:59:59.652Z",
+   "updated_at": "2026-08-09T08:27:30.894Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-29T13:59:59.689Z",
+   "closed_at": "2026-08-09T01:10:12.906Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000004,
+  "scale_id": 57525,
+  "comment": "(redacted)",
+  "created_at": "2026-08-08T10:33:40.033Z",
+  "updated_at": "2026-08-08T12:07:46.989Z",
+  "feedback": "(redacted)",
+  "final_mark": 0,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-08-08T11:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100005,
+    "login": "user05",
+    "url": "https://api.intra.42.fr/v2/users/user05"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-08-08T11:59:40.429Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57525,
+   "evaluation_id": 9537,
+   "name": "scale 14.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:39.407Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 6,
+     "name": "Norme",
+     "positive": false,
+     "icon": "receipt-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000002,
+   "name": "user05's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000002",
+   "final_mark": 0,
+   "project_id": 1327,
+   "created_at": "2026-08-06T13:47:26.816Z",
+   "updated_at": "2026-08-08T12:07:53.657Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100005,
+     "login": "user05",
+     "url": "https://api.intra.42.fr/v2/users/user05",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-08-06T13:47:26.879Z",
+   "closed_at": "2026-08-08T10:32:44.523Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000005,
+  "scale_id": 57525,
+  "comment": "(redacted)",
+  "created_at": "2026-08-08T08:34:40.932Z",
+  "updated_at": "2026-08-08T09:45:22.727Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-08-08T09:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100006,
+    "login": "user06",
+    "url": "https://api.intra.42.fr/v2/users/user06"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-08-08T09:41:21.035Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57525,
+   "evaluation_id": 9537,
+   "name": "scale 14.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:39.407Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 6,
+     "name": "Norme",
+     "positive": false,
+     "icon": "receipt-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000003,
+   "name": "user06's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000003",
+   "final_mark": 50,
+   "project_id": 1327,
+   "created_at": "2026-04-25T07:26:42.138Z",
+   "updated_at": "2026-08-08T10:40:00.089Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100006,
+     "login": "user06",
+     "url": "https://api.intra.42.fr/v2/users/user06",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-04-25T07:26:42.171Z",
+   "closed_at": "2026-08-08T07:20:41.738Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000006,
+  "scale_id": 59422,
+  "comment": "(redacted)",
+  "created_at": "2026-05-25T13:08:10.048Z",
+  "updated_at": "2026-05-25T16:45:04.072Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-05-25T14:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100007,
+    "login": "user07",
+    "url": "https://api.intra.42.fr/v2/users/user07"
+   },
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100008,
+   "login": "user08",
+   "url": "https://api.intra.42.fr/v2/users/user08"
+  },
+  "truant": {},
+  "filled_at": "2026-05-25T16:26:21.169Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 59422,
+   "evaluation_id": 9560,
+   "name": "scale 10.0 1782842171 nevwfkbly",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-20T01:20:46.909Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000004,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000004",
+   "final_mark": 98,
+   "project_id": 1331,
+   "created_at": "2026-05-19T05:50:29.436Z",
+   "updated_at": "2026-05-25T16:45:05.570Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100007,
+     "login": "user07",
+     "url": "https://api.intra.42.fr/v2/users/user07",
+     "leader": false,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    },
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-05-21T14:18:46.972Z",
+   "closed_at": "2026-05-25T02:35:48.169Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000007,
+  "scale_id": 59422,
+  "comment": "(redacted)",
+  "created_at": "2026-05-25T09:55:16.108Z",
+  "updated_at": "2026-05-25T12:02:29.042Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-05-25T10:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100007,
+    "login": "user07",
+    "url": "https://api.intra.42.fr/v2/users/user07"
+   },
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100009,
+   "login": "user09",
+   "url": "https://api.intra.42.fr/v2/users/user09"
+  },
+  "truant": {},
+  "filled_at": "2026-05-25T11:55:35.094Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 59422,
+   "evaluation_id": 9560,
+   "name": "scale 10.0 1782842171 nevwfkbly",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-20T01:20:46.909Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000004,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000004",
+   "final_mark": 98,
+   "project_id": 1331,
+   "created_at": "2026-05-19T05:50:29.436Z",
+   "updated_at": "2026-05-25T16:45:05.570Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100007,
+     "login": "user07",
+     "url": "https://api.intra.42.fr/v2/users/user07",
+     "leader": false,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    },
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-05-21T14:18:46.972Z",
+   "closed_at": "2026-05-25T02:35:48.169Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000008,
+  "scale_id": 59422,
+  "comment": "(redacted)",
+  "created_at": "2026-05-25T02:36:22.901Z",
+  "updated_at": "2026-05-25T09:49:27.143Z",
+  "feedback": "(redacted)",
+  "final_mark": 95,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-05-25T07:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100007,
+    "login": "user07",
+    "url": "https://api.intra.42.fr/v2/users/user07"
+   },
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100010,
+   "login": "user10",
+   "url": "https://api.intra.42.fr/v2/users/user10"
+  },
+  "truant": {},
+  "filled_at": "2026-05-25T09:31:22.421Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 59422,
+   "evaluation_id": 9560,
+   "name": "scale 10.0 1782842171 nevwfkbly",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-20T01:20:46.909Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000004,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000004",
+   "final_mark": 98,
+   "project_id": 1331,
+   "created_at": "2026-05-19T05:50:29.436Z",
+   "updated_at": "2026-05-25T16:45:05.570Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100007,
+     "login": "user07",
+     "url": "https://api.intra.42.fr/v2/users/user07",
+     "leader": false,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    },
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-05-21T14:18:46.972Z",
+   "closed_at": "2026-05-25T02:35:48.169Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000009,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-05-24T10:09:19.921Z",
+  "updated_at": "2026-05-24T11:24:34.231Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-05-24T10:45:00.000Z",
+  "correcteds": [
+   {
+    "id": 100011,
+    "login": "user11",
+    "url": "https://api.intra.42.fr/v2/users/user11"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-05-24T11:18:12.111Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000005,
+   "name": "user11's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000005",
+   "final_mark": 125,
+   "project_id": 1316,
+   "created_at": "2026-05-24T04:51:43.752Z",
+   "updated_at": "2026-05-24T11:28:48.454Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100011,
+     "login": "user11",
+     "url": "https://api.intra.42.fr/v2/users/user11",
+     "leader": true,
+     "occurrence": 2,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-05-24T04:51:43.797Z",
+   "closed_at": "2026-05-24T07:46:40.916Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000010,
+  "scale_id": 57531,
+  "comment": "(redacted)",
+  "created_at": "2026-05-21T17:34:37.694Z",
+  "updated_at": "2026-05-21T19:48:59.240Z",
+  "feedback": "(redacted)",
+  "final_mark": 96,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-05-21T18:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100012,
+    "login": "user12",
+    "url": "https://api.intra.42.fr/v2/users/user12"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-05-21T19:20:24.478Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57531,
+   "evaluation_id": 9562,
+   "name": "scale 10.1 1782841892 mphiboskf",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:52.468Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000006,
+   "name": "user12's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000006",
+   "final_mark": 97,
+   "project_id": 1471,
+   "created_at": "2026-01-31T00:30:06.301Z",
+   "updated_at": "2026-05-21T22:49:53.195Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100012,
+     "login": "user12",
+     "url": "https://api.intra.42.fr/v2/users/user12",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-31T00:30:06.336Z",
+   "closed_at": "2026-05-21T17:27:05.070Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000011,
+  "scale_id": 58787,
+  "comment": "(redacted)",
+  "created_at": "2026-05-08T18:21:06.236Z",
+  "updated_at": "2026-05-08T23:16:16.259Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-05-08T22:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100013,
+    "login": "user13",
+    "url": "https://api.intra.42.fr/v2/users/user13"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-05-08T23:09:10.073Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 58787,
+   "evaluation_id": 9518,
+   "name": "scale 19.2 1782839663 ksjmdbeco",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-10T01:03:57.926Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000007,
+   "name": "user13's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000007",
+   "final_mark": 52,
+   "project_id": 1314,
+   "created_at": "2026-04-01T03:15:22.696Z",
+   "updated_at": "2026-05-09T03:42:48.737Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100013,
+     "login": "user13",
+     "url": "https://api.intra.42.fr/v2/users/user13",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-04-01T03:15:22.734Z",
+   "closed_at": "2026-05-08T18:20:38.680Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000012,
+  "scale_id": 57902,
+  "comment": "(redacted)",
+  "created_at": "2026-03-29T07:14:42.082Z",
+  "updated_at": "2026-03-29T13:58:53.261Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-29T13:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100014,
+   "login": "user14",
+   "url": "https://api.intra.42.fr/v2/users/user14"
+  },
+  "truant": {},
+  "filled_at": "2026-03-29T13:49:38.898Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57902,
+   "evaluation_id": 9563,
+   "name": "scale 5.0 1782838134 mfrotpqku",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-26T09:04:11.765Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000008,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000008",
+   "final_mark": 125,
+   "project_id": 1476,
+   "created_at": "2026-03-24T06:03:12.451Z",
+   "updated_at": "2026-03-29T13:58:54.001Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-24T06:03:12.487Z",
+   "closed_at": "2026-03-29T02:31:42.584Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000013,
+  "scale_id": 57902,
+  "comment": "(redacted)",
+  "created_at": "2026-03-29T02:31:54.068Z",
+  "updated_at": "2026-03-29T12:41:50.302Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-29T11:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100015,
+   "login": "user15",
+   "url": "https://api.intra.42.fr/v2/users/user15"
+  },
+  "truant": {},
+  "filled_at": "2026-03-29T12:21:40.950Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57902,
+   "evaluation_id": 9563,
+   "name": "scale 5.0 1782838134 mfrotpqku",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-26T09:04:11.765Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000008,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000008",
+   "final_mark": 125,
+   "project_id": 1476,
+   "created_at": "2026-03-24T06:03:12.451Z",
+   "updated_at": "2026-03-29T13:58:54.001Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-24T06:03:12.487Z",
+   "closed_at": "2026-03-29T02:31:42.584Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000014,
+  "scale_id": 57902,
+  "comment": "(redacted)",
+  "created_at": "2026-03-29T05:30:28.738Z",
+  "updated_at": "2026-03-29T11:28:34.267Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-29T09:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100016,
+   "login": "user16",
+   "url": "https://api.intra.42.fr/v2/users/user16"
+  },
+  "truant": {},
+  "filled_at": "2026-03-29T10:04:21.118Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57902,
+   "evaluation_id": 9563,
+   "name": "scale 5.0 1782838134 mfrotpqku",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-26T09:04:11.765Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000008,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000008",
+   "final_mark": 125,
+   "project_id": 1476,
+   "created_at": "2026-03-24T06:03:12.451Z",
+   "updated_at": "2026-03-29T13:58:54.001Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-24T06:03:12.487Z",
+   "closed_at": "2026-03-29T02:31:42.584Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000015,
+  "scale_id": 57531,
+  "comment": "(redacted)",
+  "created_at": "2026-03-27T07:13:49.910Z",
+  "updated_at": "2026-03-27T14:46:40.118Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-27T14:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100017,
+   "login": "user17",
+   "url": "https://api.intra.42.fr/v2/users/user17"
+  },
+  "truant": {},
+  "filled_at": "2026-03-27T14:28:51.508Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57531,
+   "evaluation_id": 9562,
+   "name": "scale 10.1 1782841892 mphiboskf",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:52.468Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000009,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000009",
+   "final_mark": 125,
+   "project_id": 1471,
+   "created_at": "2026-01-26T14:03:21.509Z",
+   "updated_at": "2026-03-27T14:46:41.000Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-26T14:03:21.560Z",
+   "closed_at": "2026-03-25T19:38:16.808Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000016,
+  "scale_id": 57531,
+  "comment": "(redacted)",
+  "created_at": "2026-03-27T06:05:38.343Z",
+  "updated_at": "2026-03-27T14:43:15.040Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-27T13:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100012,
+   "login": "user12",
+   "url": "https://api.intra.42.fr/v2/users/user12"
+  },
+  "truant": {},
+  "filled_at": "2026-03-27T13:46:19.138Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57531,
+   "evaluation_id": 9562,
+   "name": "scale 10.1 1782841892 mphiboskf",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:52.468Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000009,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000009",
+   "final_mark": 125,
+   "project_id": 1471,
+   "created_at": "2026-01-26T14:03:21.509Z",
+   "updated_at": "2026-03-27T14:46:41.000Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-26T14:03:21.560Z",
+   "closed_at": "2026-03-25T19:38:16.808Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000017,
+  "scale_id": 57531,
+  "comment": "(redacted)",
+  "created_at": "2026-03-26T00:51:16.614Z",
+  "updated_at": "2026-03-27T14:37:31.135Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-27T12:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100015,
+   "login": "user15",
+   "url": "https://api.intra.42.fr/v2/users/user15"
+  },
+  "truant": {},
+  "filled_at": "2026-03-27T12:45:22.628Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57531,
+   "evaluation_id": 9562,
+   "name": "scale 10.1 1782841892 mphiboskf",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:52.468Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000009,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000009",
+   "final_mark": 125,
+   "project_id": 1471,
+   "created_at": "2026-01-26T14:03:21.509Z",
+   "updated_at": "2026-03-27T14:46:41.000Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-26T14:03:21.560Z",
+   "closed_at": "2026-03-25T19:38:16.808Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000018,
+  "scale_id": 57545,
+  "comment": "(redacted)",
+  "created_at": "2026-03-22T01:49:39.568Z",
+  "updated_at": "2026-03-22T05:51:02.294Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-03-22T05:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100018,
+   "login": "user18",
+   "url": "https://api.intra.42.fr/v2/users/user18"
+  },
+  "truant": {},
+  "filled_at": "2026-03-22T05:40:15.661Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57545,
+   "evaluation_id": 9542,
+   "name": "scale 5.0 1782842168 gxlfeacvp",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:58.701Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000010,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000010",
+   "final_mark": 125,
+   "project_id": 2005,
+   "created_at": "2026-03-04T05:54:09.794Z",
+   "updated_at": "2026-03-22T05:51:03.103Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-04T05:54:09.854Z",
+   "closed_at": "2026-03-21T19:10:08.516Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000019,
+  "scale_id": 57545,
+  "comment": "(redacted)",
+  "created_at": "2026-03-21T19:10:52.069Z",
+  "updated_at": "2026-03-22T05:46:46.602Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-22T03:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100019,
+   "login": "user19",
+   "url": "https://api.intra.42.fr/v2/users/user19"
+  },
+  "truant": {},
+  "filled_at": "2026-03-22T04:49:25.834Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57545,
+   "evaluation_id": 9542,
+   "name": "scale 5.0 1782842168 gxlfeacvp",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:58.701Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000010,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000010",
+   "final_mark": 125,
+   "project_id": 2005,
+   "created_at": "2026-03-04T05:54:09.794Z",
+   "updated_at": "2026-03-22T05:51:03.103Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-04T05:54:09.854Z",
+   "closed_at": "2026-03-21T19:10:08.516Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000020,
+  "scale_id": 57545,
+  "comment": "(redacted)",
+  "created_at": "2026-03-21T19:10:37.434Z",
+  "updated_at": "2026-03-22T03:27:58.481Z",
+  "feedback": "(redacted)",
+  "final_mark": 125,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-03-22T01:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100015,
+   "login": "user15",
+   "url": "https://api.intra.42.fr/v2/users/user15"
+  },
+  "truant": {},
+  "filled_at": "2026-03-22T03:06:49.740Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57545,
+   "evaluation_id": 9542,
+   "name": "scale 5.0 1782842168 gxlfeacvp",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:58.701Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000010,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000010",
+   "final_mark": 125,
+   "project_id": 2005,
+   "created_at": "2026-03-04T05:54:09.794Z",
+   "updated_at": "2026-03-22T05:51:03.103Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-04T05:54:09.854Z",
+   "closed_at": "2026-03-21T19:10:08.516Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000021,
+  "scale_id": 58789,
+  "comment": "(redacted)",
+  "created_at": "2026-03-11T09:05:41.897Z",
+  "updated_at": "2026-03-11T23:42:29.544Z",
+  "feedback": "(redacted)",
+  "final_mark": 115,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-03-11T22:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100020,
+    "login": "user20",
+    "url": "https://api.intra.42.fr/v2/users/user20"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-03-11T23:41:01.543Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 58789,
+   "evaluation_id": 9538,
+   "name": "scale 5.2 1782841988 rlhzbwgpo",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-10T01:05:46.601Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 7,
+     "name": "Cheat",
+     "positive": false,
+     "icon": "layers",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000011,
+   "name": "user20's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000011",
+   "final_mark": 115,
+   "project_id": 1994,
+   "created_at": "2026-02-28T08:25:04.599Z",
+   "updated_at": "2026-03-11T23:42:30.730Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100020,
+     "login": "user20",
+     "url": "https://api.intra.42.fr/v2/users/user20",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-02-28T08:25:04.648Z",
+   "closed_at": "2026-03-11T06:47:14.526Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000022,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-03-07T08:51:04.879Z",
+  "updated_at": "2026-03-07T10:35:37.096Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-03-07T09:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100021,
+    "login": "user21",
+    "url": "https://api.intra.42.fr/v2/users/user21"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-03-07T10:27:18.350Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000012,
+   "name": "user21's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000012",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-02-18T01:12:21.131Z",
+   "updated_at": "2026-03-07T12:16:28.656Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100021,
+     "login": "user21",
+     "url": "https://api.intra.42.fr/v2/users/user21",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-02-18T01:12:21.171Z",
+   "closed_at": "2026-03-07T07:43:43.373Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000023,
+  "scale_id": 58789,
+  "comment": "(redacted)",
+  "created_at": "2026-03-06T11:54:43.817Z",
+  "updated_at": "2026-03-06T14:10:25.723Z",
+  "feedback": "(redacted)",
+  "final_mark": 110,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-03-06T12:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100022,
+    "login": "user22",
+    "url": "https://api.intra.42.fr/v2/users/user22"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-03-06T14:01:04.494Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 58789,
+   "evaluation_id": 9538,
+   "name": "scale 5.2 1782841988 rlhzbwgpo",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-02-10T01:05:46.601Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 7,
+     "name": "Cheat",
+     "positive": false,
+     "icon": "layers",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000013,
+   "name": "user22's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000013",
+   "final_mark": 110,
+   "project_id": 1994,
+   "created_at": "2026-03-06T11:23:46.571Z",
+   "updated_at": "2026-03-06T18:36:16.733Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100022,
+     "login": "user22",
+     "url": "https://api.intra.42.fr/v2/users/user22",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-03-06T11:23:46.615Z",
+   "closed_at": "2026-03-06T11:46:56.892Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000024,
+  "scale_id": 57543,
+  "comment": "(redacted)",
+  "created_at": "2026-01-24T14:47:11.406Z",
+  "updated_at": "2026-01-24T18:17:36.443Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-24T16:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100023,
+    "login": "user23",
+    "url": "https://api.intra.42.fr/v2/users/user23"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-01-24T17:43:25.836Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57543,
+   "evaluation_id": 9538,
+   "name": "scale 5.1",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:52.822Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000014,
+   "name": "user23's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000014",
+   "final_mark": 100,
+   "project_id": 1994,
+   "created_at": "2026-01-24T10:14:15.256Z",
+   "updated_at": "2026-01-24T18:22:10.720Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100023,
+     "login": "user23",
+     "url": "https://api.intra.42.fr/v2/users/user23",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-24T10:14:15.310Z",
+   "closed_at": "2026-01-24T14:41:51.950Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000025,
+  "scale_id": 57543,
+  "comment": "(redacted)",
+  "created_at": "2026-01-24T12:25:51.939Z",
+  "updated_at": "2026-01-24T16:26:23.777Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-24T15:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100024,
+   "login": "user24",
+   "url": "https://api.intra.42.fr/v2/users/user24"
+  },
+  "truant": {},
+  "filled_at": "2026-01-24T16:18:11.476Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57543,
+   "evaluation_id": 9538,
+   "name": "scale 5.1",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:52.822Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000015,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000015",
+   "final_mark": 100,
+   "project_id": 1994,
+   "created_at": "2025-10-28T20:33:58.594Z",
+   "updated_at": "2026-01-24T16:26:24.388Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:58.625Z",
+   "closed_at": "2026-01-24T12:18:50.979Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000026,
+  "scale_id": 57543,
+  "comment": "(redacted)",
+  "created_at": "2026-01-24T12:28:56.146Z",
+  "updated_at": "2026-01-24T14:38:58.961Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-24T13:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100025,
+   "login": "user25",
+   "url": "https://api.intra.42.fr/v2/users/user25"
+  },
+  "truant": {},
+  "filled_at": "2026-01-24T14:11:41.079Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57543,
+   "evaluation_id": 9538,
+   "name": "scale 5.1",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:52.822Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000015,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000015",
+   "final_mark": 100,
+   "project_id": 1994,
+   "created_at": "2025-10-28T20:33:58.594Z",
+   "updated_at": "2026-01-24T16:26:24.388Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:58.625Z",
+   "closed_at": "2026-01-24T12:18:50.979Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000027,
+  "scale_id": 57543,
+  "comment": "(redacted)",
+  "created_at": "2026-01-24T12:18:59.022Z",
+  "updated_at": "2026-01-24T14:31:37.997Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-24T13:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100023,
+   "login": "user23",
+   "url": "https://api.intra.42.fr/v2/users/user23"
+  },
+  "truant": {},
+  "filled_at": "2026-01-24T13:06:37.755Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57543,
+   "evaluation_id": 9538,
+   "name": "scale 5.1",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:43:52.822Z",
+   "correction_number": 3,
+   "duration": 3600,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000015,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000015",
+   "final_mark": 100,
+   "project_id": 1994,
+   "created_at": "2025-10-28T20:33:58.594Z",
+   "updated_at": "2026-01-24T16:26:24.388Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:58.625Z",
+   "closed_at": "2026-01-24T12:18:50.979Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000028,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-01-22T10:12:25.532Z",
+  "updated_at": "2026-01-22T13:30:05.891Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-22T13:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100026,
+   "login": "user26",
+   "url": "https://api.intra.42.fr/v2/users/user26"
+  },
+  "truant": {},
+  "filled_at": "2026-01-22T13:25:53.731Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000016,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000016",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-20T17:05:13.619Z",
+   "updated_at": "2026-01-22T13:30:18.717Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-20T17:05:13.696Z",
+   "closed_at": "2026-01-22T10:11:24.417Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000029,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-01-22T10:11:52.465Z",
+  "updated_at": "2026-01-22T12:16:51.654Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-22T12:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100027,
+   "login": "user27",
+   "url": "https://api.intra.42.fr/v2/users/user27"
+  },
+  "truant": {},
+  "filled_at": "2026-01-22T12:14:00.173Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000016,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000016",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-20T17:05:13.619Z",
+   "updated_at": "2026-01-22T13:30:18.717Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-20T17:05:13.696Z",
+   "closed_at": "2026-01-22T10:11:24.417Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000030,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-01-22T10:11:34.402Z",
+  "updated_at": "2026-01-22T11:53:37.035Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-22T11:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100008,
+   "login": "user08",
+   "url": "https://api.intra.42.fr/v2/users/user08"
+  },
+  "truant": {},
+  "filled_at": "2026-01-22T11:47:11.531Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000016,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000016",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-20T17:05:13.619Z",
+   "updated_at": "2026-01-22T13:30:18.717Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-20T17:05:13.696Z",
+   "closed_at": "2026-01-22T10:11:24.417Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000031,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-01-21T12:43:57.661Z",
+  "updated_at": "2026-01-21T14:23:17.590Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-21T13:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100008,
+    "login": "user08",
+    "url": "https://api.intra.42.fr/v2/users/user08"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-01-21T14:17:45.326Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000017,
+   "name": "user08's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000017",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-21T10:35:37.033Z",
+   "updated_at": "2026-01-22T09:56:44.252Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100008,
+     "login": "user08",
+     "url": "https://api.intra.42.fr/v2/users/user08",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-21T10:35:37.078Z",
+   "closed_at": "2026-01-21T10:45:30.149Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000032,
+  "scale_id": 57525,
+  "comment": "(redacted)",
+  "created_at": "2026-01-21T02:58:28.246Z",
+  "updated_at": "2026-01-21T15:24:15.739Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-21T07:15:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100025,
+   "login": "user25",
+   "url": "https://api.intra.42.fr/v2/users/user25"
+  },
+  "truant": {},
+  "filled_at": "2026-01-21T15:10:02.998Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57525,
+   "evaluation_id": 9537,
+   "name": "scale 14.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:39.407Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 6,
+     "name": "Norme",
+     "positive": false,
+     "icon": "receipt-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000018,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000018",
+   "final_mark": 100,
+   "project_id": 1327,
+   "created_at": "2025-10-28T20:33:40.204Z",
+   "updated_at": "2026-01-21T15:26:25.698Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:40.253Z",
+   "closed_at": "2026-01-21T02:56:35.313Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000033,
+  "scale_id": 57525,
+  "comment": "(redacted)",
+  "created_at": "2026-01-21T02:57:52.124Z",
+  "updated_at": "2026-01-21T09:09:10.811Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-21T06:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100012,
+   "login": "user12",
+   "url": "https://api.intra.42.fr/v2/users/user12"
+  },
+  "truant": {},
+  "filled_at": "2026-01-21T08:20:38.623Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57525,
+   "evaluation_id": 9537,
+   "name": "scale 14.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:39.407Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 6,
+     "name": "Norme",
+     "positive": false,
+     "icon": "receipt-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000018,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000018",
+   "final_mark": 100,
+   "project_id": 1327,
+   "created_at": "2025-10-28T20:33:40.204Z",
+   "updated_at": "2026-01-21T15:26:25.698Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:40.253Z",
+   "closed_at": "2026-01-21T02:56:35.313Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000034,
+  "scale_id": 57525,
+  "comment": "(redacted)",
+  "created_at": "2026-01-21T02:56:47.738Z",
+  "updated_at": "2026-01-21T09:02:04.489Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-21T05:45:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100017,
+   "login": "user17",
+   "url": "https://api.intra.42.fr/v2/users/user17"
+  },
+  "truant": {},
+  "filled_at": "2026-01-21T06:23:12.455Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57525,
+   "evaluation_id": 9537,
+   "name": "scale 14.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:39.407Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 6,
+     "name": "Norme",
+     "positive": false,
+     "icon": "receipt-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000018,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000018",
+   "final_mark": 100,
+   "project_id": 1327,
+   "created_at": "2025-10-28T20:33:40.204Z",
+   "updated_at": "2026-01-21T15:26:25.698Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-28T20:33:40.253Z",
+   "closed_at": "2026-01-21T02:56:35.313Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000035,
+  "scale_id": 57523,
+  "comment": "(redacted)",
+  "created_at": "2026-01-21T02:49:55.139Z",
+  "updated_at": "2026-01-21T04:15:19.337Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2026-01-21T03:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100028,
+    "login": "user28",
+    "url": "https://api.intra.42.fr/v2/users/user28"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-01-21T04:09:22.539Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 57523,
+   "evaluation_id": 9540,
+   "name": "scale 12.1 1782843629 bldmsznvq",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-01-21T01:42:31.371Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000019,
+   "name": "user28's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000019",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-21T01:11:33.283Z",
+   "updated_at": "2026-01-21T05:24:22.939Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100028,
+     "login": "user28",
+     "url": "https://api.intra.42.fr/v2/users/user28",
+     "leader": true,
+     "occurrence": 1,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-21T01:11:33.313Z",
+   "closed_at": "2026-01-21T01:23:36.072Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000036,
+  "scale_id": 55193,
+  "comment": "(redacted)",
+  "created_at": "2026-01-18T07:31:15.782Z",
+  "updated_at": "2026-01-19T08:52:08.858Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-19T08:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100029,
+   "login": "user29",
+   "url": "https://api.intra.42.fr/v2/users/user29"
+  },
+  "truant": {},
+  "filled_at": "2026-01-19T08:44:32.691Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 55193,
+   "evaluation_id": 9540,
+   "name": "scale 12.0",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-12-08T13:54:15.414Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000020,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000020",
+   "final_mark": 50,
+   "project_id": 1316,
+   "created_at": "2025-07-10T17:45:56.772Z",
+   "updated_at": "2026-01-19T08:52:13.991Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-07-10T17:45:56.832Z",
+   "closed_at": "2026-01-18T07:30:01.765Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000037,
+  "scale_id": 55193,
+  "comment": "(redacted)",
+  "created_at": "2026-01-18T07:31:31.218Z",
+  "updated_at": "2026-01-19T07:41:14.823Z",
+  "feedback": "(redacted)",
+  "final_mark": 0,
+  "flag": {
+   "id": 3,
+   "name": "Incomplete work",
+   "positive": false,
+   "icon": "file-attention",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-19T07:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100030,
+   "login": "user30",
+   "url": "https://api.intra.42.fr/v2/users/user30"
+  },
+  "truant": {},
+  "filled_at": "2026-01-19T07:39:32.769Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 55193,
+   "evaluation_id": 9540,
+   "name": "scale 12.0",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-12-08T13:54:15.414Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000020,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000020",
+   "final_mark": 50,
+   "project_id": 1316,
+   "created_at": "2025-07-10T17:45:56.772Z",
+   "updated_at": "2026-01-19T08:52:13.991Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-07-10T17:45:56.832Z",
+   "closed_at": "2026-01-18T07:30:01.765Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000038,
+  "scale_id": 55193,
+  "comment": "(redacted)",
+  "created_at": "2026-01-18T07:30:21.321Z",
+  "updated_at": "2026-01-19T06:40:43.044Z",
+  "feedback": "(redacted)",
+  "final_mark": 0,
+  "flag": {
+   "id": 3,
+   "name": "Incomplete work",
+   "positive": false,
+   "icon": "file-attention",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-19T06:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100001,
+    "login": "user01",
+    "url": "https://api.intra.42.fr/v2/users/user01"
+   }
+  ],
+  "corrector": {
+   "id": 100031,
+   "login": "user31",
+   "url": "https://api.intra.42.fr/v2/users/user31"
+  },
+  "truant": {},
+  "filled_at": "2026-01-19T06:37:24.054Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 55193,
+   "evaluation_id": 9540,
+   "name": "scale 12.0",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-12-08T13:54:15.414Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000020,
+   "name": "user01's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000020",
+   "final_mark": 50,
+   "project_id": 1316,
+   "created_at": "2025-07-10T17:45:56.772Z",
+   "updated_at": "2026-01-19T08:52:13.991Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100001,
+     "login": "user01",
+     "url": "https://api.intra.42.fr/v2/users/user01",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": false,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-07-10T17:45:56.832Z",
+   "closed_at": "2026-01-18T07:30:01.765Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000039,
+  "scale_id": 55193,
+  "comment": "(redacted)",
+  "created_at": "2026-01-19T01:52:07.062Z",
+  "updated_at": "2026-01-19T03:19:09.201Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-01-19T02:30:00.000Z",
+  "correcteds": [
+   {
+    "id": 100017,
+    "login": "user17",
+    "url": "https://api.intra.42.fr/v2/users/user17"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2026-01-19T03:07:30.801Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 55193,
+   "evaluation_id": 9540,
+   "name": "scale 12.0",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-12-08T13:54:15.414Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000021,
+   "name": "user17's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000021",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2026-01-14T06:53:30.822Z",
+   "updated_at": "2026-01-20T08:40:20.951Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100017,
+     "login": "user17",
+     "url": "https://api.intra.42.fr/v2/users/user17",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2026-01-14T06:53:30.870Z",
+   "closed_at": "2026-01-19T01:51:36.327Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000040,
+  "scale_id": 52529,
+  "comment": "(redacted)",
+  "created_at": "2025-11-22T11:59:17.473Z",
+  "updated_at": "2025-11-22T13:36:53.316Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2025-11-22T13:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100032,
+    "login": "user32",
+    "url": "https://api.intra.42.fr/v2/users/user32"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2025-11-22T13:30:36.105Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 52529,
+   "evaluation_id": 9537,
+   "name": "scale 13",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-10-16T00:57:18.029Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000022,
+   "name": "user32's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000022",
+   "final_mark": 100,
+   "project_id": 1327,
+   "created_at": "2025-05-01T17:29:05.091Z",
+   "updated_at": "2025-11-22T13:40:38.033Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100032,
+     "login": "user32",
+     "url": "https://api.intra.42.fr/v2/users/user32",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-05-01T17:29:05.127Z",
+   "closed_at": "2025-11-22T11:30:26.107Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000041,
+  "scale_id": 52529,
+  "comment": "(redacted)",
+  "created_at": "2025-11-22T09:50:59.954Z",
+  "updated_at": "2025-11-22T11:24:57.982Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2025-11-22T11:00:00.000Z",
+  "correcteds": [
+   {
+    "id": 100025,
+    "login": "user25",
+    "url": "https://api.intra.42.fr/v2/users/user25"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2025-11-22T11:21:43.182Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 52529,
+   "evaluation_id": 9537,
+   "name": "scale 13",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-10-16T00:57:18.029Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000023,
+   "name": "user25's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000023",
+   "final_mark": 100,
+   "project_id": 1327,
+   "created_at": "2025-10-18T12:52:36.087Z",
+   "updated_at": "2025-11-22T11:29:07.300Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100025,
+     "login": "user25",
+     "url": "https://api.intra.42.fr/v2/users/user25",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-18T12:52:36.142Z",
+   "closed_at": "2025-11-22T05:33:43.249Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ },
+ {
+  "id": 9000042,
+  "scale_id": 52527,
+  "comment": "(redacted)",
+  "created_at": "2025-11-22T02:02:26.229Z",
+  "updated_at": "2025-11-22T03:04:23.936Z",
+  "feedback": "(redacted)",
+  "final_mark": 100,
+  "flag": {
+   "id": 9,
+   "name": "Outstanding project",
+   "positive": true,
+   "icon": "star-1",
+   "created_at": "2017-05-18T14:07:37.380Z",
+   "updated_at": "2017-05-18T14:12:07.415Z"
+  },
+  "begin_at": "2025-11-22T02:45:00.000Z",
+  "correcteds": [
+   {
+    "id": 100033,
+    "login": "user33",
+    "url": "https://api.intra.42.fr/v2/users/user33"
+   }
+  ],
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": "2025-11-22T03:03:11.944Z",
+  "questions_with_answers": [],
+  "scale": {
+   "id": 52527,
+   "evaluation_id": 9540,
+   "name": "scale 11.0",
+   "is_primary": false,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2025-10-16T00:57:12.919Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-09-11T16:09:44.064Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  },
+  "team": {
+   "id": 8000024,
+   "name": "user33's group",
+   "url": "https://api.intra.42.fr/v2/teams/8000024",
+   "final_mark": 100,
+   "project_id": 1316,
+   "created_at": "2025-10-25T05:55:35.334Z",
+   "updated_at": "2025-11-22T03:04:33.755Z",
+   "status": "finished",
+   "terminating_at": null,
+   "users": [
+    {
+     "id": 100033,
+     "login": "user33",
+     "url": "https://api.intra.42.fr/v2/users/user33",
+     "leader": true,
+     "occurrence": 0,
+     "validated": true,
+     "projects_user_id": null
+    }
+   ],
+   "locked?": true,
+   "validated?": true,
+   "closed?": true,
+   "repo_url": "",
+   "repo_uuid": "",
+   "locked_at": "2025-10-25T05:55:35.365Z",
+   "closed_at": "2025-11-21T02:56:32.241Z",
+   "project_session_id": null,
+   "project_gitlab_path": ""
+  },
+  "feedbacks": []
+ }
+]

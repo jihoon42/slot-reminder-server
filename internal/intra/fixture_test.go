@@ -1,0 +1,164 @@
+package intra
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+// The captured fixture (anonymised, see scripts/anonymize_probe.py) is the
+// golden sample of what the intra returns: these numbers change only when
+// the capture or the decoders change.
+func TestFixtureGolden(t *testing.T) {
+	f, err := LoadFixture("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.User.ID != 100001 || f.User.Login != "user01" || f.User.DisplayName != "User 01" {
+		t.Errorf("user: %+v", f.User)
+	}
+	if c, ok := f.User.PrimaryCampus(); !ok || c.TimeZone != "Asia/Seoul" || c.Language != "ko" {
+		t.Errorf("campus: %+v", c)
+	}
+	if len(f.Teams) != 42 {
+		t.Fatalf("scale teams: %d", len(f.Teams))
+	}
+	var asCorrector, asCorrected, filled, halfHour, hour int
+	for _, s := range f.Teams {
+		if s.Corrector != nil && s.Corrector.ID == f.User.ID {
+			asCorrector++
+		}
+		for _, u := range s.Correcteds {
+			if u.ID == f.User.ID {
+				asCorrected++
+			}
+		}
+		if s.FilledAt != nil {
+			filled++
+		}
+		switch s.Duration {
+		case 30 * time.Minute:
+			halfHour++
+		case time.Hour:
+			hour++
+		}
+		if s.CorrectorHidden || s.CorrectedsHidden {
+			t.Errorf("scale team %d: hidden participants in a past evaluation", s.ID)
+		}
+		if s.Team.ProjectID == 0 || s.Team.ID == 0 || len(s.Team.Users) == 0 {
+			t.Errorf("scale team %d: team not decoded: %+v", s.ID, s.Team)
+		}
+		if _, ok := f.Projects[s.Team.ProjectID]; !ok {
+			t.Errorf("scale team %d: project %d missing from projects.json", s.ID, s.Team.ProjectID)
+		}
+	}
+	// 15 given + 27 received, all filled, 33 × 30 min + 9 × 60 min (probe report).
+	if asCorrector != 15 || asCorrected != 27 || filled != 42 || halfHour != 33 || hour != 9 {
+		t.Errorf("corrector=%d corrected=%d filled=%d 30m=%d 60m=%d", asCorrector, asCorrected, filled, halfHour, hour)
+	}
+
+	if len(f.Chunks) != 90 {
+		t.Fatalf("slots: %d", len(f.Chunks))
+	}
+	var booked, free int
+	for _, s := range f.Chunks {
+		switch s.Booking {
+		case BookingBooked:
+			booked++
+			if s.ScaleTeamID == 0 {
+				t.Errorf("booked chunk %d without scale team", s.ID)
+			}
+		case BookingFree:
+			free++
+		default:
+			t.Errorf("chunk %d: booking %q", s.ID, s.Booking)
+		}
+		if s.UserID != f.User.ID || s.EndAt.Sub(s.BeginAt) != 15*time.Minute {
+			t.Errorf("chunk %d: user %d, length %v", s.ID, s.UserID, s.EndAt.Sub(s.BeginAt))
+		}
+	}
+	if booked != 30 || free != 60 {
+		t.Errorf("booked=%d free=%d", booked, free)
+	}
+	if len(f.Projects) != 35 {
+		t.Errorf("projects: %d", len(f.Projects))
+	}
+}
+
+func TestFixtureRangeAndScripting(t *testing.T) {
+	f, err := LoadFixture("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	all, err := f.ScaleTeams(ctx, f.User.ID, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(all.Items) != 42 {
+		t.Fatalf("all: %d %v", len(all.Items), err)
+	}
+	for i := 1; i < len(all.Items); i++ {
+		if all.Items[i].BeginAt.Before(all.Items[i-1].BeginAt) {
+			t.Fatal("not sorted by begin_at")
+		}
+	}
+	// A window that starts at the second item excludes exactly the first.
+	from := all.Items[1].BeginAt
+	part, err := f.ScaleTeams(ctx, f.User.ID, from, all.Items[len(all.Items)-1].BeginAt)
+	if err != nil || len(part.Items) != 40 {
+		t.Fatalf("window [1, last): %d %v", len(part.Items), err)
+	}
+	// Someone else's id sees nothing (participants are visible).
+	other, _ := f.ScaleTeams(ctx, 424242, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	if len(other.Items) != 0 {
+		t.Errorf("other user got %d scale teams", len(other.Items))
+	}
+
+	slots, err := f.Slots(ctx, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(slots.Items) != 90 {
+		t.Fatalf("slots: %d %v", len(slots.Items), err)
+	}
+
+	p, err := f.Project(ctx, all.Items[0].Team.ProjectID)
+	if err != nil || p.ID != all.Items[0].Team.ProjectID || p.Name == "" {
+		t.Errorf("project: %+v %v", p, err)
+	}
+	if _, err := f.Project(ctx, 1); !errors.Is(err, ErrPermanent) {
+		t.Errorf("unknown project should fail like a 404: %v", err)
+	}
+
+	// Scripted failure applies once, in order.
+	f.FailNext("Me", &Error{Kind: KindUnauthorized, Op: "GET /v2/me", Status: 401})
+	f.FailNext("Me", &Error{Kind: KindTransient, Op: "GET /v2/me"})
+	if _, err := f.Me(ctx); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("first Me: %v", err)
+	}
+	if _, err := f.Me(ctx); !errors.Is(err, ErrTransient) {
+		t.Errorf("second Me: %v", err)
+	}
+	if me, err := f.Me(ctx); err != nil || me.ID != f.User.ID {
+		t.Errorf("third Me: %+v %v", me, err)
+	}
+	f.Truncated = true
+	if l, _ := f.Slots(ctx, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)); !l.Truncated {
+		t.Error("Truncated flag not propagated")
+	}
+	if len(f.Calls) != 10 || f.Calls[4] != "Project(1316)" || f.Calls[6] != "Me()" {
+		t.Errorf("calls recorded: %d %v", len(f.Calls), f.Calls)
+	}
+}
+
+func TestFixtureShift(t *testing.T) {
+	f, err := LoadFixture("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.Teams[0].BeginAt
+	f.Shift(24 * time.Hour)
+	if got := f.Teams[0].BeginAt.Sub(before); got != 24*time.Hour {
+		t.Errorf("shifted by %v", got)
+	}
+	if f.Teams[0].EndAt.Sub(f.Teams[0].BeginAt) != f.Teams[0].Duration {
+		t.Error("EndAt must move with BeginAt")
+	}
+}

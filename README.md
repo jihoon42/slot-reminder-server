@@ -11,7 +11,8 @@
 | `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
-| `internal/` | `config`, `store`, `migrate`, `api`, `worker` (골격). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `internal/` | `config`, `store`, `migrate`, `api`, `worker` (골격), `intra` (42 API 클라이언트: OAuth, 리미터, 페이지네이션, 디코딩, 픽스처). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 
 ## 처음 한 번
@@ -54,5 +55,5 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
-- 서버 코드: 골격(설정, DB 풀, 마이그레이션, `/healthz`, 워커 루프). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 마이그레이션 왕복·`serve` 확인 완료. 다음은 architecture.md §13 의 3번(`intra` 클라이언트)부터.
+- 서버 코드: 골격(설정, DB 풀, 마이그레이션, `/healthz`, 워커 루프)과 `internal/intra`(architecture.md §6). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 마이그레이션 왕복·`serve` 확인 완료. 다음은 architecture.md §13 의 4번(`auth`).
 - 미결: 프로세스/배포 형태.
