@@ -56,7 +56,8 @@ func (f *fakeAuth) Exchange(_ context.Context, code string, _ *string) (auth.Ses
 	if code != goodCode {
 		return auth.Session{}, auth.ErrInvalidCode
 	}
-	return auth.Session{Token: goodToken, ExpiresAt: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), User: f.user()}, nil
+	kst := time.FixedZone("KST", 9*3600) // what pgx returns on a Korean machine
+	return auth.Session{Token: goodToken, ExpiresAt: time.Date(2027, 3, 1, 9, 0, 0, 0, kst), User: f.user()}, nil
 }
 
 func (f *fakeAuth) DemoLogin(_ context.Context, code string) (auth.Session, error) {
@@ -179,6 +180,9 @@ func TestExchangeAndSessions(t *testing.T) {
 	rec, body := request(t, h, "POST", "/v1/auth/exchange", "", `{"code":"`+goodCode+`"}`)
 	if rec.Code != 200 || body["session_token"] != goodToken {
 		t.Fatalf("exchange: %d %v", rec.Code, body)
+	}
+	if !strings.HasSuffix(body["expires_at"].(string), "Z") {
+		t.Errorf("timestamps must be UTC on the wire: %v", body["expires_at"])
 	}
 	user := body["user"].(map[string]any)
 	if user["login"] != "user01" || user["locale"] != "ko" || user["timezone"] != "Asia/Seoul" || user["is_demo"] != false {

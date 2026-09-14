@@ -24,6 +24,9 @@ func Open(ctx context.Context, databaseURL string) (*Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
+	// The server thinks in UTC: any timestamptz the database renders or any
+	// date it derives implicitly uses this, never the container's zone.
+	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
 	cfg.MaxConns = 8
 	cfg.MinConns = 1
 	cfg.MaxConnLifetime = time.Hour

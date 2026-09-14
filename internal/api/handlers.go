@@ -154,6 +154,10 @@ func (h *handlers) DeleteMe(ctx context.Context, _ apigen.DeleteMeRequestObject)
 
 // ---------------------------------------------------------------- mapping
 
+// utc normalises an instant for the wire: api/openapi.yaml promises RFC 3339
+// in UTC, while pgx hands back time.Time in the process's local zone.
+func utc(t time.Time) time.Time { return t.UTC() }
+
 func userResponse(u auth.User) apigen.User {
 	out := apigen.User{
 		Id:          u.ID,
@@ -163,7 +167,7 @@ func userResponse(u auth.User) apigen.User {
 		Timezone:    u.Timezone,
 		Locale:      apigen.Locale(u.Locale),
 		IsDemo:      u.IsDemo,
-		CreatedAt:   u.CreatedAt,
+		CreatedAt:   utc(u.CreatedAt),
 	}
 	if u.CampusID != nil {
 		id := int(*u.CampusID)
@@ -173,5 +177,5 @@ func userResponse(u auth.User) apigen.User {
 }
 
 func sessionResponse(s auth.Session) apigen.Session {
-	return apigen.Session{SessionToken: s.Token, ExpiresAt: s.ExpiresAt, User: userResponse(s.User)}
+	return apigen.Session{SessionToken: s.Token, ExpiresAt: utc(s.ExpiresAt), User: userResponse(s.User)}
 }
