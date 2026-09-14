@@ -15,17 +15,17 @@ UPDATE evaluations e
 SET cancelled_at = now()
 FROM evaluation_participants p
 WHERE p.evaluation_id = e.id
-  AND p.intra_user_id = $1::bigint
+  AND p.intra_user_id = $1
   AND e.cancelled_at IS NULL
-  AND e.begin_at > $2::timestamptz
+  AND e.begin_at > $2
   AND e.id <> ALL ($3::bigint[])
 RETURNING e.id, p.role, e.begin_at
 `
 
 type CancelVanishedEvaluationsParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 []int64   `json:"column_3"`
+	UserID    int64     `json:"user_id"`
+	NotBefore time.Time `json:"not_before"`
+	SeenIds   []int64   `json:"seen_ids"`
 }
 
 type CancelVanishedEvaluationsRow struct {
@@ -35,10 +35,11 @@ type CancelVanishedEvaluationsRow struct {
 }
 
 // After a successful sync for the user: upcoming evaluations they take part in
-// that the API no longer returned are considered cancelled. $2 = sync start
-// time (+ a small margin) so evaluations that began during the sync are spared.
+// that the API no longer returned are considered cancelled. not_before = sync
+// start time (+ a small margin) so evaluations that began during the sync are
+// spared.
 func (q *Queries) CancelVanishedEvaluations(ctx context.Context, arg CancelVanishedEvaluationsParams) ([]CancelVanishedEvaluationsRow, error) {
-	rows, err := q.db.Query(ctx, cancelVanishedEvaluations, arg.Column1, arg.Column2, arg.Column3)
+	rows, err := q.db.Query(ctx, cancelVanishedEvaluations, arg.UserID, arg.NotBefore, arg.SeenIds)
 	if err != nil {
 		return nil, err
 	}
@@ -66,11 +67,11 @@ WITH due AS (
       AND next_sync_at <= now()
       AND (lease_until IS NULL OR lease_until < now())
     ORDER BY next_sync_at
-    LIMIT $1::int
+    LIMIT $2::int
     FOR UPDATE SKIP LOCKED
 )
 UPDATE sync_states s
-SET lease_until = now() + ($2::int * interval '1 second'),
+SET lease_until = now() + ($1::int * interval '1 second'),
     last_started_at = now()
 FROM due
 WHERE s.user_id = due.user_id
@@ -78,17 +79,17 @@ RETURNING s.user_id
 `
 
 type ClaimDueSyncsParams struct {
-	Column1 int32 `json:"column_1"`
-	Column2 int32 `json:"column_2"`
+	LeaseSeconds int32 `json:"lease_seconds"`
+	MaxUsers     int32 `json:"max_users"`
 }
 
 // Queries used by the 42 sync worker. One sync = one user, two API calls
 // (/v2/users/{id}/scale_teams and /v2/me/slots, both with range[begin_at])
 // and the upserts below.
-// Leases up to $1 users whose sync is due. Safe with several workers
+// Leases up to max_users users whose sync is due. Safe with several workers
 // (FOR UPDATE SKIP LOCKED); an expired lease is claimable again.
 func (q *Queries) ClaimDueSyncs(ctx context.Context, arg ClaimDueSyncsParams) ([]int64, error) {
-	rows, err := q.db.Query(ctx, claimDueSyncs, arg.Column1, arg.Column2)
+	rows, err := q.db.Query(ctx, claimDueSyncs, arg.LeaseSeconds, arg.MaxUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -109,40 +110,40 @@ func (q *Queries) ClaimDueSyncs(ctx context.Context, arg ClaimDueSyncsParams) ([
 
 const deleteEvaluationParticipants = `-- name: DeleteEvaluationParticipants :exec
 
-DELETE FROM evaluation_participants WHERE evaluation_id = $1::bigint
+DELETE FROM evaluation_participants WHERE evaluation_id = $1
 `
 
 // The participant list is rewritten wholesale (2-4 rows) in the same
 // transaction as UpsertEvaluation: delete, then insert. That sidesteps the
 // ordering problem a role swap would cause under the one-corrector index.
-func (q *Queries) DeleteEvaluationParticipants(ctx context.Context, dollar_1 int64) error {
-	_, err := q.db.Exec(ctx, deleteEvaluationParticipants, dollar_1)
+func (q *Queries) DeleteEvaluationParticipants(ctx context.Context, evaluationID int64) error {
+	_, err := q.db.Exec(ctx, deleteEvaluationParticipants, evaluationID)
 	return err
 }
 
 const finishSyncFailed = `-- name: FinishSyncFailed :exec
 UPDATE sync_states
 SET lease_until = NULL,
-    last_error = $2::text,
+    last_error = $1::text,
     consecutive_failures = consecutive_failures + 1,
-    next_sync_at = now() + ($3::int * interval '1 second'),
-    paused_reason = CASE WHEN $4::boolean THEN 'token_invalid' ELSE paused_reason END
-WHERE user_id = $1::bigint
+    next_sync_at = now() + ($2::int * interval '1 second'),
+    paused_reason = CASE WHEN $3::boolean THEN 'token_invalid' ELSE paused_reason END
+WHERE user_id = $4
 `
 
 type FinishSyncFailedParams struct {
-	Column1 int64  `json:"column_1"`
-	Column2 string `json:"column_2"`
-	Column3 int32  `json:"column_3"`
-	Column4 bool   `json:"column_4"`
+	Error          string `json:"error"`
+	RetryInSeconds int32  `json:"retry_in_seconds"`
+	Pause          bool   `json:"pause"`
+	UserID         int64  `json:"user_id"`
 }
 
 func (q *Queries) FinishSyncFailed(ctx context.Context, arg FinishSyncFailedParams) error {
 	_, err := q.db.Exec(ctx, finishSyncFailed,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
+		arg.Error,
+		arg.RetryInSeconds,
+		arg.Pause,
+		arg.UserID,
 	)
 	return err
 }
@@ -153,18 +154,39 @@ SET lease_until = NULL,
     last_success_at = now(),
     last_error = NULL,
     consecutive_failures = 0,
-    next_sync_at = now() + ($2::int * interval '1 second')
-WHERE user_id = $1::bigint
+    next_sync_at = now() + ($1::int * interval '1 second')
+WHERE user_id = $2
 `
 
 type FinishSyncOKParams struct {
-	Column1 int64 `json:"column_1"`
-	Column2 int32 `json:"column_2"`
+	NextInSeconds int32 `json:"next_in_seconds"`
+	UserID        int64 `json:"user_id"`
 }
 
 func (q *Queries) FinishSyncOK(ctx context.Context, arg FinishSyncOKParams) error {
-	_, err := q.db.Exec(ctx, finishSyncOK, arg.Column1, arg.Column2)
+	_, err := q.db.Exec(ctx, finishSyncOK, arg.NextInSeconds, arg.UserID)
 	return err
+}
+
+const getSyncState = `-- name: GetSyncState :one
+SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at FROM sync_states WHERE user_id = $1
+`
+
+func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, error) {
+	row := q.db.QueryRow(ctx, getSyncState, userID)
+	var i SyncState
+	err := row.Scan(
+		&i.UserID,
+		&i.NextSyncAt,
+		&i.LeaseUntil,
+		&i.LastStartedAt,
+		&i.LastSuccessAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+		&i.PausedReason,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const insertEvaluationParticipants = `-- name: InsertEvaluationParticipants :exec
@@ -173,53 +195,197 @@ SELECT $1::bigint, unnest($2::bigint[]), unnest($3::text[])
 `
 
 type InsertEvaluationParticipantsParams struct {
-	Column1 int64    `json:"column_1"`
-	Column2 []int64  `json:"column_2"`
-	Column3 []string `json:"column_3"`
+	EvaluationID int64    `json:"evaluation_id"`
+	UserIds      []int64  `json:"user_ids"`
+	Roles        []string `json:"roles"`
 }
 
-// $2 and $3 are parallel arrays (intra user ids, roles).
+// user_ids and roles are parallel arrays.
 func (q *Queries) InsertEvaluationParticipants(ctx context.Context, arg InsertEvaluationParticipantsParams) error {
-	_, err := q.db.Exec(ctx, insertEvaluationParticipants, arg.Column1, arg.Column2, arg.Column3)
+	_, err := q.db.Exec(ctx, insertEvaluationParticipants, arg.EvaluationID, arg.UserIds, arg.Roles)
 	return err
 }
 
-const markVanishedSlots = `-- name: MarkVanishedSlots :exec
+const listEvaluationStates = `-- name: ListEvaluationStates :many
+SELECT id, begin_at, cancelled_at
+FROM evaluations
+WHERE id = ANY($1::bigint[])
+`
+
+type ListEvaluationStatesRow struct {
+	ID          int64      `json:"id"`
+	BeginAt     time.Time  `json:"begin_at"`
+	CancelledAt *time.Time `json:"cancelled_at"`
+}
+
+// What the mirror already holds for these scale teams, read before the
+// upserts of one sync: the engine compares begin_at to emit created /
+// rescheduled events and un-cancels rows that came back.
+func (q *Queries) ListEvaluationStates(ctx context.Context, ids []int64) ([]ListEvaluationStatesRow, error) {
+	rows, err := q.db.Query(ctx, listEvaluationStates, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEvaluationStatesRow{}
+	for rows.Next() {
+		var i ListEvaluationStatesRow
+		if err := rows.Scan(&i.ID, &i.BeginAt, &i.CancelledAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKnownProjectIDs = `-- name: ListKnownProjectIDs :many
+SELECT id FROM projects WHERE id = ANY($1::bigint[])
+`
+
+func (q *Queries) ListKnownProjectIDs(ctx context.Context, ids []int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listKnownProjectIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUpcomingForUser = `-- name: ListUpcomingForUser :many
+SELECT ue.id, ue.role, ue.begin_at, ue.end_at, p.name AS project_name
+FROM user_evaluations ue
+LEFT JOIN projects p ON p.id = ue.project_id
+WHERE ue.user_id = $1
+  AND ue.cancelled_at IS NULL
+  AND ue.begin_at >= $2
+  AND ue.begin_at <  $3
+ORDER BY ue.begin_at
+`
+
+type ListUpcomingForUserParams struct {
+	UserID int64     `json:"user_id"`
+	FromTs time.Time `json:"from_ts"`
+	ToTs   time.Time `json:"to_ts"`
+}
+
+type ListUpcomingForUserRow struct {
+	ID          int64     `json:"id"`
+	Role        string    `json:"role"`
+	BeginAt     time.Time `json:"begin_at"`
+	EndAt       time.Time `json:"end_at"`
+	ProjectName *string   `json:"project_name"`
+}
+
+// Feeds notify.Plan: the user's upcoming, not cancelled evaluations.
+func (q *Queries) ListUpcomingForUser(ctx context.Context, arg ListUpcomingForUserParams) ([]ListUpcomingForUserRow, error) {
+	rows, err := q.db.Query(ctx, listUpcomingForUser, arg.UserID, arg.FromTs, arg.ToTs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUpcomingForUserRow{}
+	for rows.Next() {
+		var i ListUpcomingForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.BeginAt,
+			&i.EndAt,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markVanishedSlots = `-- name: MarkVanishedSlots :execrows
 UPDATE slots
 SET deleted_at = now()
-WHERE user_id = $1::bigint
+WHERE user_id = $1
   AND deleted_at IS NULL
-  AND begin_at >= $2::timestamptz
-  AND begin_at <  $3::timestamptz
+  AND begin_at >= $2
+  AND begin_at <  $3
   AND id <> ALL ($4::bigint[])
 `
 
 type MarkVanishedSlotsParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
-	Column4 []int64   `json:"column_4"`
+	UserID  int64     `json:"user_id"`
+	FromTs  time.Time `json:"from_ts"`
+	ToTs    time.Time `json:"to_ts"`
+	SeenIds []int64   `json:"seen_ids"`
 }
 
-// Chunks inside the synced window [$2, $3) that the API no longer returned.
-func (q *Queries) MarkVanishedSlots(ctx context.Context, arg MarkVanishedSlotsParams) error {
-	_, err := q.db.Exec(ctx, markVanishedSlots,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
+// Chunks inside the synced window [from_ts, to_ts) that the API no longer returned.
+func (q *Queries) MarkVanishedSlots(ctx context.Context, arg MarkVanishedSlotsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markVanishedSlots,
+		arg.UserID,
+		arg.FromTs,
+		arg.ToTs,
+		arg.SeenIds,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const upsertEvaluation = `-- name: UpsertEvaluation :one
+const requestSyncNow = `-- name: RequestSyncNow :one
+UPDATE sync_states
+SET next_sync_at = CASE
+        WHEN last_started_at IS NOT NULL AND last_started_at > now() - interval '60 seconds' THEN next_sync_at
+        ELSE LEAST(next_sync_at, now())
+    END
+WHERE user_id = $1
+RETURNING user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at
+`
+
+// App foreground: pull next_sync_at forward unless a sync ran in the last
+// minute. Returns the row so the API can report the state either way.
+func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (SyncState, error) {
+	row := q.db.QueryRow(ctx, requestSyncNow, userID)
+	var i SyncState
+	err := row.Scan(
+		&i.UserID,
+		&i.NextSyncAt,
+		&i.LeaseUntil,
+		&i.LastStartedAt,
+		&i.LastSuccessAt,
+		&i.LastError,
+		&i.ConsecutiveFailures,
+		&i.PausedReason,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertEvaluation = `-- name: UpsertEvaluation :exec
 INSERT INTO evaluations (id, team_id, team_name, project_id, scale_id, begin_at, duration_seconds, end_at,
                          filled_at, final_mark, flag_name, intra_created_at, intra_updated_at,
                          first_seen_at, last_seen_at, cancelled_at, raw)
-VALUES ($1::bigint, $2::bigint, $3::text, $4::bigint, $5::bigint, $6::timestamptz, $7::int,
-        $6::timestamptz + ($7::int * interval '1 second'),
-        $8::timestamptz, $9::int, $10::text, $11::timestamptz, $12::timestamptz,
-        now(), now(), NULL, $13::jsonb)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8,
+        $9, $10, $11,
+        $12, $13,
+        now(), now(), NULL, $14)
 ON CONFLICT (id) DO UPDATE
 SET team_name = EXCLUDED.team_name,
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
@@ -234,100 +400,98 @@ SET team_name = EXCLUDED.team_name,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all
     raw = EXCLUDED.raw
-RETURNING (SELECT e0.begin_at FROM evaluations e0 WHERE e0.id = $1::bigint)::timestamptz AS previous_begin_at
 `
 
 type UpsertEvaluationParams struct {
-	Column1  int64     `json:"column_1"`
-	Column2  int64     `json:"column_2"`
-	Column3  string    `json:"column_3"`
-	Column4  int64     `json:"column_4"`
-	Column5  int64     `json:"column_5"`
-	Column6  time.Time `json:"column_6"`
-	Column7  int32     `json:"column_7"`
-	Column8  time.Time `json:"column_8"`
-	Column9  int32     `json:"column_9"`
-	Column10 string    `json:"column_10"`
-	Column11 time.Time `json:"column_11"`
-	Column12 time.Time `json:"column_12"`
-	Column13 []byte    `json:"column_13"`
+	ID              int64      `json:"id"`
+	TeamID          int64      `json:"team_id"`
+	TeamName        *string    `json:"team_name"`
+	ProjectID       *int64     `json:"project_id"`
+	ScaleID         *int64     `json:"scale_id"`
+	BeginAt         time.Time  `json:"begin_at"`
+	DurationSeconds int32      `json:"duration_seconds"`
+	EndAt           time.Time  `json:"end_at"`
+	FilledAt        *time.Time `json:"filled_at"`
+	FinalMark       *int32     `json:"final_mark"`
+	FlagName        *string    `json:"flag_name"`
+	IntraCreatedAt  *time.Time `json:"intra_created_at"`
+	IntraUpdatedAt  *time.Time `json:"intra_updated_at"`
+	Raw             []byte     `json:"raw"`
 }
 
-// Returns the previously stored begin_at (NULL => the row is new), so the
-// caller can emit eval_created / eval_rescheduled notifications. The scalar
-// subquery runs on the statement's snapshot, i.e. it sees the pre-upsert row.
-func (q *Queries) UpsertEvaluation(ctx context.Context, arg UpsertEvaluationParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, upsertEvaluation,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
-		arg.Column5,
-		arg.Column6,
-		arg.Column7,
-		arg.Column8,
-		arg.Column9,
-		arg.Column10,
-		arg.Column11,
-		arg.Column12,
-		arg.Column13,
+func (q *Queries) UpsertEvaluation(ctx context.Context, arg UpsertEvaluationParams) error {
+	_, err := q.db.Exec(ctx, upsertEvaluation,
+		arg.ID,
+		arg.TeamID,
+		arg.TeamName,
+		arg.ProjectID,
+		arg.ScaleID,
+		arg.BeginAt,
+		arg.DurationSeconds,
+		arg.EndAt,
+		arg.FilledAt,
+		arg.FinalMark,
+		arg.FlagName,
+		arg.IntraCreatedAt,
+		arg.IntraUpdatedAt,
+		arg.Raw,
 	)
-	var previous_begin_at time.Time
-	err := row.Scan(&previous_begin_at)
-	return previous_begin_at, err
+	return err
 }
 
 const upsertIntraUser = `-- name: UpsertIntraUser :exec
 INSERT INTO intra_users (id, login, display_name, image_url, campus_id, synced_at)
-VALUES ($1::bigint, $2::text, $3::text, $4::text, $5::int, now())
+VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (id) DO UPDATE
 SET login = EXCLUDED.login,
-    display_name = EXCLUDED.display_name,
-    image_url = EXCLUDED.image_url,
+    display_name = COALESCE(EXCLUDED.display_name, intra_users.display_name),
+    image_url = COALESCE(EXCLUDED.image_url, intra_users.image_url),
     campus_id = COALESCE(EXCLUDED.campus_id, intra_users.campus_id),
     synced_at = now()
 `
 
 type UpsertIntraUserParams struct {
-	Column1 int64  `json:"column_1"`
-	Column2 string `json:"column_2"`
-	Column3 string `json:"column_3"`
-	Column4 string `json:"column_4"`
-	Column5 int32  `json:"column_5"`
+	ID          int64   `json:"id"`
+	Login       string  `json:"login"`
+	DisplayName *string `json:"display_name"`
+	ImageUrl    *string `json:"image_url"`
+	CampusID    *int32  `json:"campus_id"`
 }
 
+// Participants of an evaluation arrive as {id, login} only; a NULL keeps
+// whatever richer value an earlier /v2/me gave us.
 func (q *Queries) UpsertIntraUser(ctx context.Context, arg UpsertIntraUserParams) error {
 	_, err := q.db.Exec(ctx, upsertIntraUser,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
-		arg.Column5,
+		arg.ID,
+		arg.Login,
+		arg.DisplayName,
+		arg.ImageUrl,
+		arg.CampusID,
 	)
 	return err
 }
 
 const upsertProject = `-- name: UpsertProject :exec
 INSERT INTO projects (id, name, slug, synced_at)
-VALUES ($1::bigint, $2::text, $3::text, now())
+VALUES ($1, $2, $3, now())
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name, slug = EXCLUDED.slug, synced_at = now()
 `
 
 type UpsertProjectParams struct {
-	Column1 int64  `json:"column_1"`
-	Column2 string `json:"column_2"`
-	Column3 string `json:"column_3"`
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
 }
 
 func (q *Queries) UpsertProject(ctx context.Context, arg UpsertProjectParams) error {
-	_, err := q.db.Exec(ctx, upsertProject, arg.Column1, arg.Column2, arg.Column3)
+	_, err := q.db.Exec(ctx, upsertProject, arg.ID, arg.Name, arg.Slug)
 	return err
 }
 
 const upsertSlot = `-- name: UpsertSlot :exec
 INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id, first_seen_at, last_seen_at, deleted_at)
-VALUES ($1::bigint, $2::bigint, $3::timestamptz, $4::timestamptz, $5::text, $6::bigint, now(), now(), NULL)
+VALUES ($1, $2, $3, $4, $5, $6, now(), now(), NULL)
 ON CONFLICT (id) DO UPDATE
 SET begin_at = EXCLUDED.begin_at,
     end_at = EXCLUDED.end_at,
@@ -338,22 +502,22 @@ SET begin_at = EXCLUDED.begin_at,
 `
 
 type UpsertSlotParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 int64     `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
-	Column4 time.Time `json:"column_4"`
-	Column5 string    `json:"column_5"`
-	Column6 int64     `json:"column_6"`
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"user_id"`
+	BeginAt      time.Time `json:"begin_at"`
+	EndAt        time.Time `json:"end_at"`
+	Booking      string    `json:"booking"`
+	EvaluationID *int64    `json:"evaluation_id"`
 }
 
 func (q *Queries) UpsertSlot(ctx context.Context, arg UpsertSlotParams) error {
 	_, err := q.db.Exec(ctx, upsertSlot,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
-		arg.Column5,
-		arg.Column6,
+		arg.ID,
+		arg.UserID,
+		arg.BeginAt,
+		arg.EndAt,
+		arg.Booking,
+		arg.EvaluationID,
 	)
 	return err
 }

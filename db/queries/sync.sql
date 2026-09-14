@@ -3,7 +3,7 @@
 -- and the upserts below.
 
 -- name: ClaimDueSyncs :many
--- Leases up to $1 users whose sync is due. Safe with several workers
+-- Leases up to max_users users whose sync is due. Safe with several workers
 -- (FOR UPDATE SKIP LOCKED); an expired lease is claimable again.
 WITH due AS (
     SELECT user_id
@@ -12,11 +12,11 @@ WITH due AS (
       AND next_sync_at <= now()
       AND (lease_until IS NULL OR lease_until < now())
     ORDER BY next_sync_at
-    LIMIT $1::int
+    LIMIT sqlc.arg(max_users)::int
     FOR UPDATE SKIP LOCKED
 )
 UPDATE sync_states s
-SET lease_until = now() + ($2::int * interval '1 second'),
+SET lease_until = now() + (sqlc.arg(lease_seconds)::int * interval '1 second'),
     last_started_at = now()
 FROM due
 WHERE s.user_id = due.user_id
@@ -28,45 +28,70 @@ SET lease_until = NULL,
     last_success_at = now(),
     last_error = NULL,
     consecutive_failures = 0,
-    next_sync_at = now() + ($2::int * interval '1 second')
-WHERE user_id = $1::bigint;
+    next_sync_at = now() + (sqlc.arg(next_in_seconds)::int * interval '1 second')
+WHERE user_id = sqlc.arg(user_id);
 
 -- name: FinishSyncFailed :exec
 UPDATE sync_states
 SET lease_until = NULL,
-    last_error = $2::text,
+    last_error = sqlc.arg(error)::text,
     consecutive_failures = consecutive_failures + 1,
-    next_sync_at = now() + ($3::int * interval '1 second'),
-    paused_reason = CASE WHEN $4::boolean THEN 'token_invalid' ELSE paused_reason END
-WHERE user_id = $1::bigint;
+    next_sync_at = now() + (sqlc.arg(retry_in_seconds)::int * interval '1 second'),
+    paused_reason = CASE WHEN sqlc.arg(pause)::boolean THEN 'token_invalid' ELSE paused_reason END
+WHERE user_id = sqlc.arg(user_id);
+
+-- name: GetSyncState :one
+SELECT * FROM sync_states WHERE user_id = sqlc.arg(user_id);
+
+-- name: RequestSyncNow :one
+-- App foreground: pull next_sync_at forward unless a sync ran in the last
+-- minute. Returns the row so the API can report the state either way.
+UPDATE sync_states
+SET next_sync_at = CASE
+        WHEN last_started_at IS NOT NULL AND last_started_at > now() - interval '60 seconds' THEN next_sync_at
+        ELSE LEAST(next_sync_at, now())
+    END
+WHERE user_id = sqlc.arg(user_id)
+RETURNING *;
 
 -- name: UpsertIntraUser :exec
+-- Participants of an evaluation arrive as {id, login} only; a NULL keeps
+-- whatever richer value an earlier /v2/me gave us.
 INSERT INTO intra_users (id, login, display_name, image_url, campus_id, synced_at)
-VALUES ($1::bigint, $2::text, $3::text, $4::text, $5::int, now())
+VALUES (sqlc.arg(id), sqlc.arg(login), sqlc.narg(display_name), sqlc.narg(image_url), sqlc.narg(campus_id), now())
 ON CONFLICT (id) DO UPDATE
 SET login = EXCLUDED.login,
-    display_name = EXCLUDED.display_name,
-    image_url = EXCLUDED.image_url,
+    display_name = COALESCE(EXCLUDED.display_name, intra_users.display_name),
+    image_url = COALESCE(EXCLUDED.image_url, intra_users.image_url),
     campus_id = COALESCE(EXCLUDED.campus_id, intra_users.campus_id),
     synced_at = now();
 
 -- name: UpsertProject :exec
 INSERT INTO projects (id, name, slug, synced_at)
-VALUES ($1::bigint, $2::text, $3::text, now())
+VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(slug), now())
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name, slug = EXCLUDED.slug, synced_at = now();
 
--- name: UpsertEvaluation :one
--- Returns the previously stored begin_at (NULL => the row is new), so the
--- caller can emit eval_created / eval_rescheduled notifications. The scalar
--- subquery runs on the statement's snapshot, i.e. it sees the pre-upsert row.
+-- name: ListKnownProjectIDs :many
+SELECT id FROM projects WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: ListEvaluationStates :many
+-- What the mirror already holds for these scale teams, read before the
+-- upserts of one sync: the engine compares begin_at to emit created /
+-- rescheduled events and un-cancels rows that came back.
+SELECT id, begin_at, cancelled_at
+FROM evaluations
+WHERE id = ANY(sqlc.arg(ids)::bigint[]);
+
+-- name: UpsertEvaluation :exec
 INSERT INTO evaluations (id, team_id, team_name, project_id, scale_id, begin_at, duration_seconds, end_at,
                          filled_at, final_mark, flag_name, intra_created_at, intra_updated_at,
                          first_seen_at, last_seen_at, cancelled_at, raw)
-VALUES ($1::bigint, $2::bigint, $3::text, $4::bigint, $5::bigint, $6::timestamptz, $7::int,
-        $6::timestamptz + ($7::int * interval '1 second'),
-        $8::timestamptz, $9::int, $10::text, $11::timestamptz, $12::timestamptz,
-        now(), now(), NULL, $13::jsonb)
+VALUES (sqlc.arg(id), sqlc.arg(team_id), sqlc.narg(team_name), sqlc.narg(project_id), sqlc.narg(scale_id),
+        sqlc.arg(begin_at), sqlc.arg(duration_seconds), sqlc.arg(end_at),
+        sqlc.narg(filled_at), sqlc.narg(final_mark), sqlc.narg(flag_name),
+        sqlc.narg(intra_created_at), sqlc.narg(intra_updated_at),
+        now(), now(), NULL, sqlc.narg(raw))
 ON CONFLICT (id) DO UPDATE
 SET team_name = EXCLUDED.team_name,
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
@@ -80,38 +105,38 @@ SET team_name = EXCLUDED.team_name,
     intra_updated_at = EXCLUDED.intra_updated_at,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all
-    raw = EXCLUDED.raw
-RETURNING (SELECT e0.begin_at FROM evaluations e0 WHERE e0.id = $1::bigint)::timestamptz AS previous_begin_at;
+    raw = EXCLUDED.raw;
 
 -- The participant list is rewritten wholesale (2-4 rows) in the same
 -- transaction as UpsertEvaluation: delete, then insert. That sidesteps the
 -- ordering problem a role swap would cause under the one-corrector index.
 
 -- name: DeleteEvaluationParticipants :exec
-DELETE FROM evaluation_participants WHERE evaluation_id = $1::bigint;
+DELETE FROM evaluation_participants WHERE evaluation_id = sqlc.arg(evaluation_id);
 
 -- name: InsertEvaluationParticipants :exec
--- $2 and $3 are parallel arrays (intra user ids, roles).
+-- user_ids and roles are parallel arrays.
 INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role)
-SELECT $1::bigint, unnest($2::bigint[]), unnest($3::text[]);
+SELECT sqlc.arg(evaluation_id)::bigint, unnest(sqlc.arg(user_ids)::bigint[]), unnest(sqlc.arg(roles)::text[]);
 
 -- name: CancelVanishedEvaluations :many
 -- After a successful sync for the user: upcoming evaluations they take part in
--- that the API no longer returned are considered cancelled. $2 = sync start
--- time (+ a small margin) so evaluations that began during the sync are spared.
+-- that the API no longer returned are considered cancelled. not_before = sync
+-- start time (+ a small margin) so evaluations that began during the sync are
+-- spared.
 UPDATE evaluations e
 SET cancelled_at = now()
 FROM evaluation_participants p
 WHERE p.evaluation_id = e.id
-  AND p.intra_user_id = $1::bigint
+  AND p.intra_user_id = sqlc.arg(user_id)
   AND e.cancelled_at IS NULL
-  AND e.begin_at > $2::timestamptz
-  AND e.id <> ALL ($3::bigint[])
+  AND e.begin_at > sqlc.arg(not_before)
+  AND e.id <> ALL (sqlc.arg(seen_ids)::bigint[])
 RETURNING e.id, p.role, e.begin_at;
 
 -- name: UpsertSlot :exec
 INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id, first_seen_at, last_seen_at, deleted_at)
-VALUES ($1::bigint, $2::bigint, $3::timestamptz, $4::timestamptz, $5::text, $6::bigint, now(), now(), NULL)
+VALUES (sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(begin_at), sqlc.arg(end_at), sqlc.arg(booking), sqlc.narg(evaluation_id), now(), now(), NULL)
 ON CONFLICT (id) DO UPDATE
 SET begin_at = EXCLUDED.begin_at,
     end_at = EXCLUDED.end_at,
@@ -120,12 +145,23 @@ SET begin_at = EXCLUDED.begin_at,
     last_seen_at = now(),
     deleted_at = NULL;
 
--- name: MarkVanishedSlots :exec
--- Chunks inside the synced window [$2, $3) that the API no longer returned.
+-- name: MarkVanishedSlots :execrows
+-- Chunks inside the synced window [from_ts, to_ts) that the API no longer returned.
 UPDATE slots
 SET deleted_at = now()
-WHERE user_id = $1::bigint
+WHERE user_id = sqlc.arg(user_id)
   AND deleted_at IS NULL
-  AND begin_at >= $2::timestamptz
-  AND begin_at <  $3::timestamptz
-  AND id <> ALL ($4::bigint[]);
+  AND begin_at >= sqlc.arg(from_ts)
+  AND begin_at <  sqlc.arg(to_ts)
+  AND id <> ALL (sqlc.arg(seen_ids)::bigint[]);
+
+-- name: ListUpcomingForUser :many
+-- Feeds notify.Plan: the user's upcoming, not cancelled evaluations.
+SELECT ue.id, ue.role, ue.begin_at, ue.end_at, p.name AS project_name
+FROM user_evaluations ue
+LEFT JOIN projects p ON p.id = ue.project_id
+WHERE ue.user_id = sqlc.arg(user_id)
+  AND ue.cancelled_at IS NULL
+  AND ue.begin_at >= sqlc.arg(from_ts)
+  AND ue.begin_at <  sqlc.arg(to_ts)
+ORDER BY ue.begin_at;

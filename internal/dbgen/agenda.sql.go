@@ -13,16 +13,16 @@ import (
 const listOpenSlotWindows = `-- name: ListOpenSlotWindows :many
 SELECT begin_at, end_at, chunk_count
 FROM open_slot_windows
-WHERE user_id = $1::bigint
-  AND begin_at < $3::timestamptz
-  AND end_at   > $2::timestamptz
+WHERE user_id = $1
+  AND begin_at < $2
+  AND end_at   > $3
 ORDER BY begin_at
 `
 
 type ListOpenSlotWindowsParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
+	UserID int64       `json:"user_id"`
+	ToTs   interface{} `json:"to_ts"`
+	FromTs interface{} `json:"from_ts"`
 }
 
 type ListOpenSlotWindowsRow struct {
@@ -32,7 +32,7 @@ type ListOpenSlotWindowsRow struct {
 }
 
 func (q *Queries) ListOpenSlotWindows(ctx context.Context, arg ListOpenSlotWindowsParams) ([]ListOpenSlotWindowsRow, error) {
-	rows, err := q.db.Query(ctx, listOpenSlotWindows, arg.Column1, arg.Column2, arg.Column3)
+	rows, err := q.db.Query(ctx, listOpenSlotWindows, arg.UserID, arg.ToTs, arg.FromTs)
 	if err != nil {
 		return nil, err
 	}
@@ -54,16 +54,16 @@ func (q *Queries) ListOpenSlotWindows(ctx context.Context, arg ListOpenSlotWindo
 const listPersonalEvents = `-- name: ListPersonalEvents :many
 SELECT id, title, starts_at, ends_at, all_day, location, memo, color
 FROM personal_events
-WHERE user_id = $1::bigint
-  AND starts_at < $3::timestamptz
-  AND ends_at   > $2::timestamptz
+WHERE user_id = $1
+  AND starts_at < $2
+  AND ends_at   > $3
 ORDER BY starts_at, id
 `
 
 type ListPersonalEventsParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
+	UserID int64     `json:"user_id"`
+	ToTs   time.Time `json:"to_ts"`
+	FromTs time.Time `json:"from_ts"`
 }
 
 type ListPersonalEventsRow struct {
@@ -78,7 +78,7 @@ type ListPersonalEventsRow struct {
 }
 
 func (q *Queries) ListPersonalEvents(ctx context.Context, arg ListPersonalEventsParams) ([]ListPersonalEventsRow, error) {
-	rows, err := q.db.Query(ctx, listPersonalEvents, arg.Column1, arg.Column2, arg.Column3)
+	rows, err := q.db.Query(ctx, listPersonalEvents, arg.UserID, arg.ToTs, arg.FromTs)
 	if err != nil {
 		return nil, err
 	}
@@ -120,18 +120,18 @@ FROM users u
 JOIN timetables t             ON t.user_id = u.id
 JOIN timetable_items ti       ON ti.timetable_id = t.id
 JOIN timetable_item_times tit ON tit.item_id = ti.id
-JOIN LATERAL generate_series(GREATEST(t.valid_from, $2::date)::timestamp,
-                             LEAST(t.valid_to, $3::date)::timestamp,
+JOIN LATERAL generate_series(GREATEST(t.valid_from, $1::date)::timestamp,
+                             LEAST(t.valid_to, $2::date)::timestamp,
                              interval '1 day') AS d(day)
      ON extract(isodow FROM d.day) = tit.weekday
-WHERE u.id = $1::bigint
+WHERE u.id = $3
 ORDER BY starts_at, ti.id
 `
 
 type ListTimetableOccurrencesParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
+	FromDate time.Time `json:"from_date"`
+	ToDate   time.Time `json:"to_date"`
+	UserID   int64     `json:"user_id"`
 }
 
 type ListTimetableOccurrencesRow struct {
@@ -150,7 +150,7 @@ type ListTimetableOccurrencesRow struct {
 // Expands weekly cells into concrete instants for the local dates
 // [from_date, to_date] (inclusive), in the user's own time zone.
 func (q *Queries) ListTimetableOccurrences(ctx context.Context, arg ListTimetableOccurrencesParams) ([]ListTimetableOccurrencesRow, error) {
-	rows, err := q.db.Query(ctx, listTimetableOccurrences, arg.Column1, arg.Column2, arg.Column3)
+	rows, err := q.db.Query(ctx, listTimetableOccurrences, arg.FromDate, arg.ToDate, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -200,18 +200,18 @@ SELECT ue.id,
          WHERE ep.evaluation_id = ue.id AND ep.role = 'corrected')::text[]        AS corrected_logins
 FROM user_evaluations ue
 LEFT JOIN projects p ON p.id = ue.project_id
-WHERE ue.user_id = $1::bigint
-  AND ue.begin_at < $3::timestamptz
-  AND ue.end_at   > $2::timestamptz
-  AND ($4::boolean OR ue.cancelled_at IS NULL)     -- include_cancelled
+WHERE ue.user_id = $1
+  AND ue.begin_at < $2
+  AND ue.end_at   > $3
+  AND ($4::boolean OR ue.cancelled_at IS NULL)
 ORDER BY ue.begin_at, ue.id
 `
 
 type ListUserEvaluationsParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 time.Time `json:"column_2"`
-	Column3 time.Time `json:"column_3"`
-	Column4 bool      `json:"column_4"`
+	UserID           int64     `json:"user_id"`
+	ToTs             time.Time `json:"to_ts"`
+	FromTs           time.Time `json:"from_ts"`
+	IncludeCancelled bool      `json:"include_cancelled"`
 }
 
 type ListUserEvaluationsRow struct {
@@ -235,10 +235,10 @@ type ListUserEvaluationsRow struct {
 // Upcoming (or any) evaluations of the user with project name and counterparts.
 func (q *Queries) ListUserEvaluations(ctx context.Context, arg ListUserEvaluationsParams) ([]ListUserEvaluationsRow, error) {
 	rows, err := q.db.Query(ctx, listUserEvaluations,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
+		arg.UserID,
+		arg.ToTs,
+		arg.FromTs,
+		arg.IncludeCancelled,
 	)
 	if err != nil {
 		return nil, err

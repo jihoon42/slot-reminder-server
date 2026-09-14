@@ -5,6 +5,8 @@ generate:
   chi-server: true
   strict-server: true
   models: true
-  embedded-spec: true
+  # No embedded-spec: nothing serves it, and the gzipped blob differs between
+  # Go versions, which would make the freshness check in CI flap.
+  embedded-spec: false
 output-options:
   skip-prune: false

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata" // IANA zones for users.timezone, even in a scratch container
 
 	"github.com/jihoon42/slot-reminder-server/internal/config"
 )

@@ -99,19 +99,34 @@ paths:
         Verifies `state`, exchanges `code` with 42, creates or updates the user, stores the encrypted tokens,
         then redirects to the app link (`APP_RETURN_URL`) with a one-time login code (`login_codes`).
         The app exchanges that code via `POST /auth/exchange`.
+
+        When the user refuses consent, 42 redirects here with `error=access_denied` and no `code`; the
+        server then redirects to the app with `?error=access_denied`.
       security: []
       parameters:
         - name: code
           in: query
-          required: true
+          required: false
           schema: { type: string }
         - name: state
           in: query
           required: true
           schema: { type: string }
+        - name: error
+          in: query
+          required: false
+          description: OAuth error code from 42 (e.g. `access_denied`), instead of `code`
+          schema: { type: string }
+        - name: error_description
+          in: query
+          required: false
+          schema: { type: string }
       responses:
         "302":
-          description: Redirect to the app with `?code=<one-time code>`; on failure with `?error=<code>`.
+          description: |
+            Redirect to the app with `?code=<one-time code>`; on failure with `?error=<code>` where code is one of
+            `access_denied` (user refused), `intra_denied` (42 rejected the code), `intra_unavailable` (42 unreachable),
+            `internal`.
           headers:
             Location: { schema: { type: string, format: uri } }
         "400":

@@ -4,11 +4,14 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/jihoon42/slot-reminder-server/internal/apigen"
 )
 
 // Deps is everything the handlers need. Interfaces keep the package testable
@@ -17,12 +20,17 @@ type Deps struct {
 	DB         Pinger
 	Version    string
 	TrustProxy bool // honour X-Forwarded-For / X-Real-IP (only behind a reverse proxy)
+	Auth       Auth // nil when INTRA_CLIENT_ID etc. are not configured: login answers 503
+	Logger     *slog.Logger
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB; timetables and settings are tiny
 
 // New returns the root handler.
 func New(d Deps) http.Handler {
+	if d.Logger == nil {
+		d.Logger = slog.Default()
+	}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	if d.TrustProxy {
@@ -33,11 +41,15 @@ func New(d Deps) http.Handler {
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(middleware.RequestSize(maxBodyBytes))
 
-	health := healthHandler(d.DB, d.Version)
-	r.Get("/healthz", health) // for load balancers and uptime checks
+	r.Get("/healthz", healthHandler(d.DB, d.Version)) // for load balancers and uptime checks; /v1/healthz is the spec's
+
+	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger}
+	strict := apigen.NewStrictHandlerWithOptions(h, []apigen.StrictMiddlewareFunc{h.guard}, apigen.StrictHTTPServerOptions{
+		RequestErrorHandlerFunc:  requestErrorHandler,
+		ResponseErrorHandlerFunc: responseErrorHandler,
+	})
 	r.Route("/v1", func(v1 chi.Router) {
-		v1.Get("/healthz", health)
-		// Generated handlers (internal/apigen) are mounted here once they exist.
+		apigen.HandlerWithOptions(strict, apigen.ChiServerOptions{BaseRouter: v1, ErrorHandlerFunc: requestErrorHandler})
 	})
 
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

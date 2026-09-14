@@ -94,12 +94,13 @@ internal/
   dbgen/       sqlc 생성물. 손대지 않는다
   store/       pgxpool 열기, 트랜잭션 헬퍼 `store.Tx(ctx, func(q *dbgen.Queries) error)`
   intra/       42 API 클라이언트: OAuth, 레이트 리미터, 타입, 페이지네이션, 에러 분류, 픽스처 클라이언트
-  auth/        state 서명, 콜백 처리, login_codes, 세션 발급/검증 미들웨어, 토큰 암호화(AES-GCM)
+  auth/        state 서명, 콜백 처리, login_codes, 세션 발급/검증, 토큰 암호화(AES-GCM), /me 계정 작업
+  testdb/      테스트 전용: 테스트마다 마이그레이션된 전용 DB 하나 (TEST_DATABASE_URL 서버 안에 생성·삭제)
   sync/        사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입
   schedule/    시간표 펼치기, 아젠다 병합, 충돌 계산 — 순수 함수
   notify/      plan(이벤트·상태 → notifications 행, 순수) / dispatch(행 → APNs·FCM) / apns, fcm 어댑터
   ics/         피드 렌더링
-  i18n/        메시지 카탈로그(ko/en/fr/pt), 언어 매칭, 날짜·시각 포맷
+  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그, 날짜·시각 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
   api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
   demo/        데모 계정 시드
@@ -108,7 +109,7 @@ internal/
 의존 방향(화살표 방향으로만 import):
 
 ```
-api ──▶ auth, schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
+api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
 sync ─▶ intra, notify(plan), dbgen, store
 notify.dispatch ─▶ apns, fcm, dbgen, store
 auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
@@ -155,12 +156,14 @@ sequenceDiagram
 ```
 
 - authorize 요청의 scope는 `public projects`다. 슬롯 읽기(`/v2/me/slots`)가 `projects` 스코프를 요구한다는 게 프로브로 확인됐고, 42 동의 화면에는 "Manage teams, slots and all projects related stuff"가 뜬다. 앱은 쓰기를 하지 않지만 권한 문구는 그렇게 보이므로, 로그인 화면에 "42가 슬롯을 읽을 때 요구하는 권한이며 이 앱은 슬롯을 만들거나 지우지 않는다"는 한 줄을 넣는다(ko/en/fr/pt).
-- `state`는 서버에 저장하지 않는다. `base64(platform|nonce|exp) . HMAC-SHA256`으로 만들고 콜백에서 검증한다. 저장이 없으니 테이블도 없고, 재시작에도 살아남는다.
-- 콜백은 세션 토큰을 딥링크에 싣지 않는다. `login_codes`에 60초짜리 일회용 코드를 넣고 그 코드만 보낸다. `POST /auth/exchange`가 코드를 소비하며 세션을 발급한다(코드 해시로 조회 → `consumed_at IS NULL AND expires_at > now()` → 세션 생성과 `consumed_at` 갱신을 한 트랜잭션에서).
+- `state`는 서버에 저장하지 않는다. `base64url(platform|nonce|exp) . base64url(HMAC-SHA256)`으로 만들고(`auth.StateSigner`, 10분) 콜백에서 검증한다. 저장이 없으니 테이블도 없고, 재시작에도 살아남는다. 사용자가 42 동의 화면에서 거부하면 42는 `code` 없이 `error=access_denied`로 돌아오므로 콜백은 `code`를 선택 파라미터로 받고, 그 경우 앱 링크에 `?error=access_denied`를 붙여 보낸다. 앱이 받는 `error` 값은 `access_denied` / `intra_denied`(42가 코드를 거부) / `intra_unavailable`(네트워크·5xx·429) / `internal` 넷. state가 틀리면 앱으로 보내지 않고 400 HTML 페이지("앱에서 다시 시도")를 준다 — 어느 앱이 시작한 로그인인지 보증할 수 없기 때문이다.
+- 콜백은 세션 토큰을 딥링크에 싣지 않는다. `login_codes`에 60초짜리 일회용 코드를 넣고 그 코드만 보낸다. `POST /auth/exchange`가 코드를 소비하며 세션을 발급한다 — 소비는 `UPDATE ... WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now() RETURNING` 한 문장이라 두 번 쓸 수 없다. 코드·세션 토큰은 32바이트 난수의 base64url(43자)이고 DB에는 SHA-256만 있다. `/auth/exchange`와 `/auth/demo`는 주소당 분당 10회(메모리 토큰 버킷).
 - 앱으로 돌아가는 링크는 iOS universal link / Android app link를 우선하고, 커스텀 스킴은 폴백이다. 커스텀 스킴은 다른 앱이 가로챌 수 있어서 일회용 코드가 필요했던 것이다.
 - 세션 토큰은 32바이트 랜덤(base64url), DB에는 SHA-256만. 만료 180일, `last_used_at`은 요청마다가 아니라 1시간에 한 번만 갱신(쓰기 줄이기). 로그아웃은 `revoked_at`.
-- 가입 시 `users.timezone`은 `/v2/me`의 `campus[primary].time_zone`, `locale`은 `campus[primary].language.identifier`를 지원 목록(ko/en/fr/pt)에 맞춰 고르고 없으면 `en`. 앱은 첫 로그인 뒤 기기 언어가 지원 목록에 있으면 `PATCH /me {locale}`로 맞춘다. `notification_settings`·`sync_states` 행은 이때 만든다(쿼리에서 INNER JOIN 하는 이유).
+- 가입 시 `users.timezone`은 `/v2/me`의 `campus[primary].time_zone`(IANA 이름으로 로드되지 않으면 `UTC`), `locale`은 `campus[primary].language.identifier`를 `i18n.Match`로 지원 목록(ko/en/fr/pt)에 맞추고 없으면 `en`. 두 값은 첫 로그인에만 씨앗으로 쓰고 재로그인은 건드리지 않는다(사용자가 바꾼 값 보존). 앱은 첫 로그인 뒤 기기 언어가 지원 목록에 있으면 `PATCH /me {locale}`로 맞춘다. `notification_settings`·`sync_states` 행은 이때 만든다(쿼리에서 INNER JOIN 하는 이유). `/v2/me`의 `projects_users[].project`도 이때 `projects`에 미리 넣어 두어 동기화 때 조회를 아낀다. 이 모든 쓰기는 한 트랜잭션(`auth.Service.enrol`)이다.
 - 재로그인(토큰 무효화 뒤): 같은 흐름. `intra_tokens`를 덮어쓰고 `invalid_since`를 비우고 `sync_states.paused_reason`을 풀고 `next_sync_at = now()`.
+- 요청 인증: 생성된 strict 핸들러 앞의 미들웨어 하나(`api.guard`)가 operation id 로 공개 작업(`GetHealth`, `StartLogin`, `FinishLogin`, `ExchangeLoginCode`, `DemoLogin`, `GetFeedCalendar`)을 구분하고, 나머지는 `Authorization: Bearer` 를 `auth.Authenticate`로 풀어 `Principal{SessionID, UserID, Platform, IsDemo, Timezone, Locale}`을 컨텍스트에 넣는다. 핸들러는 결과 객체 또는 에러만 돌려주고, 에러→HTTP 매핑은 `api.responseErrorHandler` 한 곳이다(`*api.HTTPError`, `auth.ErrUnauthorized`→401, `auth.ErrInvalidCode`→401, `*auth.ValidationError`→400 `validation` + details, 그 밖에는 500 + 요청 id 로그). 아직 없는 작업은 501을 돌려주되 세션 검사는 똑같이 받는다.
+- 데모 로그인 세션의 `platform`은 `web`(모름). 42 앱 등록에는 콜백 URL `<PUBLIC_BASE_URL>/v1/auth/callback`을 정확히 넣어야 한다(로컬은 `http://localhost:8080/v1/auth/callback`; 42는 여러 줄을 허용).
 
 ### 5.2 동기화
 
@@ -217,7 +220,7 @@ sequenceDiagram
 
 같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다).
 
-방해금지: `scheduled_for`가 현지 방해금지 구간에 들면 구간 끝으로 미룬다. **리마인더와 취소 알림은 예외**(15분 전 알림을 아침으로 미루면 의미가 없고, 취소는 늦게 알수록 손해다). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어별 파일 하나, 키 → 문구)와 `golang.org/x/text/language` 매처(`pt-BR`→`pt`, `fr-CA`→`fr`, 미지원→`en`). 날짜·시각도 사용자 `timezone`과 `locale`로 포맷한다("내일 14:00" / "tomorrow 2:00 PM"). 번역 키는 알림 8종 × 제목/본문이라 카탈로그 하나에 30줄 안팎이다.
+방해금지: `scheduled_for`가 현지 방해금지 구간에 들면 구간 끝으로 미룬다. **리마인더와 취소 알림은 예외**(15분 전 알림을 아침으로 미루면 의미가 없고, 취소는 늦게 알수록 손해다). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어별 파일 하나, 키 → 문구)와 `i18n.Match`(`pt-BR`→`pt`, `fr-CA`→`fr`, 미지원→`en`; 언어 4개에 `x/text`는 과하다). 날짜·시각도 사용자 `timezone`과 `locale`로 포맷한다("내일 14:00" / "tomorrow 2:00 PM"). 번역 키는 알림 8종 × 제목/본문이라 카탈로그 하나에 30줄 안팎이다.
 
 ### 5.4 알림 전송 (`notify.Dispatch`)
 
@@ -309,7 +312,7 @@ sequenceDiagram
 | 층 | 대상 | 방식 |
 |---|---|---|
 | 순수 단위 | `schedule`(펼치기·병합·충돌), `notify.Plan`, `sync.NextInterval`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
-| DB 통합 | `dbgen` 쿼리, 제약조건 | 실제 PostgreSQL(`TEST_DATABASE_URL`), 테스트마다 트랜잭션 롤백. `db/model_test.sql`은 여기에 흡수 |
+| DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름 | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
 | 엔진 시나리오 | `sync.Engine` | `FixtureSource`에 응답 시퀀스를 주고 DB 상태·이벤트·알림 행을 검사: 신규 예약, 취소, 재예약, 슬롯 부분 예약, 토큰 만료, 429, 페이지 초과 |
 | 계약 | `api` | 생성된 Go 클라이언트로 `httptest` 서버를 두드린다. 스펙과 구현이 어긋나면 컴파일이 안 된다 |
 | 가혹 테스트 | 동기화·알림 불변식 | 무작위 응답 시퀀스 생성기(예약·취소·이동·슬롯 열기/닫기·API 실패를 뒤섞음)를 수천 회 돌리며 불변식 검사 |
@@ -337,7 +340,7 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보. — 완료(두 항목은 예정된 평가가 생기면 재확인).
 2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다. — 완료.
 3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스). — 완료(6절).
-4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게).
+4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게). — 완료(5.1절). 남은 것: 실제 42 앱으로 브라우저 왕복 한 번.
 5. `sync` 엔진 + 스케줄러, 시나리오 테스트.
 6. `notify.Plan` → `Dispatch`(APNs 먼저, FCM 다음).
 7. `schedule` + 아젠다·시간표·일정 API. 이 시점에 iOS 앱이 붙을 수 있다.

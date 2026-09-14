@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/api"
+	"github.com/jihoon42/slot-reminder-server/internal/auth"
 	"github.com/jihoon42/slot-reminder-server/internal/config"
+	"github.com/jihoon42/slot-reminder-server/internal/intra"
 	"github.com/jihoon42/slot-reminder-server/internal/store"
 	"github.com/jihoon42/slot-reminder-server/internal/worker"
 )
@@ -27,9 +29,16 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	}
 	defer pool.Close()
 
+	deps := api.Deps{DB: pool, Version: version, TrustProxy: cfg.TrustProxy}
+	if authSvc, err := buildAuth(cfg, pool); err != nil {
+		slog.Warn("42 login disabled: "+err.Error(), "hint", "set INTRA_CLIENT_ID, INTRA_CLIENT_SECRET, STATE_HMAC_KEY, TOKEN_ENC_KEYS, PUBLIC_BASE_URL, APP_RETURN_URL")
+	} else {
+		deps.Auth = authSvc
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           api.New(api.Deps{DB: pool, Version: version, TrustProxy: cfg.TrustProxy}),
+		Handler:           api.New(deps),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -77,6 +86,31 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 		slog.Warn("worker did not stop in time")
 	}
 	return nil
+}
+
+// buildAuth wires the login flow, or explains what is missing. The server
+// runs without it (health, and later the demo account) so a fresh deployment
+// can be checked before the 42 application exists.
+func buildAuth(cfg *config.Config, pool *store.Pool) (*auth.Service, error) {
+	if err := cfg.ValidateAuth(); err != nil {
+		return nil, err
+	}
+	signer, err := auth.NewStateSigner(cfg.StateHMACKey, auth.DefaultStateTTL)
+	if err != nil {
+		return nil, err
+	}
+	cipher, err := auth.NewTokenCipher(cfg.TokenEncKeys)
+	if err != nil {
+		return nil, err
+	}
+	client := intra.New(cfg.Intra.ClientID, cfg.Intra.ClientSecret)
+	return auth.New(pool, client, signer, cipher, auth.Options{
+		CallbackURL:  cfg.PublicBaseURL.JoinPath("/v1/auth/callback").String(),
+		AppReturnURL: cfg.AppReturnURL,
+		SessionTTL:   cfg.SessionTTL,
+		DemoEnabled:  cfg.Demo.Enabled,
+		DemoCode:     cfg.Demo.Code,
+	})
 }
 
 func runWorker(ctx context.Context, cfg *config.Config) error {

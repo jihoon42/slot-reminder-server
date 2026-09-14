@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -39,7 +40,7 @@ func TestHealthOK(t *testing.T) {
 		if rec.Header().Get("X-Request-Id") == "" {
 			t.Errorf("%s: missing X-Request-Id", path)
 		}
-		if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 			t.Errorf("%s: content type %q", path, ct)
 		}
 	}

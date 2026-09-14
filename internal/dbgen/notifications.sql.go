@@ -13,46 +13,47 @@ import (
 const cancelPendingForEvaluation = `-- name: CancelPendingForEvaluation :exec
 UPDATE notifications
 SET status = 'cancelled'
-WHERE evaluation_id = $1::bigint
+WHERE evaluation_id = $1
   AND status = 'pending'
   AND kind IN ('eval_reminder', 'conflict')
 `
 
 // When an evaluation is cancelled or moved, its unsent reminders go with it.
-func (q *Queries) CancelPendingForEvaluation(ctx context.Context, dollar_1 int64) error {
-	_, err := q.db.Exec(ctx, cancelPendingForEvaluation, dollar_1)
+func (q *Queries) CancelPendingForEvaluation(ctx context.Context, evaluationID *int64) error {
+	_, err := q.db.Exec(ctx, cancelPendingForEvaluation, evaluationID)
 	return err
 }
 
 const enqueueNotification = `-- name: EnqueueNotification :one
 INSERT INTO notifications (user_id, kind, dedupe_key, evaluation_id, scheduled_for, title, body, data)
-VALUES ($1::bigint, $2::text, $3::text, $4::bigint, $5::timestamptz, $6::text, $7::text, $8::jsonb)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8)
 ON CONFLICT (dedupe_key) DO NOTHING
 RETURNING id
 `
 
 type EnqueueNotificationParams struct {
-	Column1 int64     `json:"column_1"`
-	Column2 string    `json:"column_2"`
-	Column3 string    `json:"column_3"`
-	Column4 int64     `json:"column_4"`
-	Column5 time.Time `json:"column_5"`
-	Column6 string    `json:"column_6"`
-	Column7 string    `json:"column_7"`
-	Column8 []byte    `json:"column_8"`
+	UserID       int64     `json:"user_id"`
+	Kind         string    `json:"kind"`
+	DedupeKey    string    `json:"dedupe_key"`
+	EvaluationID *int64    `json:"evaluation_id"`
+	ScheduledFor time.Time `json:"scheduled_for"`
+	Title        string    `json:"title"`
+	Body         string    `json:"body"`
+	Data         []byte    `json:"data"`
 }
 
 // At most one row per dedupe_key; returns NULL id when it already existed.
 func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificationParams) (int64, error) {
 	row := q.db.QueryRow(ctx, enqueueNotification,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
-		arg.Column5,
-		arg.Column6,
-		arg.Column7,
-		arg.Column8,
+		arg.UserID,
+		arg.Kind,
+		arg.DedupeKey,
+		arg.EvaluationID,
+		arg.ScheduledFor,
+		arg.Title,
+		arg.Body,
+		arg.Data,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -60,11 +61,11 @@ func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificati
 }
 
 const invalidateDeviceToken = `-- name: InvalidateDeviceToken :exec
-UPDATE devices SET invalidated_at = now() WHERE id = $1::bigint
+UPDATE devices SET invalidated_at = now() WHERE id = $1
 `
 
-func (q *Queries) InvalidateDeviceToken(ctx context.Context, dollar_1 int64) error {
-	_, err := q.db.Exec(ctx, invalidateDeviceToken, dollar_1)
+func (q *Queries) InvalidateDeviceToken(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, invalidateDeviceToken, id)
 	return err
 }
 
@@ -88,8 +89,8 @@ type ListDueNotificationsRow struct {
 }
 
 // Single dispatcher: no lease column; run one dispatcher process.
-func (q *Queries) ListDueNotifications(ctx context.Context, dollar_1 int32) ([]ListDueNotificationsRow, error) {
-	rows, err := q.db.Query(ctx, listDueNotifications, dollar_1)
+func (q *Queries) ListDueNotifications(ctx context.Context, maxRows int32) ([]ListDueNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listDueNotifications, maxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -119,15 +120,15 @@ func (q *Queries) ListDueNotifications(ctx context.Context, dollar_1 int32) ([]L
 const listNotificationHistory = `-- name: ListNotificationHistory :many
 SELECT id, kind, title, body, data, status, scheduled_for, sent_at, created_at
 FROM notifications
-WHERE user_id = $1::bigint
+WHERE user_id = $1
 ORDER BY created_at DESC
-LIMIT $2::int OFFSET $3::int
+LIMIT $3::int OFFSET $2::int
 `
 
 type ListNotificationHistoryParams struct {
-	Column1 int64 `json:"column_1"`
-	Column2 int32 `json:"column_2"`
-	Column3 int32 `json:"column_3"`
+	UserID  int64 `json:"user_id"`
+	Skip    int32 `json:"skip"`
+	MaxRows int32 `json:"max_rows"`
 }
 
 type ListNotificationHistoryRow struct {
@@ -143,7 +144,7 @@ type ListNotificationHistoryRow struct {
 }
 
 func (q *Queries) ListNotificationHistory(ctx context.Context, arg ListNotificationHistoryParams) ([]ListNotificationHistoryRow, error) {
-	rows, err := q.db.Query(ctx, listNotificationHistory, arg.Column1, arg.Column2, arg.Column3)
+	rows, err := q.db.Query(ctx, listNotificationHistory, arg.UserID, arg.Skip, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +176,7 @@ func (q *Queries) ListNotificationHistory(ctx context.Context, arg ListNotificat
 const listPushTargets = `-- name: ListPushTargets :many
 SELECT id, platform, push_token, push_env
 FROM devices
-WHERE user_id = $1::bigint
+WHERE user_id = $1
   AND push_token IS NOT NULL
   AND push_enabled
   AND invalidated_at IS NULL
@@ -188,8 +189,8 @@ type ListPushTargetsRow struct {
 	PushEnv   *string `json:"push_env"`
 }
 
-func (q *Queries) ListPushTargets(ctx context.Context, dollar_1 int64) ([]ListPushTargetsRow, error) {
-	rows, err := q.db.Query(ctx, listPushTargets, dollar_1)
+func (q *Queries) ListPushTargets(ctx context.Context, userID int64) ([]ListPushTargetsRow, error) {
+	rows, err := q.db.Query(ctx, listPushTargets, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,27 +217,27 @@ func (q *Queries) ListPushTargets(ctx context.Context, dollar_1 int64) ([]ListPu
 const markNotificationFailed = `-- name: MarkNotificationFailed :exec
 UPDATE notifications
 SET attempts = attempts + 1,
-    last_error = $2::text,
-    status = CASE WHEN attempts + 1 >= $3::int THEN 'failed' ELSE 'pending' END,
-    scheduled_for = CASE WHEN attempts + 1 >= $3::int THEN scheduled_for
-                         ELSE now() + ($4::int * interval '1 second') END
-WHERE id = $1::bigint
+    last_error = $1::text,
+    status = CASE WHEN attempts + 1 >= $2::int THEN 'failed' ELSE 'pending' END,
+    scheduled_for = CASE WHEN attempts + 1 >= $2::int THEN scheduled_for
+                         ELSE now() + ($3::int * interval '1 second') END
+WHERE id = $4
 `
 
 type MarkNotificationFailedParams struct {
-	Column1 int64  `json:"column_1"`
-	Column2 string `json:"column_2"`
-	Column3 int32  `json:"column_3"`
-	Column4 int32  `json:"column_4"`
+	Error          string `json:"error"`
+	MaxAttempts    int32  `json:"max_attempts"`
+	RetryInSeconds int32  `json:"retry_in_seconds"`
+	ID             int64  `json:"id"`
 }
 
-// Retries stay 'pending' with a later scheduled_for; give up after $3 attempts.
+// Retries stay 'pending' with a later scheduled_for; give up after max_attempts.
 func (q *Queries) MarkNotificationFailed(ctx context.Context, arg MarkNotificationFailedParams) error {
 	_, err := q.db.Exec(ctx, markNotificationFailed,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
+		arg.Error,
+		arg.MaxAttempts,
+		arg.RetryInSeconds,
+		arg.ID,
 	)
 	return err
 }
@@ -244,36 +245,37 @@ func (q *Queries) MarkNotificationFailed(ctx context.Context, arg MarkNotificati
 const markNotificationSent = `-- name: MarkNotificationSent :exec
 UPDATE notifications
 SET status = 'sent', sent_at = now(), attempts = attempts + 1, last_error = NULL
-WHERE id = $1::bigint
+WHERE id = $1
 `
 
-func (q *Queries) MarkNotificationSent(ctx context.Context, dollar_1 int64) error {
-	_, err := q.db.Exec(ctx, markNotificationSent, dollar_1)
+func (q *Queries) MarkNotificationSent(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, markNotificationSent, id)
 	return err
 }
 
 const recordDelivery = `-- name: RecordDelivery :exec
 INSERT INTO notification_deliveries (notification_id, device_id, provider, status, provider_message_id, error)
-VALUES ($1::bigint, $2::bigint, $3::text, $4::text, $5::text, $6::text)
+VALUES ($1, $2, $3, $4,
+        $5, $6)
 `
 
 type RecordDeliveryParams struct {
-	Column1 int64  `json:"column_1"`
-	Column2 int64  `json:"column_2"`
-	Column3 string `json:"column_3"`
-	Column4 string `json:"column_4"`
-	Column5 string `json:"column_5"`
-	Column6 string `json:"column_6"`
+	NotificationID    int64   `json:"notification_id"`
+	DeviceID          int64   `json:"device_id"`
+	Provider          string  `json:"provider"`
+	Status            string  `json:"status"`
+	ProviderMessageID *string `json:"provider_message_id"`
+	Error             *string `json:"error"`
 }
 
 func (q *Queries) RecordDelivery(ctx context.Context, arg RecordDeliveryParams) error {
 	_, err := q.db.Exec(ctx, recordDelivery,
-		arg.Column1,
-		arg.Column2,
-		arg.Column3,
-		arg.Column4,
-		arg.Column5,
-		arg.Column6,
+		arg.NotificationID,
+		arg.DeviceID,
+		arg.Provider,
+		arg.Status,
+		arg.ProviderMessageID,
+		arg.Error,
 	)
 	return err
 }
