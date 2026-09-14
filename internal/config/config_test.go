@@ -1,0 +1,129 @@
+package config
+
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+	"time"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func key32(fill byte) string {
+	b := make([]byte, 32)
+	for i := range b {
+		b[i] = fill
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func TestDefaults(t *testing.T) {
+	c, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Role != RoleAll || c.ListenAddr != ":8080" || c.LogFormat != "text" {
+		t.Errorf("unexpected defaults: %+v", c)
+	}
+	if c.Sync.Tick != 10*time.Second || c.Sync.Lease != 120*time.Second || c.Sync.Concurrency != 2 || c.Sync.SlotHorizonDays != 30 {
+		t.Errorf("unexpected sync defaults: %+v", c.Sync)
+	}
+	if c.SessionTTL != 180*24*time.Hour {
+		t.Errorf("session ttl: %v", c.SessionTTL)
+	}
+	if err := c.ValidateAuth(); err == nil {
+		t.Error("ValidateAuth should fail with no auth settings")
+	}
+}
+
+func TestMissingDatabaseURL(t *testing.T) {
+	_, err := LoadFromEnv(env(map[string]string{}))
+	if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Fatalf("expected DATABASE_URL error, got %v", err)
+	}
+}
+
+func TestReportsEveryProblemAtOnce(t *testing.T) {
+	_, err := LoadFromEnv(env(map[string]string{
+		"ROLE":       "batch",
+		"LOG_FORMAT": "xml",
+		"SYNC_TICK":  "-5s",
+	}))
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	for _, want := range []string{"ROLE", "DATABASE_URL", "LOG_FORMAT", "SYNC_TICK"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should mention %s: %v", want, err)
+		}
+	}
+}
+
+func TestKeysAndTokenKeyRotation(t *testing.T) {
+	c, err := LoadFromEnv(env(map[string]string{
+		"DATABASE_URL":        "postgres://x",
+		"STATE_HMAC_KEY":      key32('s'),
+		"TOKEN_ENC_KEYS":      "1:" + key32('a') + ", 2:" + key32('b'),
+		"INTRA_CLIENT_ID":     "uid",
+		"INTRA_CLIENT_SECRET": "sec",
+		"PUBLIC_BASE_URL":     "https://api.example.com",
+		"APP_RETURN_URL":      "slotreminder://auth",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.StateHMACKey) != 32 {
+		t.Errorf("state key length %d", len(c.StateHMACKey))
+	}
+	v, k, ok := c.CurrentTokenKey()
+	if !ok || v != 2 || k[0] != 'b' {
+		t.Errorf("current key: v=%d ok=%v first=%q", v, ok, k[0])
+	}
+	if got := c.Versions(); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("versions: %v", got)
+	}
+	if err := c.ValidateAuth(); err != nil {
+		t.Errorf("ValidateAuth: %v", err)
+	}
+}
+
+func TestRejectsBadKeys(t *testing.T) {
+	cases := map[string]map[string]string{
+		"short hmac":      {"STATE_HMAC_KEY": base64.StdEncoding.EncodeToString([]byte("short"))},
+		"not base64":      {"STATE_HMAC_KEY": "***"},
+		"dup version":     {"TOKEN_ENC_KEYS": "1:" + key32('a') + ",1:" + key32('b')},
+		"bad version":     {"TOKEN_ENC_KEYS": "0:" + key32('a')},
+		"missing colon":   {"TOKEN_ENC_KEYS": key32('a')},
+		"demo code short": {"DEMO_ENABLED": "true", "DEMO_CODE": "abc"},
+		"bad bool":        {"TRUST_PROXY": "yes please"},
+		"bad url":         {"PUBLIC_BASE_URL": "api.example.com"},
+	}
+	for name, extra := range cases {
+		m := map[string]string{"DATABASE_URL": "postgres://x"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		if _, err := LoadFromEnv(env(m)); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+func TestURLSafeBase64Accepted(t *testing.T) {
+	b := make([]byte, 32)
+	for i := range b {
+		b[i] = byte(0xfb) // produces '-' and '_' in URL-safe encoding
+	}
+	c, err := LoadFromEnv(env(map[string]string{
+		"DATABASE_URL":   "postgres://x",
+		"STATE_HMAC_KEY": base64.RawURLEncoding.EncodeToString(b),
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.StateHMACKey) != 32 {
+		t.Errorf("length %d", len(c.StateHMACKey))
+	}
+}

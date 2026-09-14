@@ -1,0 +1,1135 @@
+openapi: 3.0.3
+info:
+  title: 42 Slot Reminder API
+  version: 0.1.0
+  description: |
+    Server API for the 42 evaluation-slot reminder apps (iOS, Android). Built for 42 Gyeongsan first, meant for any 42 campus.
+
+    Conventions
+    - All timestamps are RFC 3339 in UTC (`date-time`); the apps convert to the user's zone.
+    - Range queries take `from` (inclusive) and `to` (exclusive) instants; a range is capped at 62 days.
+    - Weekly timetable cells use local minutes after midnight in the user's `timezone`.
+    - Errors use the `Error` schema. `409 overlap` is returned when a timetable cell would overlap another
+      cell of the same timetable (`23P01` from the database).
+    - Authentication is a bearer session token obtained from `POST /auth/exchange`.
+      The browser-facing `GET /auth/login` and `GET /auth/callback` are documented for completeness;
+      generated clients never call them.
+servers:
+  - url: https://api.example.com/v1
+    description: Replace with the deployed host. Paths below are relative to /v1.
+
+tags:
+  - name: auth
+    description: 42 OAuth login, one-time code exchange, sessions
+  - name: me
+    description: Profile, preferences, account deletion
+  - name: agenda
+    description: Merged calendar of classes, events, evaluations and open slots
+  - name: timetables
+    description: Weekly recurring timetable sets (Everytime-style)
+  - name: events
+    description: One-off personal events
+  - name: devices
+    description: Push registration per app install
+  - name: notifications
+    description: Notification history
+  - name: feeds
+    description: ICS calendar feeds
+  - name: sync
+    description: State of the 42 mirror sync
+  - name: system
+    description: Health
+
+security:
+  - bearerAuth: []
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness / readiness (checks the database)
+      security: []
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+                  version: { type: string }
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  # ---------------------------------------------------------------- auth
+  /auth/login:
+    get:
+      tags: [auth]
+      operationId: startLogin
+      summary: Start the 42 OAuth flow (browser)
+      description: |
+        Opened by the app in an in-app browser session (ASWebAuthenticationSession / Custom Tabs).
+        Redirects to the 42 authorize page with an HMAC-signed `state` that carries the platform and a nonce.
+      security: []
+      parameters:
+        - name: platform
+          in: query
+          required: true
+          schema: { $ref: "#/components/schemas/Platform" }
+      responses:
+        "302":
+          description: Redirect to https://api.intra.42.fr/oauth/authorize
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        "400":
+          description: Unknown platform
+          content:
+            text/html:
+              schema: { type: string }
+
+  /auth/callback:
+    get:
+      tags: [auth]
+      operationId: finishLogin
+      summary: 42 OAuth redirect target (browser)
+      description: |
+        Verifies `state`, exchanges `code` with 42, creates or updates the user, stores the encrypted tokens,
+        then redirects to the app link (`APP_RETURN_URL`) with a one-time login code (`login_codes`).
+        The app exchanges that code via `POST /auth/exchange`.
+      security: []
+      parameters:
+        - name: code
+          in: query
+          required: true
+          schema: { type: string }
+        - name: state
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "302":
+          description: Redirect to the app with `?code=<one-time code>`; on failure with `?error=<code>`.
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        "400":
+          description: Invalid or expired `state` (HTML page telling the user to retry from the app)
+          content:
+            text/html:
+              schema: { type: string }
+
+  /auth/exchange:
+    post:
+      tags: [auth]
+      operationId: exchangeLoginCode
+      summary: Exchange a one-time login code for a session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: One-time code from the callback redirect }
+      responses:
+        "200":
+          description: Session created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401":
+          description: Unknown, expired or already consumed code
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/demo:
+    post:
+      tags: [auth]
+      operationId: demoLogin
+      summary: Log in to the seeded demo account (App Store review)
+      description: Enabled only when the server runs with `DEMO_ENABLED=true`. The demo user has no 42 tokens and is never synced.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: Shared demo access code given to reviewers }
+      responses:
+        "200":
+          description: Session created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Demo mode disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Revoke the current session
+      responses:
+        "204": { description: Session revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- me
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Current user
+      responses:
+        "200":
+          description: The user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Update time zone or locale
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                timezone: { type: string, description: IANA zone name, example: Asia/Seoul }
+                locale: { $ref: "#/components/schemas/Locale" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [me]
+      operationId: deleteMe
+      summary: Delete the account and everything it owns
+      description: Cascades through every user-owned table; shared 42 mirror rows are kept.
+      responses:
+        "204": { description: Account deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/settings:
+    get:
+      tags: [me]
+      operationId: getNotificationSettings
+      summary: Notification settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [me]
+      operationId: updateNotificationSettings
+      summary: Replace notification settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationSettings" }
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- agenda
+  /me/agenda:
+    get:
+      tags: [agenda]
+      operationId: getAgenda
+      summary: Everything in a time range, merged and sorted
+      description: |
+        Classes (expanded weekly cells), one-off events, evaluations and open slot windows for `[from, to)`,
+        sorted by start time. Evaluations and slot windows carry `conflicts` with overlapping classes/events.
+        This is the one call the week view, the widgets and the lock-screen summary use.
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: Agenda
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Agenda" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/evaluations:
+    get:
+      tags: [agenda]
+      operationId: listEvaluations
+      summary: Evaluations in a time range
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - name: include_cancelled
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Evaluations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Evaluation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/slots/windows:
+    get:
+      tags: [agenda]
+      operationId: listSlotWindows
+      summary: Open (unbooked) slot windows in a time range
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: Windows
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SlotWindow" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- sync
+  /me/sync:
+    get:
+      tags: [sync]
+      operationId: getSyncStatus
+      summary: State of the 42 sync for this user
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [sync]
+      operationId: requestSync
+      summary: Ask for a sync as soon as possible (app foreground)
+      description: Moves `next_sync_at` to now unless a sync ran within the last 60 seconds. Never blocks on the 42 API.
+      responses:
+        "202":
+          description: Accepted (or already recent)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: Sync is paused (e.g. 42 token invalid); the user must log in again
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  # ---------------------------------------------------------------- timetables
+  /me/timetables:
+    get:
+      tags: [timetables]
+      operationId: listTimetables
+      summary: All timetable sets with their items
+      responses:
+        "200":
+          description: Timetables
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Timetable" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [timetables]
+      operationId: createTimetable
+      summary: Create a timetable set
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TimetableInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Timetable" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/timetables/{timetableId}:
+    parameters:
+      - $ref: "#/components/parameters/TimetableId"
+    get:
+      tags: [timetables]
+      operationId: getTimetable
+      summary: One timetable set
+      responses:
+        "200":
+          description: Timetable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Timetable" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [timetables]
+      operationId: updateTimetable
+      summary: Rename or change the validity period
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TimetableInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Timetable" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [timetables]
+      operationId: deleteTimetable
+      summary: Delete a timetable set and its items
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /me/timetables/{timetableId}/items:
+    parameters:
+      - $ref: "#/components/parameters/TimetableId"
+    post:
+      tags: [timetables]
+      operationId: createTimetableItem
+      summary: Add a course / shift with its weekly cells
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TimetableItemInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimetableItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Overlap" }
+
+  /me/timetables/{timetableId}/items/{itemId}:
+    parameters:
+      - $ref: "#/components/parameters/TimetableId"
+      - name: itemId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    put:
+      tags: [timetables]
+      operationId: replaceTimetableItem
+      summary: Replace a course / shift including all its cells
+      description: Cells are replaced wholesale in one transaction, so moving a cell never trips the overlap rule against its own old position.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TimetableItemInput" }
+      responses:
+        "200":
+          description: Replaced
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TimetableItem" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Overlap" }
+    delete:
+      tags: [timetables]
+      operationId: deleteTimetableItem
+      summary: Delete a course / shift
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------------------------------------------------------------- events
+  /me/events:
+    get:
+      tags: [events]
+      operationId: listEvents
+      summary: One-off events in a time range
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PersonalEvent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [events]
+      operationId: createEvent
+      summary: Create a one-off event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonalEventInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalEvent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/events/{eventId}:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [events]
+      operationId: updateEvent
+      summary: Update a one-off event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonalEventInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalEvent" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [events]
+      operationId: deleteEvent
+      summary: Delete a one-off event
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # ---------------------------------------------------------------- devices
+  /me/devices/{installId}:
+    parameters:
+      - name: installId
+        in: path
+        required: true
+        description: UUID generated by the app on first launch
+        schema: { type: string, format: uuid }
+    put:
+      tags: [devices]
+      operationId: registerDevice
+      summary: Register or update this install (push token, permission state)
+      description: Idempotent. Called after login, whenever the push token changes, and on every app foreground with the current permission state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceInput" }
+      responses:
+        "200":
+          description: Device
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [devices]
+      operationId: unregisterDevice
+      summary: Stop sending pushes to this install
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- notifications
+  /me/notifications:
+    get:
+      tags: [notifications]
+      operationId: listNotifications
+      summary: Notification history (newest first)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+        - name: offset
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- feeds
+  /me/feeds:
+    get:
+      tags: [feeds]
+      operationId: listFeeds
+      summary: ICS feeds (without their secret URLs)
+      responses:
+        "200":
+          description: Feeds
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Feed" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [feeds]
+      operationId: createFeed
+      summary: Create an ICS feed; the secret URL is returned once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeedInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /me/feeds/{feedId}:
+    parameters:
+      - name: feedId
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [feeds]
+      operationId: revokeFeed
+      summary: Revoke a feed URL
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /feeds/{token}.ics:
+    get:
+      tags: [feeds]
+      operationId: getFeedCalendar
+      summary: ICS calendar for external calendar apps (secret URL)
+      description: Covers roughly the last 30 and next 90 days. Cached for 5 minutes per feed.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: iCalendar document
+          content:
+            text/calendar:
+              schema: { type: string }
+        "404":
+          description: Unknown or revoked token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Opaque session token from POST /auth/exchange
+
+  parameters:
+    From:
+      name: from
+      in: query
+      required: true
+      description: Start of the range (inclusive)
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      required: true
+      description: End of the range (exclusive); at most 62 days after `from`
+      schema: { type: string, format: date-time }
+    TimetableId:
+      name: timetableId
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
+
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing, expired or revoked session
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found (or not owned by this user)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Overlap:
+      description: A cell overlaps another cell of the same timetable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: Dependency down
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable code
+          enum: [validation, unauthorized, forbidden, not_found, overlap, conflict, rate_limited, sync_paused, demo_disabled, internal]
+        message: { type: string }
+        details:
+          type: object
+          additionalProperties: true
+          description: 'Field-level details for `validation`, e.g. {"times[1].end_minute": "must be > start_minute"}'
+
+    Platform:
+      type: string
+      enum: [ios, android]
+
+    Locale:
+      type: string
+      description: |
+        Language for everything the server renders (notification text, ICS titles, digest).
+        Seeded from the campus language at signup, then editable by the user. Adding a language
+        is a deliberate spec bump because the apps ship the matching translations.
+      enum: [ko, en, fr, pt]
+
+    Session:
+      type: object
+      required: [session_token, expires_at, user]
+      properties:
+        session_token: { type: string, description: Opaque bearer token; store in Keychain / EncryptedSharedPreferences }
+        expires_at: { type: string, format: date-time }
+        user: { $ref: "#/components/schemas/User" }
+
+    User:
+      type: object
+      required: [id, login, timezone, locale, is_demo, created_at]
+      properties:
+        id: { type: integer, format: int64, description: 42 user id (negative for demo accounts) }
+        login: { type: string }
+        display_name: { type: string }
+        image_url: { type: string, format: uri }
+        campus_id: { type: integer }
+        timezone: { type: string, example: Asia/Seoul }
+        locale: { $ref: "#/components/schemas/Locale" }
+        is_demo: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    NotificationSettings:
+      type: object
+      required: [eval_reminder_leads, slot_reminder_leads, notify_eval_created, notify_eval_cancelled, notify_conflict]
+      properties:
+        eval_reminder_leads:
+          type: array
+          description: Minutes before an evaluation begins
+          items: { type: integer, minimum: 1, maximum: 10080 }
+          example: [1440, 60, 15]
+        slot_reminder_leads:
+          type: array
+          description: Minutes before an open, unbooked slot window begins
+          items: { type: integer, minimum: 1, maximum: 10080 }
+          example: [30]
+        notify_eval_created: { type: boolean }
+        notify_eval_cancelled: { type: boolean }
+        notify_conflict: { type: boolean }
+        daily_digest_minute:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1439
+          description: Local minute of day for the daily digest; null = off
+        quiet_hours:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/QuietHours"
+
+    QuietHours:
+      type: object
+      required: [start_minute, end_minute]
+      description: "Local minutes; may wrap past midnight (e.g. 1380 → 480 = 23:00–08:00). Reminders ignore quiet hours."
+      properties:
+        start_minute: { type: integer, minimum: 0, maximum: 1439 }
+        end_minute: { type: integer, minimum: 0, maximum: 1439 }
+
+    Agenda:
+      type: object
+      required: [from, to, generated_at, items]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        generated_at: { type: string, format: date-time }
+        last_sync_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the 42 data in this agenda was last refreshed
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgendaItem" }
+
+    AgendaItem:
+      oneOf:
+        - $ref: "#/components/schemas/ClassOccurrence"
+        - $ref: "#/components/schemas/PersonalEvent"
+        - $ref: "#/components/schemas/Evaluation"
+        - $ref: "#/components/schemas/SlotWindow"
+      discriminator:
+        propertyName: type
+        mapping:
+          class: "#/components/schemas/ClassOccurrence"
+          event: "#/components/schemas/PersonalEvent"
+          evaluation: "#/components/schemas/Evaluation"
+          slot_window: "#/components/schemas/SlotWindow"
+
+    ClassOccurrence:
+      type: object
+      description: One concrete occurrence of a weekly timetable cell
+      required: [type, item_id, timetable_id, title, starts_at, ends_at]
+      properties:
+        type: { type: string, enum: [class] }
+        item_id: { type: integer, format: int64 }
+        timetable_id: { type: integer, format: int64 }
+        title: { type: string }
+        color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+        location: { type: string, nullable: true }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+
+    PersonalEvent:
+      type: object
+      required: [type, id, title, starts_at, ends_at, all_day]
+      properties:
+        type: { type: string, enum: [event] }
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        all_day: { type: boolean }
+        location: { type: string, nullable: true }
+        memo: { type: string, nullable: true }
+        color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+
+    PersonalEventInput:
+      type: object
+      required: [title, starts_at, ends_at]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, description: Must be after starts_at }
+        all_day: { type: boolean, default: false, description: "When true, bounds must be local midnights in the user's zone" }
+        location: { type: string, nullable: true, maxLength: 200 }
+        memo: { type: string, nullable: true, maxLength: 2000 }
+        color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+
+    Evaluation:
+      type: object
+      required: [type, id, role, status, begin_at, end_at, duration_seconds, team, corrected_logins, conflicts]
+      properties:
+        type: { type: string, enum: [evaluation] }
+        id: { type: integer, format: int64, description: 42 scale_team id }
+        role: { type: string, enum: [corrector, corrected] }
+        status:
+          type: string
+          enum: [scheduled, completed, cancelled]
+          description: Derived from filled_at / cancelled_at
+        begin_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        duration_seconds: { type: integer }
+        project:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ProjectRef"
+        team:
+          type: object
+          required: [id]
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string, nullable: true }
+        corrector_login:
+          type: string
+          nullable: true
+          description: null when 42 hides the corrector ("invisible")
+        corrected_logins:
+          type: array
+          items: { type: string }
+        final_mark: { type: integer, nullable: true }
+        flag_name: { type: string, nullable: true }
+        filled_at: { type: string, format: date-time, nullable: true }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+        conflicts:
+          type: array
+          items: { $ref: "#/components/schemas/ConflictRef" }
+
+    ProjectRef:
+      type: object
+      required: [id, name, slug]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        slug: { type: string }
+
+    SlotWindow:
+      type: object
+      description: A contiguous run of free 15-minute chunks the user opened on the intra
+      required: [type, begin_at, end_at, chunk_count, conflicts]
+      properties:
+        type: { type: string, enum: [slot_window] }
+        begin_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        chunk_count: { type: integer }
+        conflicts:
+          type: array
+          items: { $ref: "#/components/schemas/ConflictRef" }
+
+    ConflictRef:
+      type: object
+      description: A class or personal event overlapping an evaluation or slot window
+      required: [type, title, starts_at, ends_at]
+      properties:
+        type: { type: string, enum: [class, event] }
+        id: { type: integer, format: int64, description: "item_id for classes, event id for events" }
+        title: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+
+    SyncStatus:
+      type: object
+      required: [next_sync_at, consecutive_failures, requested]
+      properties:
+        last_success_at: { type: string, format: date-time, nullable: true }
+        next_sync_at: { type: string, format: date-time }
+        consecutive_failures: { type: integer }
+        paused_reason:
+          type: string
+          nullable: true
+          enum: [token_invalid]
+        requested:
+          type: boolean
+          description: True when this call moved the sync forward (POST only; always false on GET)
+
+    Timetable:
+      type: object
+      required: [id, name, valid_from, valid_to, items, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date, description: Inclusive }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TimetableItem" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TimetableInput:
+      type: object
+      required: [name, valid_from, valid_to]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        valid_from: { type: string, format: date }
+        valid_to: { type: string, format: date, description: Inclusive; must not be before valid_from }
+
+    TimetableItem:
+      type: object
+      required: [id, timetable_id, title, times]
+      properties:
+        id: { type: integer, format: int64 }
+        timetable_id: { type: integer, format: int64 }
+        title: { type: string }
+        color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+        location: { type: string, nullable: true }
+        memo: { type: string, nullable: true }
+        times:
+          type: array
+          items: { $ref: "#/components/schemas/TimetableCell" }
+
+    TimetableItemInput:
+      type: object
+      required: [title, times]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        color: { type: string, nullable: true, pattern: "^#[0-9A-Fa-f]{6}$" }
+        location: { type: string, nullable: true, maxLength: 200 }
+        memo: { type: string, nullable: true, maxLength: 2000 }
+        times:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items: { $ref: "#/components/schemas/TimetableCellInput" }
+
+    TimetableCell:
+      allOf:
+        - $ref: "#/components/schemas/TimetableCellInput"
+        - type: object
+          required: [id]
+          properties:
+            id: { type: integer, format: int64 }
+
+    TimetableCellInput:
+      type: object
+      description: One weekly cell; minutes after local midnight in the user's zone
+      required: [weekday, start_minute, end_minute]
+      properties:
+        weekday: { type: integer, minimum: 1, maximum: 7, description: "ISO 8601: 1 = Monday … 7 = Sunday" }
+        start_minute: { type: integer, minimum: 0, maximum: 1439 }
+        end_minute: { type: integer, minimum: 1, maximum: 1440, description: Must be greater than start_minute }
+        location: { type: string, nullable: true, maxLength: 200, description: Overrides the item's location }
+
+    DeviceInput:
+      type: object
+      required: [platform, push_enabled]
+      properties:
+        platform: { $ref: "#/components/schemas/Platform" }
+        push_token: { type: string, nullable: true, description: APNs device token (hex) or FCM registration token }
+        push_env:
+          type: string
+          nullable: true
+          enum: [sandbox, production]
+          description: iOS only; which APNs gateway the token belongs to
+        push_enabled: { type: boolean, description: OS notification permission granted }
+        app_version: { type: string, nullable: true }
+        os_version: { type: string, nullable: true }
+        timezone: { type: string, nullable: true, description: "Device zone, so the server can notice drift from the user's zone" }
+
+    Device:
+      allOf:
+        - $ref: "#/components/schemas/DeviceInput"
+        - type: object
+          required: [id, install_id, last_seen_at]
+          properties:
+            id: { type: integer, format: int64 }
+            install_id: { type: string, format: uuid }
+            last_seen_at: { type: string, format: date-time }
+            invalidated_at: { type: string, format: date-time, nullable: true }
+
+    Notification:
+      type: object
+      required: [id, kind, title, body, status, scheduled_for, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        kind:
+          type: string
+          enum: [eval_created, eval_cancelled, eval_rescheduled, eval_reminder, slot_reminder, conflict, daily_digest, intra_token_invalid]
+        title: { type: string }
+        body: { type: string }
+        data:
+          type: object
+          additionalProperties: true
+          description: 'Deep-link payload, e.g. {"evaluation_id": 123}'
+        status: { type: string, enum: [pending, sent, failed, cancelled] }
+        scheduled_for: { type: string, format: date-time }
+        sent_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    NotificationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Notification" }
+        next_offset:
+          type: integer
+          nullable: true
+          description: Pass as `offset` to fetch the next page; null when exhausted
+
+    FeedInput:
+      type: object
+      properties:
+        include_evaluations: { type: boolean, default: true }
+        include_slots: { type: boolean, default: true }
+        include_timetable: { type: boolean, default: false }
+        include_personal: { type: boolean, default: false }
+
+    Feed:
+      allOf:
+        - $ref: "#/components/schemas/FeedInput"
+        - type: object
+          required: [id, created_at]
+          properties:
+            id: { type: integer, format: int64 }
+            created_at: { type: string, format: date-time }
+            last_fetched_at: { type: string, format: date-time, nullable: true }
+
+    FeedCreated:
+      type: object
+      required: [feed, url]
+      properties:
+        feed: { $ref: "#/components/schemas/Feed" }
+        url:
+          type: string
+          format: uri
+          description: The secret feed URL. Shown once; the server keeps only a hash.

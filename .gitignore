@@ -1,0 +1,16 @@
+# probe output contains other people's intra logins and API responses
+probe-out/
+
+# local secrets
+.env
+*.p8
+*service-account*.json
+
+# build artifacts
+/bin/
+/dist/
+
+# offline build environment (see README: 빌드 환경)
+vendor/
+
+*.log

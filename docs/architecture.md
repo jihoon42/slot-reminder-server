@@ -1,0 +1,344 @@
+# 42 슬롯 리마인더 — 서버 아키텍처 v0.1
+
+작성일: 2026-09-14 · 전제: `docs/data-model.md` v0.1, `api/openapi.yaml` 0.1.0 · 스택: Go 1.26 (goose v3.28 이 요구), net/http + chi, pgx + sqlc + goose, oapi-codegen, x/oauth2, x/time/rate, log/slog, sideshow/apns2, firebase-admin-go, golang-ical
+
+## 1. 목표와 제약
+
+이 서버가 하는 일은 셋뿐이다. **42를 대신 지켜본다**(동기화), **사용자 대신 기억한다**(알림), **한 화면에 합쳐 보여준다**(아젠다). 나머지는 이 셋을 안전하게 하기 위한 장치다.
+
+제약은 다음과 같다.
+
+| 제약 | 결과 |
+|---|---|
+| 42 API 예산: 앱당 2 req/s, 1,200 req/h | 사용자 요청 경로에서 42 API를 **절대** 호출하지 않는다. 42 호출은 워커만 하고, 앱은 미러를 읽는다. |
+| 알림이 최우선 기능 | 알림 생성은 멱등(dedupe_key), 전송은 기록(deliveries)되고, 놓친 알림은 재시도된다. |
+| 혼자 유지보수, 사용자 수백 명 | 프로세스 하나 + PostgreSQL 하나로 충분해야 하고, 그 이상은 설정 한 줄로 나뉘어야 한다. |
+| 배포 형태 미정 | 인프라에 묶이는 결정을 코드에 넣지 않는다: 상태는 전부 PostgreSQL, 비밀은 환경변수, 프로세스 역할은 `ROLE` 변수. |
+| 앱은 iOS·Android 네이티브 | OpenAPI 스펙이 계약이다. 서버 핸들러 인터페이스와 Swift/Kotlin 클라이언트를 같은 파일에서 생성한다. |
+| 42 전체 캠퍼스 대상, UI는 ko/en/fr/pt | 캠퍼스별 시간대·언어를 사용자 속성으로 다룬다. 서버 문구는 메시지 카탈로그로 렌더링하고 코드에 한국어를 박지 않는다. 사용자가 늘면 42 예산(앱당 1,200/h)이 첫 병목이므로 공개 후 "Official App" 한도 상향을 신청한다. |
+
+원칙을 한 줄씩 적으면: *42가 원천인 데이터는 워커만 쓴다 · 프로세스 메모리에 기대는 상태는 레이트 리미터 하나뿐이다 · 순수 함수로 만들 수 있는 것(시간표 펼치기, 충돌, 알림 계획)은 DB도 네트워크도 모르게 만든다.*
+
+## 2. 구성 요소
+
+```mermaid
+flowchart LR
+    subgraph clients [클라이언트]
+        ios[iOS 앱 / 위젯]
+        android[Android 앱 / 위젯]
+        cal[외부 캘린더 앱]
+    end
+    subgraph server [slotreminder 프로세스]
+        api[api<br/>chi + 생성된 핸들러]
+        auth[auth]
+        sched[schedule<br/>펼치기·병합·충돌]
+        syncw[sync worker<br/>스케줄러 + 엔진]
+        intra[intra client<br/>레이트 리미터]
+        plan[notify.plan]
+        disp[notify.dispatch]
+        ics[ics]
+    end
+    pg[(PostgreSQL)]
+    intra42[api.intra.42.fr]
+    apns[APNs]
+    fcm[FCM]
+
+    ios & android -->|OpenAPI /v1| api
+    cal -->|GET /feeds/token.ics| api
+    api --> auth & sched & ics
+    api --> pg
+    syncw --> intra --> intra42
+    syncw --> plan
+    syncw --> pg
+    disp --> pg
+    disp --> apns & fcm
+    auth -->|OAuth code 교환| intra42
+```
+
+`auth`가 42를 호출하는 유일한 요청 경로다(로그인 시 코드 교환과 `/v2/me` 한 번). 이것도 예산에서 나가므로 6절의 리미터를 같이 통과한다.
+
+## 3. 프로세스 구성 — 아직 정하지 않은 것을 다루는 법
+
+한 바이너리 `slotreminder`에 서브커맨드를 둔다.
+
+| 커맨드 | 하는 일 |
+|---|---|
+| `slotreminder serve` | HTTP API. `ROLE=all`(기본)이면 워커 고루틴(동기화 스케줄러, 알림 디스패처)도 같은 프로세스에서 띄운다. `ROLE=api`면 API만. |
+| `slotreminder worker` | 워커만. `ROLE=api`인 API 인스턴스와 짝지어 쓴다. |
+| `slotreminder migrate up\|down\|status` | goose 마이그레이션. 배포 스크립트가 `serve` 전에 실행. |
+| `slotreminder seed-demo` | App Store 심사용 데모 계정과 데이터를 넣는다(멱등). |
+
+두 안의 비교:
+
+| | 단일 프로세스 (`ROLE=all`) | API / 워커 분리 |
+|---|---|---|
+| 운영 단위 | 컨테이너 1 + PostgreSQL | 컨테이너 2 + PostgreSQL |
+| API 수평 확장 | 불가(워커가 둘이 되면 안 됨) | 가능 |
+| 레이트 리미터 | 프로세스 메모리 | 워커 프로세스 메모리(워커 1개 유지) |
+| 배포 중단 | 재시작 동안 API·알림 모두 잠깐 멈춤 | API는 롤링, 워커는 잠깐 멈춤 |
+| 언제 | 지금 | API 지연이 워커 부하에 흔들릴 때, 혹은 인스턴스를 2개 이상 두고 싶을 때 |
+
+불변식은 하나다: **워커 역할을 맡은 프로세스는 항상 정확히 하나다.** 42 예산 계수기가 프로세스 메모리에 있고 알림 디스패처가 리스 없이 도는 이유가 이것이다. 나중에 워커를 여러 개 두고 싶으면 (a) 예산 계수기를 PostgreSQL 한 줄(`advisory lock` + 카운터)로 옮기고 (b) `notifications`에 `sending` 상태와 리스를 추가하면 된다 — 데이터 모델은 그때 한 마이그레이션이면 된다.
+
+배포 형태를 정할 때 참고할 최소 구성: 작은 VM(1 vCPU / 1 GB)에 Docker Compose로 `slotreminder` + `postgres:16` + 리버스 프록시(Caddy, TLS 자동), 또는 관리형 PostgreSQL이 붙는 PaaS 컨테이너 하나. 어느 쪽이든 코드는 같다.
+
+## 4. 패키지 구조와 의존 방향
+
+```
+cmd/slotreminder/            main: serve | worker | migrate | seed-demo
+tools/intra-probe/           42 API 가정 검증 CLI (별도 문서)
+api/openapi.yaml             계약. oapi-codegen 으로 서버 인터페이스·타입 생성
+db/migrations, db/queries    스키마와 sqlc 쿼리 (data-model.md)
+internal/
+  config/      환경변수 → Config 구조체, 시작 시 검증 (키 길이, URL, 필수값)
+  dbgen/       sqlc 생성물. 손대지 않는다
+  store/       pgxpool 열기, 트랜잭션 헬퍼 `store.Tx(ctx, func(q *dbgen.Queries) error)`
+  intra/       42 API 클라이언트: OAuth, 레이트 리미터, 타입, 페이지네이션, 에러 분류, 픽스처 클라이언트
+  auth/        state 서명, 콜백 처리, login_codes, 세션 발급/검증 미들웨어, 토큰 암호화(AES-GCM)
+  sync/        사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입
+  schedule/    시간표 펼치기, 아젠다 병합, 충돌 계산 — 순수 함수
+  notify/      plan(이벤트·상태 → notifications 행, 순수) / dispatch(행 → APNs·FCM) / apns, fcm 어댑터
+  ics/         피드 렌더링
+  i18n/        메시지 카탈로그(ko/en/fr/pt), 언어 매칭, 날짜·시각 포맷
+  apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
+  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
+  demo/        데모 계정 시드
+```
+
+의존 방향(화살표 방향으로만 import):
+
+```
+api ──▶ auth, schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
+sync ─▶ intra, notify(plan), dbgen, store
+notify.dispatch ─▶ apns, fcm, dbgen, store
+auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
+schedule, notify.plan ─▶ (dbgen 타입만; DB·네트워크 없음)
+intra ─▶ (표준 라이브러리 + x/oauth2 + x/time/rate)
+```
+
+`sync`가 `api`를 모르고, `api`가 `sync`를 모른다. 앱이 "지금 동기화해 줘"라고 하면 `api`는 `sync_states.next_sync_at`을 당겨 놓을 뿐이고, 워커가 다음 틱에 집어 간다. 둘 사이의 유일한 통로는 DB다.
+
+`sync` 엔진은 `intra.Source` 인터페이스만 받는다.
+
+```go
+type Source interface {
+    Me(ctx) (User, error)
+    ScaleTeams(ctx, userID int64, from, to time.Time) ([]ScaleTeam, error) // /v2/users/{id}/scale_teams?range[begin_at]
+    Slots(ctx, from, to time.Time) ([]Slot, error)                          // /v2/me/slots?range[begin_at]
+    Project(ctx, id int64) (Project, error)
+}
+```
+
+실제 구현은 HTTP 클라이언트, 테스트 구현은 `intra-probe`가 저장한 raw JSON을 읽는 `FixtureSource`다. 엔진 테스트는 네트워크 없이 돈다(11절).
+
+## 5. 핵심 흐름
+
+### 5.1 로그인
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant API as slotreminder /v1
+    participant Intra as api.intra.42.fr
+    App->>API: GET /auth/login?platform=ios (in-app 브라우저)
+    API-->>App: 302 → intra authorize (state = HMAC(platform, nonce, exp))
+    App->>Intra: 로그인·동의
+    Intra-->>API: GET /auth/callback?code&state
+    API->>API: state 검증 (서명, 만료 10분)
+    API->>Intra: POST /oauth/token (code) → access/refresh
+    API->>Intra: GET /v2/me
+    API->>API: intra_users·users·settings·sync_states upsert, 토큰 암호화 저장, projects 선적재
+    API-->>App: 302 → APP_RETURN_URL?code=<login_code> (universal link / app link)
+    App->>API: POST /auth/exchange {code}
+    API-->>App: {session_token, user}
+    App->>API: PUT /me/devices/{install_id} (푸시 토큰, 권한 상태)
+```
+
+- authorize 요청의 scope는 `public projects`다. 슬롯 읽기(`/v2/me/slots`)가 `projects` 스코프를 요구한다는 게 프로브로 확인됐고, 42 동의 화면에는 "Manage teams, slots and all projects related stuff"가 뜬다. 앱은 쓰기를 하지 않지만 권한 문구는 그렇게 보이므로, 로그인 화면에 "42가 슬롯을 읽을 때 요구하는 권한이며 이 앱은 슬롯을 만들거나 지우지 않는다"는 한 줄을 넣는다(ko/en/fr/pt).
+- `state`는 서버에 저장하지 않는다. `base64(platform|nonce|exp) . HMAC-SHA256`으로 만들고 콜백에서 검증한다. 저장이 없으니 테이블도 없고, 재시작에도 살아남는다.
+- 콜백은 세션 토큰을 딥링크에 싣지 않는다. `login_codes`에 60초짜리 일회용 코드를 넣고 그 코드만 보낸다. `POST /auth/exchange`가 코드를 소비하며 세션을 발급한다(코드 해시로 조회 → `consumed_at IS NULL AND expires_at > now()` → 세션 생성과 `consumed_at` 갱신을 한 트랜잭션에서).
+- 앱으로 돌아가는 링크는 iOS universal link / Android app link를 우선하고, 커스텀 스킴은 폴백이다. 커스텀 스킴은 다른 앱이 가로챌 수 있어서 일회용 코드가 필요했던 것이다.
+- 세션 토큰은 32바이트 랜덤(base64url), DB에는 SHA-256만. 만료 180일, `last_used_at`은 요청마다가 아니라 1시간에 한 번만 갱신(쓰기 줄이기). 로그아웃은 `revoked_at`.
+- 가입 시 `users.timezone`은 `/v2/me`의 `campus[primary].time_zone`, `locale`은 `campus[primary].language.identifier`를 지원 목록(ko/en/fr/pt)에 맞춰 고르고 없으면 `en`. 앱은 첫 로그인 뒤 기기 언어가 지원 목록에 있으면 `PATCH /me {locale}`로 맞춘다. `notification_settings`·`sync_states` 행은 이때 만든다(쿼리에서 INNER JOIN 하는 이유).
+- 재로그인(토큰 무효화 뒤): 같은 흐름. `intra_tokens`를 덮어쓰고 `invalid_since`를 비우고 `sync_states.paused_reason`을 풀고 `next_sync_at = now()`.
+
+### 5.2 동기화
+
+```mermaid
+sequenceDiagram
+    participant S as sync.Scheduler (10s 틱)
+    participant DB as PostgreSQL
+    participant E as sync.Engine
+    participant I as intra.Client
+    participant P as notify.Plan
+    S->>DB: ClaimDueSyncs(limit = min(예산/2, 20), lease 120s)
+    loop 사용자별 (동시성 2)
+        S->>E: Sync(user)
+        E->>DB: 토큰 로드·복호화 (만료 5분 전이면 refresh)
+        E->>I: ScaleTeams(userID, now-2h, now+30d) — 페이지 ≤ 3
+        E->>I: Slots(now, now+30d) — 페이지 ≤ 3
+        E->>DB: Tx: UpsertProject*, UpsertIntraUser*, UpsertEvaluation*, 참여자 재작성, UpsertSlot*
+        E->>DB: Tx: CancelVanishedEvaluations, MarkVanishedSlots
+        E->>P: Plan(이벤트, 예정 평가, 열린 창, 시간표, 설정)
+        P-->>E: notifications 행 목록 (dedupe_key 포함)
+        E->>DB: EnqueueNotification* (ON CONFLICT DO NOTHING), CancelPendingForEvaluation*
+        E->>DB: FinishSyncOK(next_sync_at = 적응형)
+    end
+```
+
+엔진의 단계와 규칙:
+
+1. **토큰.** `access_token_expires_at - now < 5m`이면 먼저 refresh. 42 호출이 401을 돌려주면 refresh 한 번 후 재시도. refresh가 `invalid_grant`면 `intra_tokens.invalid_since`, `sync_states.paused_reason = 'token_invalid'`, `intra_token_invalid` 알림(하루 한 번 키) 후 종료. 새 토큰(액세스·리프레시 둘 다 — 리프레시 토큰도 회전한다)은 **응답을 받은 즉시 저장**한다. 프로브로 확인한 대로 42는 refresh 순간 옛 액세스 토큰을 무효화하므로, 저장에 실패하면 그 사용자는 재로그인해야 한다. refresh는 사용자당 직렬화한다(같은 사용자를 두 워커가 동시에 refresh하면 한쪽의 리프레시 토큰이 죽는다 — 리스가 그 보장이다).
+2. **수집.** 두 호출, 둘 다 `range[begin_at]`을 붙인다 — 슬롯은 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 평가는 `/v2/users/{id}/scale_teams`를 쓴다: `/v2/me/scale_teams`는 프로브에서 지난 평가를 전혀 주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 확인됐다. 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답의 페이지 수가 상한(3)을 넘으면 그 이후는 버리고 경고 로그 — 한 사용자가 300개 넘는 미래 평가나 슬롯 청크를 가질 일은 없다.
+3. **관찰 집합 → DB.** 각 scale_team에 대해 project 확인(모르면 `Project(id)` 호출 1회 후 캐시), 참여자 `intra_users` upsert, `UpsertEvaluation`(이전 `begin_at`이 돌아옴), 참여자 삭제 후 재삽입. 슬롯은 `UpsertSlot`. 여기까지 한 트랜잭션.
+4. **사라진 것.** `CancelVanishedEvaluations(user, syncStartedAt + 2m, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만** 실행한다 — 2단계가 실패하면 여기까지 오지 않는다.
+5. **이벤트.** 엔진이 만드는 이벤트는 넷: `EvaluationCreated{eval, role}`, `EvaluationCancelled{eval, role}`, `EvaluationRescheduled{eval, role, previousBegin}`, `TokenInvalid`. 슬롯에는 이벤트가 없다(창 리마인더는 상태로부터 계획된다).
+6. **계획과 적재.** 5.3절. 
+7. **마감.** 성공: `FinishSyncOK(interval)`. 실패: `FinishSyncFailed(err, backoff, paused)`. 어느 쪽이든 리스는 풀린다.
+
+에러 분류는 `intra` 패키지가 한다: `ErrUnauthorized`(401 → refresh 경로), `ErrRateLimited`(429 → 리미터에 쿨다운 통보, 사용자는 다음 틱에 재시도), `ErrTransient`(네트워크, 5xx → 백오프 `min(60s·2^n, 1h)`), `ErrPermanent`(그 밖의 4xx → 로그, 백오프는 1h). 사용자 하나의 실패가 다른 사용자를 막지 않는다.
+
+적응형 간격(데이터 모델 5절과 같다): 2시간 안에 평가/열린 창 있음 → 5분, 24시간 안 → 15분, 그 외 → 60분, 앱 포그라운드 → 즉시(최근 60초 안에 돌았으면 무시). 계산은 `sync.NextInterval(upcoming []time.Time, now)` 순수 함수.
+
+### 5.3 알림 계획 (`notify.Plan`)
+
+입력은 전부 값이다: 이벤트 목록, 사용자의 예정 평가(취소 안 됨, 7일 이내), 열린 창(48시간 이내), 시간표 발생·개인 일정(같은 구간), `notification_settings`, `users.timezone`, `now`. 출력은 `notifications` 행 후보 목록과 취소할 `evaluation_id` 목록. DB를 모르므로 테이블로 테스트한다.
+
+| 후보 | 조건 | `scheduled_for` |
+|---|---|---|
+| `eval_created` | 이벤트 | now |
+| `eval_cancelled` | 이벤트 | now |
+| `eval_rescheduled` | 이벤트 (`previousBegin ≠ begin`) | now |
+| `eval_reminder` × 리드 | 예정 평가마다, `begin - lead > now` | `begin - lead` |
+| `slot_reminder` × 리드 | 열린 창마다, `begin - lead > now` | `begin - lead` |
+| `conflict` | 평가/창이 수업·일정과 겹침 (`tstzrange &&`) | now |
+| `daily_digest` | 설정됨, 오늘 아직 안 만듦 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
+| `intra_token_invalid` | 이벤트 | now |
+
+같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다).
+
+방해금지: `scheduled_for`가 현지 방해금지 구간에 들면 구간 끝으로 미룬다. **리마인더와 취소 알림은 예외**(15분 전 알림을 아침으로 미루면 의미가 없고, 취소는 늦게 알수록 손해다). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어별 파일 하나, 키 → 문구)와 `golang.org/x/text/language` 매처(`pt-BR`→`pt`, `fr-CA`→`fr`, 미지원→`en`). 날짜·시각도 사용자 `timezone`과 `locale`로 포맷한다("내일 14:00" / "tomorrow 2:00 PM"). 번역 키는 알림 8종 × 제목/본문이라 카탈로그 하나에 30줄 안팎이다.
+
+### 5.4 알림 전송 (`notify.Dispatch`)
+
+15초 틱. `ListDueNotifications(50)` → 각 행에 대해 `ListPushTargets(user)` → 기기마다 전송 → `RecordDelivery` → 모든 대상이 성공이면 `MarkNotificationSent`, 하나라도 실패면 `MarkNotificationFailed(err, maxAttempts=5, retryAfter=60s·attempts)`. 대상 기기가 없으면 `sent`로 마감하되 deliveries는 비워 둔다(앱 내 알림 센터에는 남는다).
+
+- APNs: 토큰 기반 인증(.p8, key id, team id), `apns-push-type: alert`, `apns-collapse-id = dedupe_key`(같은 알림의 중복 표시 방지), 기기의 `push_env`에 따라 sandbox/production 게이트웨이. 410 `Unregistered` / 400 `BadDeviceToken` → `InvalidateDeviceToken`.
+- FCM: HTTP v1, 서비스 계정. `UNREGISTERED` / `INVALID_ARGUMENT`(토큰) → 무효화.
+- 페이로드 `data`는 딥링크용(`{"evaluation_id": 123}` 등). 앱은 알림을 탭하면 해당 화면으로 간다.
+- 디스패처는 하나다(3절 불변식). 전송 도중 프로세스가 죽으면 그 행은 `pending`으로 남아 다음 틱에 다시 나간다 — **at-least-once**이고, `apns-collapse-id`가 사용자에게 보이는 중복을 접는다.
+
+### 5.5 아젠다
+
+`GET /me/agenda?from&to`(최대 62일)는 네 쿼리를 병렬로 돌리고 `schedule.Merge`가 합친다: `ListTimetableOccurrences` → `ClassOccurrence`, `ListPersonalEvents` → `PersonalEvent`, `ListUserEvaluations` → `Evaluation`, `ListOpenSlotWindows` → `SlotWindow`. `schedule.Conflicts`가 평가·창마다 겹치는 수업·일정을 붙인다. 정렬은 시작 시각. 캐시는 두지 않는다 — 사용자당 수십 행이고, 위젯이 15분마다 부르는 정도다. 응답에 `last_sync_at`을 실어 앱이 "n분 전 기준"을 보여 준다.
+
+### 5.6 ICS 피드
+
+`GET /feeds/{token}.ics`: 토큰 SHA-256으로 `calendar_feeds` 조회(`revoked_at IS NULL`) → 사용자·설정 로드 → 지난 30일~앞 90일을 아젠다와 같은 재료로 만들어 VEVENT로 렌더링. UID는 안정적으로: `eval-<id>@<host>`, `slot-<user>-<begin unix>@<host>`, `class-<item_id>-<date>@<host>`, `event-<id>@<host>`. `Cache-Control: private, max-age=300`, `last_fetched_at` 갱신은 5분에 한 번. 취소된 평가는 `STATUS:CANCELLED`로 한 번 더 내보낸 뒤(30일 창 안에 있는 동안) 사라진다.
+
+### 5.7 계정 삭제와 데모
+
+`DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401.
+
+데모: `seed-demo`가 `intra_users(-1, 'demo')`, `users(-1, is_demo)`, 시간표·일정·평가 몇 개(참여자는 합성 `intra_users` 음수 id)를 넣는다. `POST /auth/demo {code}`는 `DEMO_ENABLED=true`일 때만 열리고 `DEMO_CODE`와 비교한다. 데모 사용자는 `intra_tokens`·`sync_states` 행이 없어 워커가 건드리지 않는다. 시드 데이터의 평가 시각은 **실행 시점 기준 상대 시각**으로 넣어(내일 14:00 등) 심사 때 항상 "다가오는 평가"가 보이게 한다.
+
+## 6. 42 API 클라이언트 (`internal/intra`)
+
+- 인터페이스는 4절의 `Source`. 실제 클라이언트는 사용자 토큰을 요청마다 받는다(`WithToken(ctx, token)`) — 클라이언트 인스턴스는 프로세스에 하나, 토큰은 사용자마다.
+- **레이트 리미터**: `x/time/rate`로 초당 버킷(2/s, burst 2)과 시간당 버킷(1200/h, burst 1200) 둘을 두고 둘 다 통과해야 호출한다. 여기에 429를 받으면 `Retry-After`(있으면) 또는 60초의 전역 쿨다운. `Budget() int`가 이번 시간의 남은 예산을 돌려주고, 스케줄러는 `Budget()/2 - 여유 20`명까지만 클레임한다. 예산은 프로세스 메모리이므로 재시작하면 0부터 세는데, 42 쪽 창(window)이 우리와 어긋나면 429가 나고 쿨다운이 흡수한다. 42는 응답마다 `X-Hourly-Ratelimit-Remaining`과 `X-Secondly-Ratelimit-Remaining`을 돌려주므로(프로브로 확인) 매 응답에서 로컬 계수기를 이 값으로 덮어쓴다 — 재시작 뒤에도 첫 응답 한 번이면 정확해진다.
+- **타입**: 42의 다형 필드를 명시적으로 표현한다. `corrector`/`correcteds`는 객체·배열 또는 문자열 `"invisible"`이므로 `Maybe[User]{Visible bool; User User}` 같은 타입에 커스텀 `UnmarshalJSON`(프로브에서 지난 평가 27건은 전부 객체였지만, 시작 전 상태는 미확인이라 유지). `scale.duration`은 초로 확인됐다 → 클라이언트 경계에서 `time.Duration`으로 바꿔 엔진은 단위를 모른다.
+- **페이지네이션**: `page[size]=100`, `page[number]` 반복, 상한 3. `X-Total`이 있으면 로그에 남긴다.
+- **픽스처**: `intra-probe`의 `raw/*.json`(이제 실제 scale_team 42건, 슬롯 500청크가 있다)을 `internal/intra/testdata/`로 옮겨 디코딩 테스트와 `FixtureSource`에 쓴다. 옮기기 전에 익명화 스크립트로 로그인·이름·이미지 URL을 치환한다(다른 학생 27명의 로그인이 들어 있다). 실제 응답 모양이 테스트에 박히므로 42가 필드를 바꾸면 테스트가 먼저 안다.
+
+## 7. 스케줄러
+
+10초마다: `Budget()`을 보고 클레임 수를 정한다 → `ClaimDueSyncs(n, lease 120s)` → 동시성 2의 워커 풀(레이트 리미터가 진짜 병목이라 더 늘릴 이유가 없다) → 각 사용자 `Engine.Sync`. 사용자 한 명의 동기화는 보통 2회 호출 ≈ 1초다.
+
+공정성: `ORDER BY next_sync_at`이라 늦은 사용자가 먼저다. 예산이 부족하면 클레임을 줄일 뿐 순서는 유지되므로 굶는 사용자가 없다. 리스 만료(120초)는 프로세스가 죽은 경우를 위한 것이고, 정상 종료 시에는 진행 중인 동기화를 기다린 뒤(최대 30초) 내려간다(`signal.NotifyContext` + `errgroup`).
+
+시작 직후 폭주 방지: 재시작하면 모든 사용자의 `next_sync_at`이 과거라 한꺼번에 due가 된다. 예산 기반 클레임이 이걸 자연스럽게 펼치지만, 첫 1분은 클레임 상한을 5로 더 낮춘다.
+
+## 8. 설정과 비밀
+
+전부 환경변수. `config.Load()`가 시작 시 전부 읽고 검증하며, 하나라도 틀리면 프로세스가 뜨지 않는다.
+
+| 변수 | 용도 |
+|---|---|
+| `ROLE` | `all`(기본) / `api` / `worker` |
+| `LISTEN_ADDR` | 기본 `:8080` |
+| `DATABASE_URL` | pgx 연결 문자열 |
+| `PUBLIC_BASE_URL` | 콜백·피드 URL의 기준 (`https://api.example.com`) |
+| `APP_RETURN_URL` | 로그인 후 앱으로 돌아가는 링크 (universal/app link) |
+| `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 앱 |
+| `STATE_HMAC_KEY` | OAuth state 서명 키(32바이트 base64) |
+| `TOKEN_ENC_KEYS` | `1:<base64 32B>,2:<base64 32B>` — 가장 큰 버전이 현재 키. `intra_tokens.key_version`으로 복호화 키를 고른다. 회전: 새 버전 추가 → 배포 → 백그라운드로 재암호화 → 옛 키 제거 |
+| `SESSION_TTL` | 기본 `4320h`(180일) |
+| `APNS_KEY_P8`(파일 경로 또는 base64), `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | iOS 푸시 |
+| `FCM_SERVICE_ACCOUNT_JSON`(파일 경로 또는 base64) | Android 푸시 |
+| `SYNC_TICK`, `SYNC_LEASE`, `SYNC_CONCURRENCY`, `SYNC_SLOT_HORIZON_DAYS` | 워커 튜닝(기본 10s / 120s / 2 / 30) |
+| `TRUST_PROXY` | `true`면 `X-Forwarded-For`를 믿는다(리버스 프록시 뒤에서만) |
+| `DEMO_ENABLED`, `DEMO_CODE` | 심사용 데모 |
+| `LOG_LEVEL`, `LOG_FORMAT` | slog (`info`, `json`) |
+
+암호화: AES-256-GCM, 행마다 12바이트 랜덤 nonce를 암호문 앞에 붙이고, AAD로 `user_id`를 넣어 다른 사용자 행에 잘라 붙여도 복호화되지 않게 한다.
+
+## 9. 보안 체크리스트
+
+- 세션·로그인 코드·피드 토큰은 DB에 해시만. 42 토큰은 암호화. 로그에는 어느 것도 찍지 않는다(`slog` 핸들러에서 키 이름으로 마스킹).
+- `state`는 HMAC + 10분 만료; 로그인 코드는 60초·일회용; `POST /auth/exchange`, `/auth/demo`는 IP당 분당 10회로 제한(chi 미들웨어, 메모리).
+- 네이티브 앱만 쓰므로 CORS 없음. 요청 본문 1 MB 제한. JSON 디코더 `DisallowUnknownFields`는 쓰지 않는다(클라이언트가 앞서 나갈 수 있게).
+- 모든 `/me/*` 조회는 `WHERE user_id = $1`이 쿼리에 박혀 있다(sqlc 쿼리 검토 항목). 소유권 검사가 핸들러 논리에 의존하지 않는다.
+- TLS는 프록시/플랫폼이. 서버는 `X-Forwarded-For`를 믿되 프록시 뒤에서만(설정 `TRUST_PROXY=true`).
+- DB 계정은 앱 스키마에만 권한. `btree_gist` 확장 생성은 마이그레이션 계정이 한 번.
+- 의존성은 `go.sum` 고정, `govulncheck`를 CI에.
+
+## 10. 관측성과 운영
+
+- 로그: `slog` JSON. 요청 로그(경로, 상태, 소요, user_id), 동기화 요약 한 줄(`user_id, calls, evals, slots, events, notifications_enqueued, duration, next_in`), 전송 결과 한 줄(`notification_id, kind, devices, ok, failed`).
+- 지표: `expvar`로 시작(`sync_total`, `intra_calls_total`, `intra_429_total`, `notifications_sent_total`, `notifications_failed_total`, `budget_remaining`). Prometheus는 필요해지면.
+- `/healthz`는 DB `SELECT 1`. 워커 생존은 `sync_states`에서 `min(next_sync_at)`이 10분 이상 과거면 경보(외부 크론이 SQL 한 줄로 확인).
+- 배포 절차: `migrate up` → `serve` 재시작. 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서).
+- 백업: `pg_dump` 일 1회. 복구 연습 한 번.
+- 정리 작업(워커, 하루 1회): `slots` 90일 지난 `deleted_at`/과거 청크 삭제, `notifications` 180일 지난 것 삭제, `login_codes` 만료분 삭제, `sessions` 만료분 삭제.
+
+## 11. 테스트 전략
+
+층을 나누고, 각 층은 아래 층을 실제로 쓴다.
+
+| 층 | 대상 | 방식 |
+|---|---|---|
+| 순수 단위 | `schedule`(펼치기·병합·충돌), `notify.Plan`, `sync.NextInterval`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
+| DB 통합 | `dbgen` 쿼리, 제약조건 | 실제 PostgreSQL(`TEST_DATABASE_URL`), 테스트마다 트랜잭션 롤백. `db/model_test.sql`은 여기에 흡수 |
+| 엔진 시나리오 | `sync.Engine` | `FixtureSource`에 응답 시퀀스를 주고 DB 상태·이벤트·알림 행을 검사: 신규 예약, 취소, 재예약, 슬롯 부분 예약, 토큰 만료, 429, 페이지 초과 |
+| 계약 | `api` | 생성된 Go 클라이언트로 `httptest` 서버를 두드린다. 스펙과 구현이 어긋나면 컴파일이 안 된다 |
+| 가혹 테스트 | 동기화·알림 불변식 | 무작위 응답 시퀀스 생성기(예약·취소·이동·슬롯 열기/닫기·API 실패를 뒤섞음)를 수천 회 돌리며 불변식 검사 |
+
+가혹 테스트의 불변식: `dedupe_key`는 유일하다(DB가 보장하지만 계획기가 같은 키를 다른 내용으로 내지 않는지), 취소된 평가에 `pending` 리마인더가 없다, 리마인더의 `scheduled_for < begin_at`, 창은 서로 겹치지 않는다, 평가마다 corrector 참여자는 최대 1, 어떤 실패 시퀀스 뒤에도 마지막 성공 동기화의 관찰 집합과 DB가 일치한다. 밤새 돌려 리포트를 남기는 식으로 쓰면 된다 — 실패 시퀀스는 시드로 재현된다.
+
+CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint api/openapi.yaml`, `goose up → down → up`, `oapi-codegen`·`sqlc generate` 결과가 커밋과 같은지(`git diff --exit-code`).
+
+## 12. 결정 요약
+
+| 결정 | 대안 | 이유 |
+|---|---|---|
+| 사용자 요청 경로에서 42 호출 금지 | 화면 열 때 직접 조회 | 예산이 앱당 1,200/h. 미러가 있으니 요청은 DB만 본다. |
+| 한 바이너리, `ROLE`로 역할 | 처음부터 서비스 분리 | 배포 형태 미정. 분리는 환경변수 한 줄. |
+| 워커는 정확히 하나 | 다중 워커 + 분산 리미터 | 지금 규모에 불필요. 필요해지면 마이그레이션 하나. |
+| `state`는 HMAC, 저장 안 함 | `oauth_states` 테이블 | 테이블·정리 작업이 준다. |
+| 일회용 로그인 코드 | 딥링크에 세션 직접 | 커스텀 스킴 가로채기 방지. |
+| 계획(순수)과 전송(부수효과) 분리 | 동기화 중 바로 푸시 | 계획은 테이블 테스트, 전송은 재시도 가능. |
+| at-least-once 전송 + collapse-id | exactly-once 시도 | 푸시는 중복이 손실보다 낫고, collapse-id가 화면 중복을 접는다. |
+| 아젠다 캐시 없음 | Redis/메모리 캐시 | 사용자당 수십 행. 측정 후에 넣어도 늦지 않다. |
+| 서버 문구는 메시지 카탈로그 + x/text 매처 | 언어별 Go 함수 | 4개 언어부터는 카탈로그가 짧고, 캠퍼스가 늘면 파일만 추가. |
+
+## 13. 다음 단계 (구현 순서)
+
+1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보.
+2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다.
+3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스).
+4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게).
+5. `sync` 엔진 + 스케줄러, 시나리오 테스트.
+6. `notify.Plan` → `Dispatch`(APNs 먼저, FCM 다음).
+7. `schedule` + 아젠다·시간표·일정 API. 이 시점에 iOS 앱이 붙을 수 있다.
+8. `ics`, 데모 시드, 정리 작업.
+9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업.

@@ -1,0 +1,10 @@
+# go tool oapi-codegen -config oapi-codegen.yaml api/openapi.yaml
+package: apigen
+output: internal/apigen/api.gen.go
+generate:
+  chi-server: true
+  strict-server: true
+  models: true
+  embedded-spec: true
+output-options:
+  skip-prune: false

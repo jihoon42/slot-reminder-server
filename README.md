@@ -1,0 +1,58 @@
+# slot-reminder-server
+
+42 평가 슬롯 리마인더의 서버. 설계 문서를 먼저 읽는다.
+
+| 경로 | 내용 |
+|---|---|
+| `docs/data-model.md` | 데이터 모델 v0.1 — 19개 테이블, 설계 근거, 동기화·알림 규칙, 42 API 확인 결과 |
+| `docs/architecture.md` | 서버 아키텍처 v0.1 — 패키지 경계, 핵심 흐름, 스케줄러, 설정, 보안, 테스트 전략, 구현 순서 |
+| `api/openapi.yaml` | API 계약 (OpenAPI 3.0.3). oapi-codegen 으로 서버 인터페이스, Swift/Kotlin 클라이언트 생성 |
+| `db/migrations/` | goose 마이그레이션 (PostgreSQL 16, `btree_gist` 필요). 바이너리에 임베드됨 |
+| `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
+| `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
+| `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
+| `internal/` | `config`, `store`, `migrate`, `api`, `worker` (골격). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
+
+## 처음 한 번
+
+```sh
+cp .env.example .env            # 값 채우기; make gen-keys 로 키 생성
+make db-up                      # docker compose: postgres:16 (+ slotreminder_test DB)
+set -a; source .env; set +a
+make vendor                     # go mod tidy && go mod vendor
+make build && ./bin/slotreminder migrate up
+./bin/slotreminder serve        # http://localhost:8080/healthz
+```
+
+코드 생성(스키마나 스펙을 바꿨을 때):
+
+```sh
+brew install sqlc               # 또는 SQLC="docker run --rm -v $(pwd):/src -w /src sqlc/sqlc" make generate-db
+make generate                   # sqlc generate + go tool oapi-codegen
+```
+
+## 검사
+
+```sh
+make check                      # vet + 단위 테스트 + 스펙 lint (DB 없이도 됨)
+make test-db                    # TEST_DATABASE_URL 이 있으면 DB 통합 테스트까지
+make schema-test                # db/model_test.sql
+```
+
+CI(`.github/workflows/ci.yml`)는 위에 더해 마이그레이션 up→reset→up 왕복, `sqlc compile`, redocly lint를 돌린다.
+
+## 빌드 환경 (Claude 쪽)
+
+Claude가 쓰는 리눅스 VM(aarch64)은 go.dev 와 Go 모듈 프록시에 닿지 않는다(GitHub 은 된다). 그래서
+
+- 툴체인: `scripts/vm-go.sh` 가 GitHub `actions/go-versions` 릴리스에서 go.mod 의 `go` 버전에 맞는 최신 패치를 받아 `$HOME/go-<버전>` 에 푼다. `eval "$(scripts/vm-go.sh)"` 로 환경(`GOROOT`, `PATH`, `GOTOOLCHAIN=local`, `GOFLAGS=-mod=vendor`)을 잡는다. 폴더에는 아무것도 남기지 않는다.
+- 의존성: `vendor/` 를 쓴다. import 가 바뀌면 맥에서 `make vendor` (= `go mod tidy && go mod vendor`). `vendor/` 는 `.gitignore` 에 있다.
+
+DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI 와 Claude 의 클라우드 샌드박스(PostgreSQL 16)에서 돈다.
+
+## 상태
+
+- 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
+- 서버 코드: 골격(설정, DB 풀, 마이그레이션, `/healthz`, 워커 루프). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 마이그레이션 왕복·`serve` 확인 완료. 다음은 architecture.md §13 의 3번(`intra` 클라이언트)부터.
+- 미결: 프로세스/배포 형태.

@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: slotreminder
+          POSTGRES_PASSWORD: slotreminder
+          POSTGRES_DB: slotreminder_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U slotreminder -d slotreminder_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://slotreminder:slotreminder@localhost:5432/slotreminder_test?sslmode=disable
+      DATABASE_URL: postgres://slotreminder:slotreminder@localhost:5432/slotreminder_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: vet
+        run: go vet ./...
+
+      - name: build
+        run: go build ./...
+
+      - name: unit + database tests
+        run: go test ./... -count=1
+
+      - name: migrations round trip (binary)
+        run: |
+          go run ./cmd/slotreminder migrate up
+          go run ./cmd/slotreminder migrate status
+          go run ./cmd/slotreminder migrate reset
+          go run ./cmd/slotreminder migrate up
+
+      - name: schema behaviour script
+        run: |
+          psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/model_test.sql > schema-test.log 2>&1
+          grep -c 'NOTICE:  ok' schema-test.log
+          ! grep -E '^psql:.*ERROR' schema-test.log
+
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: "1.29.0"
+
+      - name: sqlc compile (schema + queries parse and type-check)
+        run: sqlc compile
+
+      - name: openapi lint
+        run: npx --yes @redocly/cli@1 lint api/openapi.yaml

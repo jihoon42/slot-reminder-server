@@ -1,0 +1,286 @@
+# 42 슬롯 리마인더 — 데이터 모델 v0.1
+
+작성일: 2026-09-14 · 대상: PostgreSQL 16 · 마이그레이션: goose · 쿼리: sqlc + pgx
+
+## 1. 범위와 전제
+
+이 문서는 서버 DB 스키마의 첫 판이다. 이번 세션에서 확정한 전제는 다음과 같다.
+
+| 항목 | 결정 |
+|---|---|
+| 42 슬롯 조작 | **읽기 전용**. 슬롯 열기/닫기는 인트라에서 하고, 앱은 42의 슬롯·평가 상태를 미러링해 보여주고 알림만 보낸다. |
+| 고정 시간표 | **주간 반복 블록 + 일회성 일정**. 날짜별 예외(휴강 등)는 이번 판에 없다. |
+| 알림 | 최우선 기능. 서버가 예약 시각을 계산해 APNs/FCM으로 푸시. |
+| 클라이언트 | iOS·Android 네이티브 + ICS 피드(외부 캘린더 앱). |
+| 인증 | 42 OAuth(authorization code) → 서버가 토큰 보관, 앱과는 자체 세션. |
+| 데모 모드 | App Store 심사용 데모 계정을 스키마 수준에서 허용 (음수 intra id). |
+| 대상 캠퍼스·언어 | 42 전체 캠퍼스가 대상(경산에서 시작). 시간대는 캠퍼스 `time_zone`, 언어(`users.locale`, ko/en/fr/pt)는 캠퍼스 `language`로 초기화하고 사용자가 바꿀 수 있다. 서버가 만드는 문구(알림, ICS)만 이 언어를 쓰고, 앱 UI 언어는 앱이 정한다. |
+
+42 API 쪽 확인된 사실: 레이트 리밋은 **애플리케이션당 2 req/s, 1,200 req/h**(사용자 토큰별이 아님), 액세스 토큰 만료 7,200초, web application flow에서는 `refresh_token`이 내려온다. 페이지 크기 최대 100.
+
+프로브(2026-09-14, 본인 계정)로 추가 확인된 것: **`/v2/me/slots`는 `projects` 스코프가 없으면 403**("Insufficient scope … [projects]") — 읽기 전용 앱이어도 42 앱 등록과 authorize 요청에 `public projects`가 필요하고, 동의 화면에는 "Manage teams, slots and all projects related stuff"가 표시된다. refresh 시 **옛 액세스 토큰은 즉시 무효화되고 리프레시 토큰도 회전**한다. 응답 헤더에 `X-Hourly-Ratelimit-Limit/Remaining`, `X-Secondly-Ratelimit-Limit/Remaining`, `X-Total/X-Page/X-Per-Page`가 온다. `/v2/me`에는 `campus[].time_zone`, `campus[].language.identifier`, `campus_users[].is_primary`, `projects_users[].project{id,name,slug}`가 있다(그리고 email·phone·wallet 등 우리가 저장하지 않을 개인정보도 함께 온다 — 클라이언트 경계에서 버린다).
+
+## 2. 한눈에 보기
+
+19개 테이블 + 뷰 2개. 다섯 묶음으로 나뉜다.
+
+```mermaid
+erDiagram
+    intra_users ||--o| users : "앱 가입"
+    intra_users ||--o{ evaluation_participants : "참여"
+    users ||--o| intra_tokens : "42 토큰"
+    users ||--o{ sessions : "앱 세션"
+    users ||--o{ login_codes : "로그인 코드"
+    users ||--o{ devices : "설치"
+    users ||--o{ slots : "내 슬롯"
+    users ||--o{ timetables : "시간표 세트"
+    users ||--o{ personal_events : "일회성 일정"
+    users ||--o| notification_settings : "알림 설정"
+    users ||--o{ notifications : "알림"
+    users ||--o| sync_states : "동기화 상태"
+    users ||--o{ calendar_feeds : "ICS 피드"
+    projects ||--o{ evaluations : "과제"
+    evaluations ||--o{ evaluation_participants : "역할"
+    evaluations ||--o{ slots : "예약된 청크"
+    evaluations ||--o{ notifications : "관련 알림"
+    timetables ||--o{ timetable_items : "과목/근무"
+    timetable_items ||--o{ timetable_item_times : "요일·시각"
+    timetables ||--o{ timetable_item_times : "겹침 검사용"
+    notifications ||--o{ notification_deliveries : "기기별 전송"
+    devices ||--o{ notification_deliveries : "기기"
+```
+
+| 묶음 | 테이블 | 역할 |
+|---|---|---|
+| 계정·인증 | `intra_users`, `users`, `intra_tokens`, `sessions`, `login_codes`, `devices` | 누구인지, 42에 뭘로 접근하는지, 어느 기기로 푸시할지 |
+| 42 미러 | `projects`, `evaluations`, `evaluation_participants`, `slots` (+ 뷰 `open_slot_windows`, `user_evaluations`) | 42가 진실의 원천인 데이터의 로컬 사본 |
+| 개인 일정 | `timetables`, `timetable_items`, `timetable_item_times`, `personal_events` | 사용자가 직접 입력하는 데이터 |
+| 알림 | `notification_settings`, `notifications`, `notification_deliveries` | 설정, 아웃박스 겸 이력, 기기별 전송 기록 |
+| 동기화·피드 | `sync_states`, `calendar_feeds` | 워커 스케줄링, ICS 비밀 URL |
+
+원칙 세 가지. 첫째, **42가 원천인 데이터와 사용자가 원천인 데이터를 섞지 않는다.** 미러 테이블은 동기화 워커만 쓰고 사용자는 읽기만 한다. 둘째, **시각은 전부 `timestamptz`(UTC 저장)** 이고, 유일한 예외는 주간 반복 블록의 "현지 자정 기준 분"이다. 셋째, **계정 삭제는 `users` 한 줄 삭제**로 끝난다(App Store 요구사항) — 사용자 소유 테이블은 모두 `ON DELETE CASCADE`.
+
+## 3. 엔티티별 설명
+
+### 3.1 계정·인증
+
+**`intra_users`** — 우리가 아는 모든 42 사용자. 앱 사용자뿐 아니라 평가자·팀원으로 등장하는 사람도 포함된다(로그인, 표시 이름, 이미지). PK는 42 user id 그대로. **음수 id는 합성 계정(데모)용으로 예약.**
+
+**`users`** — 앱 계정. `intra_users`의 서브타입으로 PK를 공유한다(`users.id = 42 user id`). 42 계정 하나 = 앱 계정 하나이므로 별도 내부 id를 둘 이유가 없었다. `timezone`(IANA, 기본 `Asia/Seoul`, 가입 시 캠퍼스의 `time_zone`으로 초기화)과 `locale`(서버가 만드는 문구의 언어, ko/en/fr/pt 중 하나, 기본 `en`, 가입 시 캠퍼스 `language.identifier`로 초기화)을 가진다. 지원 언어 목록은 DB 제약이 아니라 앱 코드에 둔다 — 언어를 추가할 때 마이그레이션이 필요 없도록. `CHECK (is_demo = (id < 0))`로 데모 계정 불변식을 DB가 지킨다.
+
+**`intra_tokens`** — 사용자당 한 줄. 액세스/리프레시 토큰은 **앱이 AES-256-GCM으로 암호화한 뒤 `bytea`로** 저장하며 `key_version`으로 키 회전을 지원한다. 리프레시가 `invalid_grant`로 실패하면 `invalid_since`를 찍고 `sync_states.paused_reason='token_invalid'`로 동기화를 멈춘 뒤 재로그인 알림을 보낸다. 데모 계정은 이 줄이 없다.
+
+**`sessions`** — 앱↔서버 자체 세션. 불투명 랜덤 토큰을 발급하고 **SHA-256 해시만 저장**한다(DB 유출 시 세션 탈취 방지). 만료·폐기 컬럼으로 기기별 로그아웃이 된다. JWT 대신 DB 조회형을 택한 이유: 요청당 인덱스 조회 한 번이 비용의 전부이고, 즉시 폐기가 된다.
+
+**`login_codes`** — 42 OAuth 콜백은 서버가 받는다(클라이언트 시크릿 보호). 콜백 처리 후 앱으로 돌아갈 때 세션 토큰을 딥링크에 직접 싣지 않고 **일회용 코드**(해시 저장, 짧은 만료, `consumed_at`)를 실어 보내고, 앱이 그 코드를 세션으로 교환한다. 커스텀 스킴 URL은 다른 앱이 가로챌 수 있어서다.
+
+**`devices`** — 앱 설치 단위. `install_id`(앱이 첫 실행 때 생성한 UUID)가 전역 유니크이므로 같은 기기에서 다른 계정으로 로그인하면 줄이 새 사용자로 **이동**한다(이전 사용자에게 더는 푸시가 가지 않음 — 의도된 동작). `(platform, push_token)` 부분 유니크 인덱스로 토큰 중복을 막고, iOS는 `push_env`(sandbox/production)로 어느 APNs 게이트웨이에 보낼지 기억한다(디버그 빌드 토큰을 production으로 보내면 `BadDeviceToken`). `push_enabled`는 OS 권한 상태를 앱이 보고한 값이고, `invalidated_at`은 APNs 410 / FCM UNREGISTERED 응답으로 세팅한다.
+
+### 3.2 42 미러
+
+**`projects`** — 42 project id, 이름, slug. 처음 보는 project_id가 나오면 조회해서 넣고 영구 캐시한다. 가입 직후 `/v2/me`의 `projects_users`에서 사용자가 등록한 과제를 한 번에 채우면 대부분의 조회가 필요 없어진다.
+
+**`evaluations`** — 42 `scale_team`(예약된 평가 하나)의 미러. **사용자별이 아니라 전역**이다: 평가자와 피평가자가 둘 다 앱 사용자면 같은 줄을 공유한다. 컬럼은 알림·캘린더에 필요한 것만 골랐다.
+
+- `begin_at`, `duration_seconds`(= `scale.duration`), `end_at`(동기화가 계산해 저장; `timestamptz + interval`은 STABLE이라 생성 컬럼으로 못 만든다).
+- `team_id`, `team_name`, `project_id` — 팀 테이블을 따로 두지 않고 접었다. 우리가 쓰는 팀 속성은 이름과 과제뿐이고 둘 다 불변이라, 이름 하나 보관하려고 테이블과 조인을 늘릴 가치가 없었다.
+- `filled_at`(평가 완료), `final_mark`, `flag_name` — 지난 평가 표시용.
+- `first_seen_at`, `last_seen_at`, `cancelled_at` — 생명주기. 상태 컬럼을 따로 두지 않고 `cancelled_at`/`filled_at`의 null 여부로 파생시킨다(진실이 둘이 되는 걸 피하기 위해).
+- `raw jsonb` — 마지막 API 응답 원본. 42 API의 미묘한 동작을 아직 다 모르는 단계라 디버깅·전방 호환용으로 남긴다. 슬롯은 줄 수가 많아 raw를 두지 않았다.
+
+**`evaluation_participants`** — `(evaluation_id, intra_user_id, role)`. `role ∈ {corrector, corrected}`. 부분 유니크 인덱스로 **평가당 corrector는 최대 한 명**을 강제한다. 평가자 줄이 없으면 API가 `"invisible"`을 돌려준 경우다. 사용자의 평가 목록은 이 테이블을 `users.id`로 조인해서 얻는다(뷰 `user_evaluations`).
+
+**`slots`** — `/v2/me/slots`가 돌려주는 대로 **청크 단위**(인트라는 연 구간을 15분 청크로 쪼개 준다) 한 줄씩. `booking ∈ {free, booked, invisible}`은 API의 `scale_team` 필드가 `null` / 객체 / `"invisible"`인 것과 1:1 대응이고, `booked`면 `evaluation_id`를 단다. `CHECK (booking <> 'free' OR evaluation_id IS NULL)`. 42에서 사라진 청크는 `deleted_at`.
+
+**뷰 `open_slot_windows`** — 연속된 `free` 청크를 gaps-and-islands로 묶어 "14:00–16:00 열려 있음" 창을 만든다. 예약된 청크는 창을 끊고(그 부분은 평가로 표시되므로), 남은 자유 구간만 창으로 남는다. 파생 테이블 대신 뷰로 둔 이유: 동기화가 창을 유지·보수할 필요가 없고, 청크 수가 사용자당 수십 개라 비용이 없다.
+
+### 3.3 개인 일정
+
+**`timetables`** — 에브리타임의 "학기 시간표"에 해당하는 반복 블록 세트. `valid_from`~`valid_to`(포함) 기간을 가진다. 사용자는 세트를 여러 개 가질 수 있고(학교 시간표 + 알바 시간표), 어떤 날짜에 적용되는 건 그 날짜를 기간에 포함하는 **모든 세트의 합집합**이다. 세트끼리는 겹쳐도 된다.
+
+**`timetable_items`** — 과목/근무 하나(제목, 색, 장소, 메모). 에브리타임의 "과목 → 여러 (요일, 시각) 칸" 구조를 그대로 옮겼다. 제목을 바꾸면 모든 칸이 같이 바뀌어야 하니 두 단계가 자연스럽고, 나중에 스크린샷 AI 추출을 붙일 때도 과목 단위로 매핑된다.
+
+**`timetable_item_times`** — 칸 하나. `weekday`(ISO: 1=월 … 7=일), `start_minute`/`end_minute`(현지 자정 기준 분, `[0,1439]`/`[1,1440]`, `start < end`). 하루를 넘기는 칸은 허용하지 않는다.
+- `timetable_id`를 비정규화해서 들고, `FOREIGN KEY (item_id, timetable_id) REFERENCES timetable_items (id, timetable_id)` 복합 FK로 "칸의 세트 = 과목의 세트"를 보장한다.
+- **같은 세트 안에서는 칸이 겹칠 수 없다**(에브리타임 규칙): `EXCLUDE USING gist (timetable_id WITH =, weekday WITH =, int4range(start_minute, end_minute) WITH &&)`. 반열림 구간이라 09:00–10:30과 10:30–12:00은 나란히 놓인다. `btree_gist` 확장이 필요하다. 겹침을 허용하고 싶어지면 이 제약만 떼면 된다.
+
+**`personal_events`** — 일회성 일정. `starts_at`/`ends_at`은 정확한 순간이고, `all_day=true`면 `users.timezone`의 현지 자정을 경계로 넣는 규약이다(Google Calendar의 date/dateTime 구분과 같은 취지, 컬럼은 하나로).
+
+### 3.4 알림
+
+**`notification_settings`** — 사용자당 한 줄, **가입 시 기본값으로 생성**(쿼리에서 INNER JOIN 가능). 리드 타임은 분 단위 배열: `eval_reminder_leads`(기본 `{1440,60,15}`), `slot_reminder_leads`(기본 `{30}` — "열어 둔 슬롯이 30분 뒤 시작하는데 아직 아무도 안 잡았다"는 대기 알림). 종류별 on/off, 일일 다이제스트 시각, 방해금지 시간대(현지 분, 자정 넘김 허용). `CHECK (0 < ALL (…))`로 0 이하 리드 타임을 막는다.
+
+**`notifications`** — 아웃박스이자 이력. 한 줄 = 한 사용자에게 가는 메시지 하나. **`dedupe_key UNIQUE`가 핵심**으로, 동기화가 같은 사실을 몇 번 관찰하든 같은 알림은 한 줄만 생긴다(`INSERT … ON CONFLICT (dedupe_key) DO NOTHING`). 제목/본문은 생성 시점에 `users.locale`로 렌더링해 저장한다(앱 내 알림 센터가 그대로 읽음). `data jsonb`는 딥링크 페이로드. `status ∈ {pending, sent, failed, cancelled}`, 부분 인덱스 `(scheduled_for) WHERE status='pending'`로 디스패처가 마감분만 훑는다.
+
+**`notification_deliveries`** — 알림 × 기기 전송 기록. 어떤 토큰이 거절됐는지 추적해 `devices.invalidated_at`을 세팅하는 근거가 된다.
+
+### 3.5 동기화·피드
+
+**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`. 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
+
+**`calendar_feeds`** — 비밀 URL ICS 피드. URL의 랜덤 토큰은 **해시만 저장**하고, 회전은 폐기+신규. 어떤 소스를 포함할지 불리언 넷.
+
+## 4. 시간 처리 규칙
+
+1. DB에 들어가는 순간은 전부 `timestamptz`. 42 API가 주는 `2026-09-16T05:00:00.000Z`를 그대로 넣는다.
+2. 주간 반복 칸만 "현지 자정 기준 분"으로 저장한다. 사용자가 "월 09:00"라고 말한 건 UTC 오프셋이 어떻게 되든 월 09:00이기 때문이다(한국은 DST가 없지만 42는 전 세계 캠퍼스가 있다).
+3. 칸을 실제 순간으로 펼치는 건 조회 시점에 한다 (`db/queries/agenda.sql`의 `ListTimetableOccurrences`):
+
+```sql
+((d.day + make_interval(mins => tit.start_minute)) AT TIME ZONE u.timezone)::timestamptz
+-- d.day 는 generate_series(GREATEST(valid_from, $from), LEAST(valid_to, $to), '1 day') 중
+-- extract(isodow FROM d.day) = tit.weekday 인 날짜
+```
+
+검증: `Asia/Seoul` 사용자의 "월 09:00–10:30"은 2026-09-14 주에 `2026-09-14T00:00Z`–`01:30Z`로 펼쳐진다(테스트로 확인).
+
+4. `all_day` 일정은 현지 자정 경계 규약(3.3). 앱이 경계를 계산해서 보낸다.
+
+## 5. 동기화 규칙
+
+한 번의 사용자 동기화 = API 호출 2회 + 업서트.
+
+| 단계 | 호출 | 하는 일 |
+|---|---|---|
+| 1 | `GET /v2/users/{id}/scale_teams?range[begin_at]=now-2h,now+30d&page[size]=100` | 각 scale_team을 `evaluations`에 업서트(`UpsertEvaluation`), 참여자 목록은 삭제 후 재삽입(`DeleteEvaluationParticipants` → `InsertEvaluationParticipants`). 모르는 project_id는 `projects` 조회 후 채움. `/v2/me/scale_teams`가 아니라 `users/{id}`인 이유: 프로브에서 `me` 쪽은 지난 평가를 전혀 돌려주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 모두 확인됐다. 창의 앞쪽 2시간은 방금 끝난 평가의 `filled_at`을 관찰해 완료 상태를 잡기 위한 것. |
+| 2 | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 1단계에서 만든 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
+| 3 | — | 이번에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
+| 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산. |
+
+### 평가 생명주기
+
+```
+(없음) --sync에서 처음 봄--> scheduled --filled_at 생김--> completed
+                              |
+                              +--성공한 sync에서 사라짐(begin_at > sync 시작)--> cancelled
+                              +--다시 나타남--> scheduled (cancelled_at = NULL 로 복구)
+                              +--begin_at 이 바뀜--> rescheduled 이벤트 (줄은 그대로)
+```
+
+취소 판정은 **성공한 동기화에서만**, 그리고 **`begin_at > 동기화 시작 시각(+여유)`인 평가에만** 적용한다. 관찰 창(`range[begin_at]`)은 요청 시점 기준이라, 동기화 도중에 시작해 버린 평가가 "사라진 것"으로 오판되는 걸 막기 위한 조건이다. 창 안의 지난 평가는 `filled_at`이 채워지면 완료로 갱신되고, 창 밖으로 밀려나면 그냥 마지막 상태로 남는다. 평가는 전역 줄이므로 참여자 중 누구의 동기화든 판정 근거가 된다(어느 참여자에게 사라졌으면 모두에게 취소된 것).
+
+42가 예약을 "옮기는" 대신 취소+재예약(새 id)을 한다면 `eval_rescheduled`는 실제로는 발생하지 않는다. 그래도 `begin_at` 비교는 남겨 두었다 — 비용이 없고, 틀린 가정에 대한 보험이다.
+
+### 레이트 리밋 예산
+
+애플리케이션당 1,200 req/h, 사용자당 동기화 2회 호출 → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
+
+| 상황 | 다음 동기화 |
+|---|---|
+| 2시간 안에 평가/열린 슬롯 있음 | 5분 |
+| 24시간 안에 있음 | 15분 |
+| 그 외 | 60분 |
+| 앱을 열었을 때 | 즉시 (사용자당 최소 60초 간격) |
+| 연속 실패 | 지수 백오프, `consecutive_failures` 기준 |
+
+초당 2회 제한은 프로세스 안 토큰 버킷(`x/time/rate`)으로 지킨다. 서버 인스턴스가 하나라는 전제이며, 여러 대로 늘리면 이 버킷을 DB나 Redis로 옮겨야 한다.
+
+## 6. 알림 규칙
+
+| kind | 생성 시점 | 대상 | dedupe_key |
+|---|---|---|---|
+| `eval_created` | `UpsertEvaluation`이 새 줄을 만들 때 | 그 평가의 앱 사용자 전원(역할별 문구) | `eval_created:u{user}:e{eval}` |
+| `eval_cancelled` | `CancelVanishedEvaluations` | 참여자 전원 | `eval_cancelled:u{user}:e{eval}:t{begin_epoch}` |
+| `eval_rescheduled` | `previous_begin_at ≠ begin_at` | 참여자 전원 | `eval_rescheduled:u{user}:e{eval}:t{new_begin_epoch}` |
+| `eval_reminder` | 평가가 scheduled인 동안, 리드마다 | 참여자 전원 | `eval_reminder:u{user}:e{eval}:t{begin_epoch}:l{lead}` |
+| `slot_reminder` | 열린 창(`open_slot_windows`)마다, 리드마다 | 슬롯 주인 | `slot_reminder:u{user}:t{window_begin_epoch}:l{lead}` |
+| `conflict` | 평가/창이 수업·일정과 겹칠 때 | 사용자 | `conflict:u{user}:e{eval}:t{begin_epoch}` (창은 `w{begin_epoch}`) |
+| `daily_digest` | 설정된 현지 시각 | 사용자 | `daily_digest:u{user}:d{YYYY-MM-DD}` |
+| `intra_token_invalid` | 리프레시 실패 | 사용자 | `intra_token_invalid:u{user}:d{YYYY-MM-DD}` |
+
+키에 `begin_epoch`를 넣는 이유: 시각이 바뀌면 이미 보낸 24시간 전 알림과 무관하게 새 시각 기준 알림이 다시 나가야 하고, 옛 시각의 미발송 알림은 `CancelPendingForEvaluation`으로 취소된다. 창(`slot_reminder`)은 42 슬롯 id가 아니라 창의 시작 시각으로 식별한다 — 청크 id는 인트라에서 슬롯을 열었다 닫으면 바뀌지만 "목요일 14시 창"이라는 사실은 같기 때문이다.
+
+방해금지 시간대에 걸린 `scheduled_for`는 생성 시점에 시간대 끝으로 미룬다(리마인더는 예외 — 평가 15분 전 알림을 아침으로 미루면 의미가 없다). 디스패처는 **하나의 프로세스**로 돌리고(`ListDueNotifications`에 리스 컬럼이 없는 이유), 전송 실패는 `MarkNotificationFailed`가 `attempts`를 올리며 재시도하다 상한에서 `failed`로 마감한다.
+
+## 7. 핵심 조회
+
+앱 화면(주간 뷰, 위젯, ICS)은 모두 같은 질문이다: **"이 사용자의 [from, to) 구간에 뭐가 있나."** 네 소스를 각각 조회해 Go에서 합친다 — 소스별로 모양이 달라 SQL UNION으로 억지로 맞추는 것보다 낫다.
+
+| 소스 | 쿼리 | 비고 |
+|---|---|---|
+| 수업/근무 | `ListTimetableOccurrences(user, from_date, to_date)` | 4절의 펼치기 |
+| 일회성 일정 | `ListPersonalEvents(user, from, to)` | 구간 겹침 조건 `starts_at < to AND ends_at > from` |
+| 평가 | `ListUserEvaluations(user, from, to, include_cancelled)` | 역할, 과제명, 상대 로그인 포함 |
+| 열린 슬롯 창 | `ListOpenSlotWindows(user, from, to)` | 뷰 |
+
+충돌 감지는 같은 재료로 `tstzrange(a) && tstzrange(b)`를 돌리면 된다(테스트 스크립트에 예시). 결과를 테이블로 저장하지 않는다 — 알림 중복은 `dedupe_key`가 막고, 화면은 그때그때 계산해도 사용자당 수십 줄이다.
+
+## 8. 설계 결정 요약
+
+| 결정 | 대안 | 이유 |
+|---|---|---|
+| `users.id` = 42 user id | 내부 identity + `intra_user_id` | 1:1이 정의상 보장되고 조인 한 번이 준다. 데모는 음수 id로 흡수. |
+| 열거형을 `text + CHECK`로 | PostgreSQL `ENUM` | `ALTER TYPE … ADD VALUE`는 트랜잭션 안에서 못 돌아 goose와 마찰. sqlc 쪽은 Go 상수로 커버. |
+| `evaluations` 전역 공유 | 사용자별 사본 | 평가자·피평가자가 모두 앱 사용자일 때 상태가 갈라지는 걸 막는다. |
+| 팀 테이블 없음 | `teams` 정규화 | 쓰는 속성이 이름·과제뿐이고 불변. |
+| 슬롯은 청크 그대로 + 창은 뷰 | 창을 파생 테이블로 유지 | 동기화가 단순해지고 42의 표현과 1:1. |
+| 시간표 겹침을 EXCLUDE 제약으로 | 앱 검증만 | 에브리타임 규칙을 DB가 보장; AI 추출 결과도 같은 문에서 걸러진다. |
+| 상태 컬럼 대신 시각 컬럼(`cancelled_at`, `filled_at`, `deleted_at`) | `status` enum | 언제 그렇게 됐는지가 같이 남고, 진실이 둘이 되지 않는다. |
+| 토큰·세션·피드 비밀은 해시/암호화 저장 | 평문 | DB 유출 = 계정 탈취가 되지 않게. |
+| 알림 제목/본문을 생성 시 렌더링 | 전송 시 렌더링 | 알림 센터 이력이 그대로 재사용되고, 디스패처가 단순해진다. |
+| `raw jsonb` on evaluations | 없음 | API 동작을 아직 다 모르는 단계의 보험. 안정되면 제거 가능. |
+
+## 9. 실제 42 API 응답으로 확인할 것
+
+문서 페이지 대부분이 로그인 뒤에 있어 아래는 기억과 관례에 기댄 부분이다. `tools/intra-probe`(본인 42 계정으로 OAuth를 타고 아래 항목을 자동 판정하는 CLI)를 한 번 돌려 확인하고, 다르면 이 문서와 스키마를 고친다.
+
+| # | 항목 | 상태 (2026-09-14 1차 실행) |
+|---|---|---|
+| 1 | `/v2/me/slots` 청크가 15분인지, 예약된 청크가 목록에 남는지 | **확인** (2차 실행, `projects` 스코프) — 500개 전부 15분, 예약된 청크 30개가 `scale_team` 객체를 달고 남아 있음 |
+| 2 | `scale.duration` 단위(초로 가정) | **확인** — 초. 지난 예약 12건의 청크 합(30/60분)과 `duration`(1800/3600)이 전부 일치 |
+| 3 | 피평가자에게 `corrector`가 언제 `"invisible"`인지 | **부분 확인** — 완료된 피평가 27건 모두 corrector 객체가 보임. 예정된 평가의 시작 전 상태는 아직 미확인(참여자 행 없는 경우도 처리하도록 유지) |
+| 4 | 합쳐 주는 엔드포인트가 양쪽 역할을 다 주는지 | **확인** — `/v2/users/:id/scale_teams` 42건 = as_corrector 15 + as_corrected 27, 누락 0. 단 **`/v2/me/scale_teams`는 파라미터 없이도 0건**(예정분만 주는 듯) → 동기화는 `users/:id` 쪽을 쓴다 |
+| 5 | 슬롯 엔드포인트가 `range[begin_at]`/`filter[future]`를 받는지 | **확인** — 둘 다 서버에서 적용됨 (16개/16개) |
+| 6 | `/v2/me`의 `projects_users[].project`, `campus[].time_zone`, `campus[].language` | **확인** (35개 프로젝트, Asia/Seoul, ko) |
+| 7 | 리프레시 토큰 동작 | **확인** — 갱신되고, 옛 액세스 토큰 즉시 401, 리프레시 토큰 회전. 수명은 여전히 미상 |
+| 8 | 레이트 리밋 헤더 | **확인** — `X-Hourly-Ratelimit-Limit/Remaining`, `X-Secondly-Ratelimit-Limit/Remaining` |
+| 9 | 42가 예약을 옮기는지, 취소+재예약인지 | 수동 관찰 필요 |
+| + | 슬롯 읽기에 필요한 스코프 | **확인** — `projects` 필수 (위 1절) |
+| + | scale_team 객체 필드 | **확인** — 기대한 18개 필드가 42건 모두에 있음. `flag.name` 관찰값: Ok / Outstanding project / Incomplete work. 완료된 건은 `team.status = finished` |
+| + | 단건 조회 `/v2/scale_teams/:id` | **불가** — 학생 토큰으로 403 "Access Denied". 모든 평가 정보는 사용자 범위 목록에서만 얻는다 |
+
+2차 실행에서 더 알게 된 것:
+
+- **파라미터 없는 `/v2/me/slots`는 전체 이력을 돌려준다**(`X-Total: 860`, 2025년 초부터의 청크 전부). 동기화는 반드시 `range[begin_at]`을 붙인다 — 이 계정 기준 미래 청크는 16개뿐이라 한 페이지로 끝난다.
+- 슬롯에 박혀 오는 `scale_team`은 **요약본**이다: `id, begin_at, corrector, correcteds, filled_at, final_mark, flag, truant, scale_id, comment, feedback, created_at, updated_at`만 있고 `scale`(duration)과 `team`은 `null`. 따라서 `slots.evaluation_id`는 이 id로 연결하되, 평가 자체(길이·과제)는 `scale_teams` 엔드포인트에서 받은 행이 원천이다. 요약본만 있고 본체가 아직 없는 청크는 `booked` + `evaluation_id NULL`로 들어간다(스키마의 약한 CHECK가 이 경우를 위한 것).
+- 지난 예약 12건은 청크 합이 30분 또는 60분이었다 — `scale.duration`이 1800/3600으로 온다면 초 단위 확정.
+- `/v2/me/scale_teams?range[begin_at]=…`도 동작한다(최근 30일 = 0건, 마지막 평가가 8월 8일이라 일관됨).
+
+남은 것은 3번의 "시작 전 숨김" 여부와 9번(예약 이동)뿐이며, 둘 다 예정된 평가가 생겼을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
+
+## 10. 검증 내역
+
+샌드박스의 PostgreSQL 16.13에서 다음을 실행했다.
+
+- 마이그레이션 5개 **up → down → up** 왕복 (트랜잭션 단위, goose 섹션 그대로).
+- 제약조건 테스트: 데모 id 불변식, 참여자 PK·단일 corrector, `end_at > begin_at`, `free` 청크에 evaluation_id 금지, 시간표 기간·요일·길이·**겹침(EXCLUDE)**·복합 FK, 리드 타임 양수, 방해금지 쌍, iOS 전용 `push_env`, 푸시 토큰 유니크 — 각각 의도한 SQLSTATE로 실패.
+- 뷰: 14:00–16:00(8청크) 중 14:30–15:00이 예약된 경우 `open_slot_windows`가 14:00–14:30(2청크), 15:00–16:00(4청크)의 두 창을 낸다. 삭제된 청크와 다른 날 청크는 창에 합쳐지지 않는다.
+- 시간표 펼치기: KST 월 09:00 → `2026-09-14T00:00Z`, 두 세트 합집합, 주간 4회 발생.
+- 충돌 감지: 평가(수 14:00–15:00 KST)와 개인 일정(수 13:30–15:00) 겹침 1건만 검출, 수업(수 09:00–10:30)은 미검출.
+- 알림 dedupe(같은 키 2회 삽입 → 1줄), `updated_at` 트리거, 동기화 리스 획득(`FOR UPDATE SKIP LOCKED`), 사라진 평가 취소 판정, 계정 삭제 시 캐스케이드(슬롯·시간표·칸·알림·기기·동기화 상태가 함께 삭제되고, 공유 미러(`evaluations`, `evaluation_participants`)와 `intra_users`는 생존).
+- `db/queries/*.sql`의 24개 쿼리 전부 스키마에 대해 `PREPARE` 통과. `UpsertEvaluation`의 `previous_begin_at`(스냅샷 서브쿼리)이 신규 삽입에서 NULL, 갱신에서 이전 값을 돌려주는 것을 확인.
+
+sqlc 바이너리는 샌드박스 네트워크 정책으로 받지 못해 `sqlc generate`는 돌리지 못했다. 쿼리는 sqlc가 요구하는 형태(`-- name:` 주석, 파라미터 명시 캐스트)로 써 두었으니 로컬에서 한 번 돌려 볼 것.
+
+## 11. 다음 단계
+
+1. **첫 동기화 코드로 9절 확인.** 결과에 따라 `slots.booking`, `duration_seconds`, 호출 횟수를 조정.
+2. `sqlc.yaml` 작성 후 `sqlc generate`:
+
+```yaml
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: dbgen
+        out: internal/dbgen
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_pointers_for_null_types: true
+```
+
+3. 마이그레이션 적용: `goose -dir db/migrations postgres "$DATABASE_URL" up` (DB 사용자에게 `CREATE EXTENSION btree_gist` 권한이 필요하다 — 관리형 DB라면 대부분 허용).
+4. 서버 아키텍처 설계로 넘어감: 패키지 경계(auth / intra client / sync worker / notifier / api), OpenAPI 스펙 우선(oapi-codegen), 데모 계정 시드.
