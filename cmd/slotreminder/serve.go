@@ -30,10 +30,13 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	defer pool.Close()
 
 	deps := api.Deps{DB: pool, Version: version, TrustProxy: cfg.TrustProxy}
-	if authSvc, err := buildAuth(cfg, pool); err != nil {
-		slog.Warn("42 login disabled: "+err.Error(), "hint", "set INTRA_CLIENT_ID, INTRA_CLIENT_SECRET, STATE_HMAC_KEY, TOKEN_ENC_KEYS, PUBLIC_BASE_URL, APP_RETURN_URL")
+	fortyTwo, err := connectIntra(cfg)
+	if err != nil {
+		slog.Warn("42 login and sync disabled: "+err.Error(), "hint", "set INTRA_CLIENT_ID, INTRA_CLIENT_SECRET, STATE_HMAC_KEY, TOKEN_ENC_KEYS, PUBLIC_BASE_URL, APP_RETURN_URL")
 	} else {
-		deps.Auth = authSvc
+		if deps.Auth, err = buildAuth(cfg, pool, fortyTwo); err != nil {
+			return err
+		}
 	}
 
 	srv := &http.Server{
@@ -59,7 +62,7 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	if cfg.Role == config.RoleAll {
 		go func() {
 			defer close(workerDone)
-			if err := worker.Run(workerCtx, cfg, pool); err != nil {
+			if err := worker.Run(workerCtx, cfg, pool, fortyTwo.workerDeps()); err != nil {
 				errCh <- fmt.Errorf("worker: %w", err)
 			}
 		}()
@@ -88,23 +91,46 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-// buildAuth wires the login flow, or explains what is missing. The server
-// runs without it (health, and later the demo account) so a fresh deployment
-// can be checked before the 42 application exists.
-func buildAuth(cfg *config.Config, pool *store.Pool) (*auth.Service, error) {
-	if err := cfg.ValidateAuth(); err != nil {
-		return nil, err
+// intraDeps is everything that talks to the 42 API or holds its tokens: one
+// client (and so one rate budget) per process, shared by the login flow and
+// the sync worker. nil when the 42 application is not configured.
+type intraDeps struct {
+	client *intra.Client
+	cipher *auth.TokenCipher
+}
+
+func (d *intraDeps) workerDeps() worker.Deps {
+	if d == nil {
+		return worker.Deps{}
 	}
-	signer, err := auth.NewStateSigner(cfg.StateHMACKey, auth.DefaultStateTTL)
-	if err != nil {
+	return worker.Deps{Client: d.client, Cipher: d.cipher}
+}
+
+// connectIntra validates the 42 settings and builds the shared client. The
+// server runs without it (health, and the demo account) so a fresh
+// deployment can be checked before the 42 application exists.
+func connectIntra(cfg *config.Config) (*intraDeps, error) {
+	if err := cfg.ValidateAuth(); err != nil {
 		return nil, err
 	}
 	cipher, err := auth.NewTokenCipher(cfg.TokenEncKeys)
 	if err != nil {
 		return nil, err
 	}
-	client := intra.New(cfg.Intra.ClientID, cfg.Intra.ClientSecret)
-	return auth.New(pool, client, signer, cipher, auth.Options{
+	if cfg.Intra.BaseURL != intra.DefaultBaseURL {
+		slog.Warn("42 API origin overridden; only meant for tools/fake-intra", "INTRA_BASE_URL", cfg.Intra.BaseURL)
+	}
+	client := intra.New(cfg.Intra.ClientID, cfg.Intra.ClientSecret, intra.WithBaseURL(cfg.Intra.BaseURL))
+	return &intraDeps{client: client, cipher: cipher}, nil
+}
+
+// buildAuth wires the login flow on top of the shared 42 client.
+func buildAuth(cfg *config.Config, pool *store.Pool, d *intraDeps) (*auth.Service, error) {
+	signer, err := auth.NewStateSigner(cfg.StateHMACKey, auth.DefaultStateTTL)
+	if err != nil {
+		return nil, err
+	}
+	return auth.New(pool, d.client, signer, d.cipher, auth.Options{
 		CallbackURL:  cfg.PublicBaseURL.JoinPath("/v1/auth/callback").String(),
 		AppReturnURL: cfg.AppReturnURL,
 		SessionTTL:   cfg.SessionTTL,
@@ -119,5 +145,9 @@ func runWorker(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer pool.Close()
-	return worker.Run(ctx, cfg, pool)
+	fortyTwo, err := connectIntra(cfg)
+	if err != nil {
+		slog.Warn("42 sync disabled: " + err.Error())
+	}
+	return worker.Run(ctx, cfg, pool, fortyTwo.workerDeps())
 }

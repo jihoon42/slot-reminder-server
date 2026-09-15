@@ -33,6 +33,9 @@ func TestDefaults(t *testing.T) {
 	if c.SessionTTL != 180*24*time.Hour {
 		t.Errorf("session ttl: %v", c.SessionTTL)
 	}
+	if c.Intra.BaseURL != "https://api.intra.42.fr" {
+		t.Errorf("intra base url: %q", c.Intra.BaseURL)
+	}
 	if err := c.ValidateAuth(); err == nil {
 		t.Error("ValidateAuth should fail with no auth settings")
 	}
@@ -99,6 +102,8 @@ func TestRejectsBadKeys(t *testing.T) {
 		"demo code short": {"DEMO_ENABLED": "true", "DEMO_CODE": "abc"},
 		"bad bool":        {"TRUST_PROXY": "yes please"},
 		"bad url":         {"PUBLIC_BASE_URL": "api.example.com"},
+		"intra not http":  {"INTRA_BASE_URL": "ftp://api.intra.42.fr"},
+		"intra with path": {"INTRA_BASE_URL": "http://localhost:8484/v2"},
 	}
 	for name, extra := range cases {
 		m := map[string]string{"DATABASE_URL": "postgres://x"}

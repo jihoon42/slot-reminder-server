@@ -41,6 +41,7 @@ type Config struct {
 	Intra struct {
 		ClientID     string
 		ClientSecret string
+		BaseURL      string // API origin; only ever changed to point at tools/fake-intra
 	}
 	StateHMACKey []byte           // 32 bytes; signs OAuth state
 	TokenEncKeys map[uint8][]byte // key version -> 32-byte AES key; the highest version encrypts
@@ -121,6 +122,12 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 
 	c.Intra.ClientID = get("INTRA_CLIENT_ID")
 	c.Intra.ClientSecret = get("INTRA_CLIENT_SECRET")
+	c.Intra.BaseURL = getDefault(get, "INTRA_BASE_URL", "https://api.intra.42.fr")
+	if u, err := parseHTTPURL(c.Intra.BaseURL); err != nil {
+		fail("INTRA_BASE_URL: %v", err)
+	} else if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		fail("INTRA_BASE_URL must be an origin without a path (got %q)", c.Intra.BaseURL)
+	}
 
 	if v := get("STATE_HMAC_KEY"); v != "" {
 		k, err := decodeKey(v)

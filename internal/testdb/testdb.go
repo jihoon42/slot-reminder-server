@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pressly/goose/v3"
 
 	"github.com/jihoon42/slot-reminder-server/internal/migrate"
 	"github.com/jihoon42/slot-reminder-server/internal/store"
@@ -68,6 +69,7 @@ func New(t testing.TB) *store.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	goose.SetLogger(goose.NopLogger()) // one line per migration per test is noise
 	if err := migrate.Up(ctx, sqlDB); err != nil {
 		t.Fatalf("testdb: migrate: %v", err)
 	}

@@ -11,9 +11,10 @@
 | `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
-| `internal/` | `config`, `store`, `migrate`, `worker` (골격), `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑), `i18n`, `testdb` (테스트용 전용 DB). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑), `syncer` (동기화 엔진·스케줄러·간격/백오프), `worker` (백그라운드 루프 조립), `i18n`, `testdb` (테스트용 전용 DB). 나머지 패키지는 architecture.md §4 순서대로 추가 |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
+| `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
 
 ## 처음 한 번
 
@@ -34,6 +35,18 @@ make generate                   # sqlc generate + go tool oapi-codegen
 ```
 
 sqlc 버전은 CI(`ci.yml`)와 맞춘다(지금 1.31.1). 생성 파일 머리의 `sqlc vX.Y.Z` 줄이 그 버전이다; CI가 다시 생성해서 커밋과 다르면 실패한다.
+
+## 42 없이 돌리기
+
+`tools/fake-intra` 는 익명화 픽스처(`internal/intra/testdata`)를 42 의 URL·페이지네이션·레이트리밋 헤더 모양으로 서빙하고, OAuth 는 누가 와도 승인한다. 시각은 픽스처의 가장 늦은 평가가 이틀 뒤, 가장 늦은 슬롯이 하루 뒤가 되도록 옮긴다.
+
+```sh
+go run ./tools/fake-intra                                   # :8484
+INTRA_BASE_URL=http://localhost:8484 INTRA_CLIENT_ID=x INTRA_CLIENT_SECRET=x ./bin/slotreminder serve
+open 'http://localhost:8080/v1/auth/login?platform=ios'     # 바로 slotreminder://auth?code=... 로 돌아온다
+```
+
+그다음 `POST /v1/auth/exchange {"code": ...}` 로 세션을 받으면, 워커가 다음 틱에 그 사용자(`user01`, 100001)를 동기화한다 — 로그의 `msg=sync` 줄과 `evaluations`·`slots` 테이블에서 확인.
 
 ## 검사
 
@@ -58,5 +71,5 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
-- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인 흐름·세션·계정 삭제까지 통합 테스트 통과. 다음은 architecture.md §13 의 5번(`sync` 엔진 + 스케줄러).
+- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오(첫 미러, 신규/재예약/취소 이벤트, 토큰 갱신·무효화, 백오프, 잘린 목록, 알림기 롤백) 통합 테스트 통과, 가짜 42(`tools/fake-intra`)로 로그인→동기화→미러 행까지 손으로 확인. 실제 42 앱으로 브라우저 로그인 왕복 확인. 다음은 architecture.md §13 의 6번(`notify.Plan` → `Dispatch`).
 - 미결: 프로세스/배포 형태.

@@ -120,10 +120,12 @@ INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role)
 SELECT sqlc.arg(evaluation_id)::bigint, unnest(sqlc.arg(user_ids)::bigint[]), unnest(sqlc.arg(roles)::text[]);
 
 -- name: CancelVanishedEvaluations :many
--- After a successful sync for the user: upcoming evaluations they take part in
--- that the API no longer returned are considered cancelled. not_before = sync
--- start time (+ a small margin) so evaluations that began during the sync are
--- spared.
+-- After a successful, complete sync for the user: evaluations they take part
+-- in, inside the window the API was asked for [not_before, not_after), that
+-- the API no longer returned are considered cancelled. not_before is the
+-- sync's own start time (plus a margin) so evaluations that began during the
+-- sync are spared; not_after is the end of the requested range, so nothing
+-- beyond the horizon is touched.
 UPDATE evaluations e
 SET cancelled_at = now()
 FROM evaluation_participants p
@@ -131,6 +133,7 @@ WHERE p.evaluation_id = e.id
   AND p.intra_user_id = sqlc.arg(user_id)
   AND e.cancelled_at IS NULL
   AND e.begin_at > sqlc.arg(not_before)
+  AND e.begin_at < sqlc.arg(not_after)
   AND e.id <> ALL (sqlc.arg(seen_ids)::bigint[])
 RETURNING e.id, p.role, e.begin_at;
 

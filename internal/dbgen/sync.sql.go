@@ -18,13 +18,15 @@ WHERE p.evaluation_id = e.id
   AND p.intra_user_id = $1
   AND e.cancelled_at IS NULL
   AND e.begin_at > $2
-  AND e.id <> ALL ($3::bigint[])
+  AND e.begin_at < $3
+  AND e.id <> ALL ($4::bigint[])
 RETURNING e.id, p.role, e.begin_at
 `
 
 type CancelVanishedEvaluationsParams struct {
 	UserID    int64     `json:"user_id"`
 	NotBefore time.Time `json:"not_before"`
+	NotAfter  time.Time `json:"not_after"`
 	SeenIds   []int64   `json:"seen_ids"`
 }
 
@@ -34,12 +36,19 @@ type CancelVanishedEvaluationsRow struct {
 	BeginAt time.Time `json:"begin_at"`
 }
 
-// After a successful sync for the user: upcoming evaluations they take part in
-// that the API no longer returned are considered cancelled. not_before = sync
-// start time (+ a small margin) so evaluations that began during the sync are
-// spared.
+// After a successful, complete sync for the user: evaluations they take part
+// in, inside the window the API was asked for [not_before, not_after), that
+// the API no longer returned are considered cancelled. not_before is the
+// sync's own start time (plus a margin) so evaluations that began during the
+// sync are spared; not_after is the end of the requested range, so nothing
+// beyond the horizon is touched.
 func (q *Queries) CancelVanishedEvaluations(ctx context.Context, arg CancelVanishedEvaluationsParams) ([]CancelVanishedEvaluationsRow, error) {
-	rows, err := q.db.Query(ctx, cancelVanishedEvaluations, arg.UserID, arg.NotBefore, arg.SeenIds)
+	rows, err := q.db.Query(ctx, cancelVanishedEvaluations,
+		arg.UserID,
+		arg.NotBefore,
+		arg.NotAfter,
+		arg.SeenIds,
+	)
 	if err != nil {
 		return nil, err
 	}
