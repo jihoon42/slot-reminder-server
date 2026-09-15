@@ -46,9 +46,9 @@ go run ./tools/fake-intra   # 가짜 42 API (:8484), INTRA_BASE_URL=http://local
 - pgx는 파라미터가 있는 다중 문장 `Exec`를 못 한다 — 문장을 나눈다. `$1`을 두 번 쓰면 캐스트로 타입을 알려 준다.
 - 모든 `/me/*` 쿼리에 `user_id = <principal>`이 박혀 있어야 한다(소유권을 핸들러 논리에 맡기지 않는다).
 - API 응답의 시각은 UTC(`utc()` 헬퍼, DB 세션 시간대도 UTC). 사용자 시간대는 문구 렌더링(알림)과 시간표 펼치기에만 쓴다.
-- 새 엔드포인트: 스펙 → `make generate` → `internal/api/unimplemented.go`에서 stub 제거 → 핸들러 + DB 테스트. stub이 남아 있으면 501.
+- 새 엔드포인트: 스펙 → `make generate` → 핸들러 + DB 테스트(컴파일러가 `StrictServerInterface`에 빠진 메서드를 알려 준다; 35개 전부 구현돼 stub 파일은 없다).
 - 에러는 `*HTTPError`로 돌려주고 렌더링은 `responseErrorHandler`가 한다. 알 수 없는 에러는 500 + 로그(요청 id).
 
 ## 현재 상태 (자세한 건 docs/handover.md)
 
-architecture.md §13의 1–7 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API. 남은 것: **§13-8** `ics`(피드 4개 엔드포인트가 아직 501), 데모 시드(`seed-demo`), 정리 작업 → **§13-9** 배포. iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음).
+architecture.md §13의 1–8 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API, `ics` + 피드 API(35/35), `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴). 남은 것: **§13-9** 배포(형태 결정, 도메인·redirect URI, 백업), 실제 캘린더 앱에서 ICS 구독 확인. iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음).

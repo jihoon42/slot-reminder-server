@@ -17,15 +17,15 @@
 | 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
-| 8 | `ics` 피드(4개 엔드포인트, 지금 501), `seed-demo`(지금 "not implemented" 에러), 정리 작업(오래된 슬롯·알림·코드·세션 삭제) | **다음** |
-| 9 | 배포 형태 결정(Compose 또는 PaaS), 백업 | 미정 |
+| 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
+| 9 | 배포 형태 결정(Compose 또는 PaaS), 백업 | **다음** |
 
-API 35개 중 31개가 구현됐다. 남은 4개는 `internal/api/unimplemented.go`에 있는 피드 엔드포인트다.
+API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다).
 
 ## 3. 무엇이 어떻게 검증됐나
 
-- **자동 테스트**(`make test-db`, CI에서도 돈다): 순수 단위(계획기·병합·간격·백오프·i18n·디코딩·암호화), DB 통합(테스트마다 전용 DB: auth 흐름, 동기화 시나리오 10여 개, 알림 훅·디스패처, API 핸들러 전부), 어댑터(가짜 APNs는 HTTP/2 + JWT 서명 검증, 가짜 FCM은 토큰 교환 + 전송).
-- **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606).
+- **자동 테스트**(`make test-db`, CI에서도 돈다): 순수 단위(계획기·병합·간격·백오프·i18n·디코딩·암호화·ICS 렌더링), DB 통합(테스트마다 전용 DB: auth 흐름, 동기화 시나리오 10여 개, 알림 훅·디스패처, API 핸들러 전부 — 피드 포함 —, 데모 시드, 정리 작업), 어댑터(가짜 APNs는 HTTP/2 + JWT 서명 검증, 가짜 FCM은 토큰 교환 + 전송).
+- **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
 - **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하.
 
 ## 4. 실행법
@@ -51,6 +51,16 @@ make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 
 42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001).
 
+데모 계정(심사용, 42 불필요):
+
+```sh
+./bin/slotreminder seed-demo                     # 사용자 -1 'demo' + 오늘 기준 데이터; 다시 돌리면 오늘 기준으로 재배치
+DEMO_ENABLED=true DEMO_CODE=<8자 이상> ./bin/slotreminder serve
+curl -s localhost:8080/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'   # session_token
+```
+
+ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)을 `curl`(세션 없이)하면 `text/calendar`가 온다. 캘린더 앱에 구독 URL로 넣으면 된다. 지난 30일~앞 90일, 5분 캐시.
+
 ## 5. 비밀과 설정 — 누가 무엇을 준비하나
 
 | 항목 | 어디서 | 상태 |
@@ -60,7 +70,7 @@ make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 | `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 지금은 `http://localhost:8080`, `slotreminder://auth`. 배포하면 실제 도메인과 universal link | 배포 때 결정 |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8), 앱 번들 id | **없음**(iOS 앱 만들 때) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase 콘솔 → 서비스 계정 | **없음**(Android 앱 만들 때) |
-| `DEMO_ENABLED`, `DEMO_CODE` | 심사용 | 시드 만들 때 |
+| `DEMO_ENABLED`, `DEMO_CODE` | 심사용. `seed-demo`로 데이터를 넣은 뒤 켠다(코드 8자 이상) | 심사 제출 때 결정 |
 
 `.env`와 `probe-out/`는 커밋 금지(둘 다 `.gitignore`). `probe-out/`에는 다른 학생들의 실제 데이터가 있다.
 
@@ -72,16 +82,18 @@ make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 4. **CI 경고**: `actions/checkout@v4`·`setup-go@v5`가 Node 20 deprecation 경고를 낸다. `checkout@v5`, `setup-go@v6`로 올리면 된다(기능 영향 없음, 급하지 않음).
 5. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
 6. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
+7. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
+8. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
 
 ## 7. 다음 단계 체크리스트
 
-### §13-8 — ics, 데모 시드, 정리
+### §13-8 — ics, 데모 시드, 정리 (완료, 2026-09-15)
 
-- [ ] `internal/ics`: `docs/architecture.md` §5.6. `schedule.Merge`와 같은 재료(지난 30일~앞 90일)로 VEVENT 렌더링, UID 규칙(`eval-<id>@host` 등), `STATUS:CANCELLED`, `Cache-Control: private, max-age=300`. 라이브러리 없이 직접 써도 작다(RFC 5545 줄 접기 75바이트, CRLF, 이스케이프).
-- [ ] 피드 API 4개: `GET/POST /me/feeds`, `DELETE /me/feeds/{id}`, `GET /feeds/{token}.ics`(공개, 토큰 SHA-256 조회, `last_fetched_at`은 5분에 한 번). 쿼리는 `db/queries/`에 새 파일. `unimplemented.go`에서 stub 4개 제거.
-- [ ] `seed-demo`(`cmd/slotreminder/main.go`의 stub): `intra_users(-1,'demo')`, `users(-1, is_demo)`, 시간표·일정·평가 몇 개(참여자는 합성 음수 id), **시각은 실행 시점 기준 상대**(내일 14:00 등), 멱등. `DEMO_ENABLED=true` + `DEMO_CODE`로 `POST /auth/demo`. 데모 사용자는 `intra_tokens`·`sync_states`가 없어 워커가 건드리지 않는다(이미 그렇게 처리됨: `GET /me/sync`는 404).
-- [ ] 정리 작업(워커, 하루 1회): `slots` 90일 지난 `deleted_at`/과거 청크, `notifications` 180일, `login_codes`·`sessions` 만료분(쿼리 `DeleteExpiredLoginCodes`·`DeleteExpiredSessions`는 이미 있음). architecture §10.
-- [ ] 문서: architecture §13 갱신, README 상태.
+- [x] `internal/ics`: RFC 5545 렌더러(CRLF, 75옥텟 접기, 이스케이프, UID 규칙, `STATUS:CANCELLED`, 종일 `VALUE=DATE`, 창은 `TRANSP:TRANSPARENT`). architecture §5.6.
+- [x] 피드 API 4개(`internal/api/feeds.go`, `db/queries/feeds.sql`): 토큰은 해시만 저장, URL은 생성 응답에 한 번, 공개 조회는 `Cache-Control: private, max-age=300`, `last_fetched_at` 5분. `unimplemented.go` 삭제(35/35).
+- [x] `seed-demo`(`internal/demo`): 음수 id, 실행 시점 상대, 재실행 = 오늘 기준 재배치(세션 유지), 알림은 `notify.Hook`으로. architecture §5.7.
+- [x] 정리 작업(`internal/cleanup`, `db/queries/cleanup.sql`): 슬롯 90일, 알림 180일, 코드 1일, 세션(만료·폐기) 30일, 폐기 피드 90일. 워커 고루틴, 하루 1회. architecture §10.
+- [x] 문서: architecture §4·§5.6·§5.7·§10·§11·§12·§13, README, CLAUDE.md.
 
 ### §13-9 — 배포
 
