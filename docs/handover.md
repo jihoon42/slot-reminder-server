@@ -102,8 +102,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 - [x] 형태 결정: 작은 VM(1 vCPU / 1 GB, Ubuntu LTS, 서울·도쿄) + Docker Compose. `Dockerfile`(distroless, `slotreminder healthcheck`), CI `image` 잡(GHCR, amd64+arm64, `latest`·`sha-`·`v*`), `deploy/docker-compose.yml`(postgres·migrate·app·caddy·backup, 메모리 상한), `Caddyfile`, `.env.example`.
 - [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분).
-- [ ] VM 만들기 → `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전·GHCR 로그인).
-- [ ] `api.<도메인>` A 레코드 → VM.
+- [x] VM 만들기: Azure Korea Central, Ubuntu 24.04, 2 vCPU / 1 GB, `azureuser@52.231.68.106`(2026-09-15). `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전)까지 적용; GHCR 로그인은 사용자 터미널에서.
+- [ ] `api.<도메인>` A 레코드 → `52.231.68.106`.
 - [ ] `deploy/`를 `~/slotreminder`로, `.env` 채우기(운영용 `make gen-keys` 새로), `docker compose pull && up -d`, `/healthz` 확인 → `docs/deploy.md` §4.
 - [ ] 42 앱에 `https://api.<도메인>/v1/auth/callback` 추가 → 브라우저 로그인 왕복 → `msg=sync` 확인.
 - [ ] cron: VM `check-sync.sh` 10분, 맥 `fetch-backup.sh` 주 1회. (선택) 외부 uptime 감시.

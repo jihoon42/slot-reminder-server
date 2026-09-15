@@ -5,7 +5,7 @@
 # late. Prints nothing when all is well (so cron only mails problems) and
 # exits 1 otherwise.
 #
-#   */10 * * * * /home/ubuntu/slotreminder/check-sync.sh
+#   */10 * * * * /home/<user>/slotreminder/check-sync.sh
 set -uo pipefail
 cd "$(dirname "$0")"
 domain=$(grep -E '^DOMAIN=' .env | cut -d= -f2- | cut -d' ' -f1)
