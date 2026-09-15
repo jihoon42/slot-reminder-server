@@ -18,7 +18,7 @@
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
-| 9 | 배포: VM + Docker Compose로 결정, `Dockerfile`·CI 이미지(GHCR)·`deploy/`(compose, Caddy, 백업·경보)·`docs/deploy.md` | 파일·런북 완료, 복구 연습 완료. **남은 것: VM·도메인 준비와 첫 배포**(§7) |
+| 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
 
 API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다).
 
@@ -27,7 +27,8 @@ API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다
 - **자동 테스트**(`make test-db`, CI에서도 돈다): 순수 단위(계획기·병합·간격·백오프·i18n·디코딩·암호화·ICS 렌더링), DB 통합(테스트마다 전용 DB: auth 흐름, 동기화 시나리오 10여 개, 알림 훅·디스패처, API 핸들러 전부 — 피드 포함 —, 데모 시드, 정리 작업), 어댑터(가짜 APNs는 HTTP/2 + JWT 서명 검증, 가짜 FCM은 토큰 교환 + 전송).
 - **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
 - **배포 파일**(2026-09-15, 로컬 Docker로): 이미지 빌드(6 MB, nonroot) → `deploy/docker-compose.yml`을 로컬 이미지로 기동(postgres → migrate → app healthy → backup) → `backup.sh once` → 새 DB에 `pg_restore` → 앱 정지 후 `--clean --if-exists` 복원 → 앱 healthy. Caddyfile은 `caddy validate`, 워크플로는 actionlint.
-- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하, **실제 VM에서의 첫 배포**(GHCR pull·Let's Encrypt·42 콜백은 VM이 생겨야 본다).
+- **운영 VM**(2026-09-15): `docker compose pull && up -d` → migrate 버전 5 → app healthy → Let's Encrypt 인증서(`api.slotremind.com`, 12월 만료·자동 갱신) → 밖에서 `/healthz` 200(HTTP/2, HTTP→HTTPS 308) → `/v1/auth/login`이 42로 302(콜백 URI 정확) → **실제 42 로그인 왕복과 첫 동기화**(슬롯 16청크 미러, 재로그인마다 즉시 재동기화) → `check-sync.sh` 통과 → 첫 `pg_dump`, 맥으로 복사. 컨테이너 메모리 합계 약 80 MB. 로그인 시도 중 한 번은 브라우저가 콜백을 끊어 `login: code exchange failed … context canceled`가 남았다 — 해로울 것 없는 정상 경로(사용자는 `?error=intra_unavailable`로 돌아가고 다시 시도).
+- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하.
 
 ## 4. 실행법
 
@@ -68,7 +69,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 |---|---|---|
 | `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "42 Slot Reminder (dev)". redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
-| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `api.<도메인>` 결정, VM은 아직 |
+| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN=api.slotremind.com`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `slotremind.com`, A 레코드 `api` → `52.231.68.106`(2026-09-15) |
 | `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8), 앱 번들 id | **없음**(iOS 앱 만들 때) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase 콘솔 → 서비스 계정 | **없음**(Android 앱 만들 때) |
@@ -81,12 +82,11 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 1. **42 API 미확인 2건**(프로브 재실행 필요, 예정된 평가가 있을 때): 예정 평가에서 corrector가 미리 보이는지(`"invisible"` 처리는 돼 있음), 42가 예약을 "이동"시키는지 "취소+재예약"으로 표현하는지(둘 다 처리는 돼 있음, 확인만 남음). `tools/intra-probe/README.md`.
 2. **실물 푸시 검증**: APNs는 sandbox 게이트웨이(`devices.push_env`)로 iOS 개발 빌드에서 먼저. 어댑터 테스트는 가짜 게이트웨이 기준이라 헤더·페이로드는 맞지만 애플 쪽 거절 사유 문자열은 실물로 한 번 봐야 한다.
 3. **PUT `/me/settings`, PATCH 시간표·일정**은 필수 필드 검증을 핸들러가 직접 한다(생성된 디코더는 `required`를 강제하지 않음). 빠진 불리언은 false로 들어간다 — 앱은 항상 전체 객체를 보낼 것.
-4. **CI 경고**: `actions/checkout@v4`·`setup-go@v5`가 Node 20 deprecation 경고를 낸다. `checkout@v5`, `setup-go@v6`로 올리면 된다(기능 영향 없음, 급하지 않음).
-5. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
-6. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
-7. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
-8. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
-9. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
+4. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
+5. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
+6. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
+7. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
+8. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
 
 ## 7. 다음 단계 체크리스트
 
@@ -102,11 +102,16 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 - [x] 형태 결정: 작은 VM(1 vCPU / 1 GB, Ubuntu LTS, 서울·도쿄) + Docker Compose. `Dockerfile`(distroless, `slotreminder healthcheck`), CI `image` 잡(GHCR, amd64+arm64, `latest`·`sha-`·`v*`), `deploy/docker-compose.yml`(postgres·migrate·app·caddy·backup, 메모리 상한), `Caddyfile`, `.env.example`.
 - [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분).
-- [ ] VM 만들기 → `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전·GHCR 로그인).
-- [ ] `api.<도메인>` A 레코드 → VM.
-- [ ] `deploy/`를 `~/slotreminder`로, `.env` 채우기(운영용 `make gen-keys` 새로), `docker compose pull && up -d`, `/healthz` 확인 → `docs/deploy.md` §4.
-- [ ] 42 앱에 `https://api.<도메인>/v1/auth/callback` 추가 → 브라우저 로그인 왕복 → `msg=sync` 확인.
-- [ ] cron: VM `check-sync.sh` 10분, 맥 `fetch-backup.sh` 주 1회. (선택) 외부 uptime 감시.
+- [x] VM 만들기: Azure Korea Central, Ubuntu 24.04, 2 vCPU / 1 GB, `azureuser@52.231.68.106`(2026-09-15). `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전)까지 적용; GHCR 로그인은 사용자 터미널에서.
+- [x] `api.slotremind.com` A 레코드 → `52.231.68.106`(TTL 300).
+- [x] `deploy/`를 `~/slotreminder`로 복사, `.env`는 VM에서 생성(`STATE_HMAC_KEY`·`TOKEN_ENC_KEYS`·`POSTGRES_PASSWORD`는 VM 안에서만 만들어짐; `INTRA_CLIENT_ID/SECRET`은 사용자가 직접).
+- [x] `docker compose pull && up -d`, `/healthz` 확인(2026-09-15, 이미지 `sha-985243d`).
+- [x] 42 앱(기존 dev 앱)에 `https://api.slotremind.com/v1/auth/callback` 추가; `/v1/auth/login`이 그 URI로 42에 302하는 것 확인.
+- [x] 브라우저 로그인 왕복(2026-09-15, 사용자 212606, iOS·Android 플랫폼 값 모두) → `msg=login` → 첫 `msg=sync`(`first=true`, 호출 2, 슬롯 16청크) → 이후 재로그인마다 즉시 재동기화, `next_in` 1h, 실패 0.
+- [x] VM cron: `check-sync.sh` 10분마다(`~/slotreminder/check-sync.log`).
+- [x] 맥에서 `fetch-backup.sh azureuser@api.slotremind.com` 수동 실행 확인(`~/Backups/slotreminder/`).
+- [x] 맥 LaunchAgent `com.slotreminder.fetch-backup`(월 09:00, 놓친 회차는 깨어난 뒤 실행) 등록·시험 실행(2026-09-15). 견본은 `deploy/fetch-backup.launchd.plist`.
+- [ ] 외부 uptime 감시: UptimeRobot으로 `https://api.slotremind.com/healthz` 5분 간격(사용자).
 - [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
 
 ### 앱이 붙을 때

@@ -2,7 +2,7 @@
 # Weekly copy of the newest VM dump to this Mac (docs/deploy.md). The deploy
 # directory on the VM is assumed to be ~/slotreminder.
 #
-#   deploy/fetch-backup.sh ubuntu@api.example.com [~/Backups/slotreminder]
+#   deploy/fetch-backup.sh <user>@api.example.com [~/Backups/slotreminder]
 set -euo pipefail
 host=${1:?usage: fetch-backup.sh user@host [dest-dir]}
 dest=${2:-$HOME/Backups/slotreminder}

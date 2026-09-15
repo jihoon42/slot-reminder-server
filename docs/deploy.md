@@ -1,6 +1,10 @@
 # 배포 런북 — 작은 VM + Docker Compose
 
-작성일: 2026-09-15 · 결정: VM 1대(1 vCPU / 1 GB, Ubuntu LTS, 서울 또는 도쿄) + `deploy/docker-compose.yml`. 도메인은 `api.<도메인>` 하나. 백업은 VM 안에서 일 1회 `pg_dump`, 주 1회 맥으로 복사. 설계 근거는 `docs/architecture.md` §3·§10, 현재 상태는 `docs/handover.md`.
+작성일: 2026-09-15 · 결정: VM 1대(1 GB RAM, Ubuntu LTS, 서울) + `deploy/docker-compose.yml`. 도메인은 `api.<도메인>` 하나. 백업은 VM 안에서 일 1회 `pg_dump`, 주 1회 맥으로 복사. 설계 근거는 `docs/architecture.md` §3·§10, 현재 상태는 `docs/handover.md`.
+
+**실제 VM(2026-09-15)**: Azure(기존 크레딧), Korea Central, Ubuntu 24.04 LTS, 2 vCPU / 1 GB, 디스크 64 GB, 공인 IP `52.231.68.106`, 관리자 `azureuser`(무암호 sudo), 도메인 `api.slotremind.com`(가비아 DNS, A 레코드, TTL 300). 아래의 `azureuser@…`·`api.<도메인>`이 그것이다. 42 앱은 기존 dev 앱을 그대로 쓰고 redirect URI만 추가했다. **첫 배포 2026-09-15**(이미지 `sha-985243d`); `check-sync.sh` cron은 `~/slotreminder/check-sync.log`에 남는다.
+
+한 가지 손버릇: `ssh … 'bash -s' <<EOF` 로 원격 스크립트를 넣을 때 `docker compose exec`는 stdin을 삼켜 스크립트의 나머지를 먹는다 — 그런 명령엔 `</dev/null`을 붙인다.
 
 ## 1. 구성
 
@@ -23,6 +27,7 @@ flowchart LR
 | `backup.sh` | backup 컨테이너 안에서 도는 루프: 시작 시 1회 + 매일 `BACKUP_HOUR`(`TZ`) → `backups/slotreminder-YYYYMMDD-HHMM.dump`(custom 포맷, 압축), `latest.dump` 링크, `BACKUP_KEEP`개 보존 |
 | `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음. 문제 있을 때만 출력하고 1로 끝난다 |
 | `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사 |
+| `fetch-backup.launchd.plist` | 위 스크립트를 월요일 09:00에 돌리는 macOS LaunchAgent 견본(`__REPO__`·`__HOST__`·`__HOME__` 치환) |
 
 이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다).
 
@@ -30,7 +35,7 @@ flowchart LR
 
 | 항목 | 값 / 어디서 |
 |---|---|
-| VM | Ubuntu 24.04 LTS, 1 vCPU / 1 GB, 디스크 20 GB 이상, 인바운드 22·80·443. 아키텍처는 amd64·arm64 아무거나(이미지가 둘 다) |
+| VM | Ubuntu 24.04 LTS, 1 GB RAM 이상, 디스크 20 GB 이상, 인바운드 22·80·443. 아키텍처는 amd64·arm64 아무거나(이미지가 둘 다). Azure면 아래 "Azure로 만들 때" |
 | 도메인 | `api.<도메인>` A 레코드(IPv6가 있으면 AAAA도) → VM 공인 IP. `up` 전에 전파돼 있어야 인증서가 나온다 |
 | GHCR 읽기 토큰 | GitHub → Settings → Developer settings → Personal access tokens (classic) → `read:packages`. 저장소가 private이라 패키지도 private이다 |
 | 42 앱 | 인트라 Settings → API → 앱 → redirect URI에 `https://api.<도메인>/v1/auth/callback` **추가**(localhost 것은 개발용으로 남긴다) |
@@ -38,9 +43,29 @@ flowchart LR
 
 `TOKEN_ENC_KEYS`는 운영용을 새로 만들고, 그 뒤로는 바꾸지 않는다(바꾸면 저장된 42 토큰을 못 풀어 전원 재로그인, `docs/handover.md` §5).
 
+**Azure로 만들 때** (포털이든 CLI든 이 값이면 런북과 맞는다):
+
+| 항목 | 값 |
+|---|---|
+| 리전 | `koreacentral`(서울) — 도쿄면 `japaneast` |
+| 크기 | 1 GB RAM 이상의 B 시리즈(`Standard_B1s` 1 vCPU/1 GiB, `Standard_B2ts_v2` 2 vCPU/1 GiB). B1ls(0.5 GiB)는 부족 |
+| 이미지 | Ubuntu Server 24.04 LTS (CLI 별칭 `Ubuntu2404`) |
+| 공인 IP | **Standard SKU · Static** — 중지/시작해도 A 레코드가 안 바뀐다 |
+| NSG 인바운드 | 22(가능하면 내 IP만), 80, 443 TCP. 443 UDP(HTTP/3)는 선택. 확인: 맥에서 `nc -z -G 5 <IP> 80` — 아직 아무것도 안 듣고 있으면 "refused"(열림), 무응답이면 NSG가 막은 것 |
+| 관리자 | 이미지 기본 `azureuser`(무암호 sudo). 런북의 `azureuser@`가 이것 |
+
+```sh
+az group create -n slotreminder -l koreacentral
+az network public-ip create -g slotreminder -n slotreminder-ip --sku Standard --allocation-method Static
+az vm create -g slotreminder -n slotreminder -l koreacentral --image Ubuntu2404 --size Standard_B1s \
+  --admin-username azureuser --generate-ssh-keys --public-ip-address slotreminder-ip --nsg-rule SSH --os-disk-size-gb 30
+az vm open-port -g slotreminder -n slotreminder --port 80,443 --priority 1010
+az network public-ip show -g slotreminder -n slotreminder-ip --query ipAddress -o tsv   # → api.<도메인> A 레코드
+```
+
 ## 3. VM 준비
 
-기본 사용자(`ubuntu`)로:
+기본 사용자(Azure는 `azureuser`)로:
 
 ```sh
 sudo apt-get update && sudo apt-get -y upgrade && sudo apt-get install -y ufw curl
@@ -73,7 +98,7 @@ Docker는 published 포트를 ufw를 우회해 연다 — compose가 여는 것�
 맥에서:
 
 ```sh
-scp -r deploy/ ubuntu@<VM_IP>:~/slotreminder
+scp -r deploy/ azureuser@<VM_IP>:~/slotreminder
 ```
 
 VM에서:
@@ -106,7 +131,7 @@ docker compose ps && docker compose logs --since 5m app
 ## 6. 백업
 
 - **VM 안**: `backup` 서비스가 시작 시 1회, 이후 매일 `BACKUP_HOUR`(기본 04:00 `TZ`)에 `~/slotreminder/backups/slotreminder-YYYYMMDD-HHMM.dump`를 만들고 `latest.dump`를 갱신하며 `BACKUP_KEEP`(기본 14)개만 남긴다. 확인: `docker compose logs backup`, `ls -l backups`. 수동: `docker compose exec backup bash /backup.sh once`.
-- **맥으로(주 1회)**: `deploy/fetch-backup.sh ubuntu@api.<도메인>` → `~/Backups/slotreminder/`. 잊지 않으려면 맥 cron: `0 9 * * 1 /Users/<me>/GS-Hackathon/server/deploy/fetch-backup.sh ubuntu@api.<도메인> >> ~/Backups/slotreminder/fetch.log 2>&1`(SSH 키 로그인 전제).
+- **맥으로(주 1회)**: `deploy/fetch-backup.sh azureuser@api.<도메인>` → `~/Backups/slotreminder/`. 자동화는 cron이 아니라 **launchd**(`deploy/fetch-backup.launchd.plist`, 월요일 09:00) — 맥이 자고 있어 놓친 회차를 깨어난 뒤 한 번 돌려 주기 때문이다. 설치 명령은 plist 머리의 주석에 있고, 로그는 `~/Backups/slotreminder/fetch.log`. SSH 키가 암호 없이(또는 키체인·agent로) 쓰여야 하고, `api.<도메인>`의 호스트 키가 `known_hosts`에 있어야 한다(첫 수동 실행에서 확인).
 - **복구** (2026-09-15 로컬에서 연습함 — 두 경로 모두 성공):
 
 ```sh
@@ -122,11 +147,11 @@ docker compose exec backup pg_restore --clean --if-exists --no-owner --dbname=sl
 docker compose start app && docker compose ps
 ```
 
-맥 사본으로 복구할 때는 먼저 `scp ~/Backups/slotreminder/<파일>.dump ubuntu@api.<도메인>:~/slotreminder/backups/` 하고 (b). 새 VM으로 통째로 옮길 때는 `deploy/`와 **같은 `.env`**(특히 `TOKEN_ENC_KEYS`)를 넣고 `docker compose up -d postgres` → (b) → `docker compose up -d`.
+맥 사본으로 복구할 때는 먼저 `scp ~/Backups/slotreminder/<파일>.dump azureuser@api.<도메인>:~/slotreminder/backups/` 하고 (b). 새 VM으로 통째로 옮길 때는 `deploy/`와 **같은 `.env`**(특히 `TOKEN_ENC_KEYS`)를 넣고 `docker compose up -d postgres` → (b) → `docker compose up -d`.
 
 ## 7. 경보
 
-- `check-sync.sh`를 10분마다: `crontab -e` → `MAILTO=you@example.com` 줄과 `*/10 * * * * /home/ubuntu/slotreminder/check-sync.sh`. 메일 대신 웹훅이면 `… || curl -s -X POST <webhook> -d "slotreminder: $(…)"`처럼 감싼다. 검사 내용: `https://<DOMAIN>/healthz` 200, `docker compose ps`의 컨테이너 전부 healthy(migrate 제외), `sync_states`에 `next_sync_at`이 10분 이상 지난 행이 없음(architecture §10).
+- `check-sync.sh`를 10분마다: `crontab -e` → `MAILTO=you@example.com` 줄과 `*/10 * * * * /home/azureuser/slotreminder/check-sync.sh`. 메일 대신 웹훅이면 `… || curl -s -X POST <webhook> -d "slotreminder: $(…)"`처럼 감싼다. 검사 내용: `https://<DOMAIN>/healthz` 200, `docker compose ps`의 컨테이너 전부 healthy(migrate 제외), `sync_states`에 `next_sync_at`이 10분 이상 지난 행이 없음(architecture §10).
 - 밖에서 한 번 더: UptimeRobot 같은 무료 감시로 `https://api.<도메인>/healthz` 5분 간격(선택).
 - 디스크: 덤프는 사용자 수백 명이어도 수 MB, 로그는 daemon.json으로 회전. 가끔 `df -h`, `docker system prune -f`(옛 이미지 정리).
 
