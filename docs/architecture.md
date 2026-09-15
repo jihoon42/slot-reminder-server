@@ -98,27 +98,31 @@ internal/
   auth/        state 서명, 콜백 처리, login_codes, 세션 발급/검증, 토큰 암호화(AES-GCM), /me 계정 작업
   testdb/      테스트 전용: 테스트마다 마이그레이션된 전용 DB 하나 (TEST_DATABASE_URL 서버 안에 생성·삭제)
   syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 (`sync`는 표준 라이브러리 이름이라 `syncer`)
-  worker/      백그라운드 루프 조립: 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
+  worker/      백그라운드 루프 조립: 디스패처·정리 작업은 항상, 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
+  cleanup/     하루 1회 정리 작업: 오래된 슬롯·알림·로그인 코드·세션·폐기 피드 삭제 (10절)
   schedule/    아젠다 병합(`Merge`)과 충돌 계산(`Conflicts`) — 순수 함수. 시간표 펼치기는 DB 쿼리가 한다(data-model.md §4)
   notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록)
   notify/apns  APNs HTTP/2 + 토큰(.p8, ES256 JWT) 인증 어댑터 — 표준 라이브러리만
   notify/fcm   FCM HTTP v1 + 서비스 계정(RS256 JWT → 액세스 토큰) 어댑터 — 표준 라이브러리만
-  ics/         피드 렌더링
-  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 알림 메시지 카탈로그(언어 × 26키), 상대 날짜·시각·기간 포맷
+  ics/         ICS 피드 렌더링(RFC 5545, 라이브러리 없음) — `schedule.Merge` 결과를 VEVENT로, 순수 함수 (5.6절)
+  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그(언어 × 35키: 알림 26 + ICS 9), 상대 날짜·시각·기간 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
   api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
-  demo/        데모 계정 시드
+  demo/        데모 계정 시드(`seed-demo`): 음수 id, 실행 시점 상대 시각, 재실행 가능 (5.7절)
 ```
 
 의존 방향(화살표 방향으로만 import):
 
 ```
 api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
-worker ─▶ syncer, notify, notify/apns, notify/fcm, intra, config, store
+worker ─▶ syncer, notify, notify/apns, notify/fcm, cleanup, intra, config, store
 syncer ─▶ intra, dbgen, store   (알림기는 `syncer.Notifier` 인터페이스; 구현은 notify.Hook)
 notify ─▶ syncer(Result·Event 타입), i18n, dbgen
 notify/apns, notify/fcm ─▶ notify(Target·Message·PushError 타입)
 auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
+ics ─▶ schedule(값 타입), i18n   (DB·시계 없음)
+demo ─▶ notify(Hook), syncer(이벤트 타입), dbgen, store
+cleanup ─▶ dbgen
 schedule, notify.Plan ─▶ (값만; DB·네트워크 없음)
 intra ─▶ (표준 라이브러리만)
 ```
@@ -225,7 +229,7 @@ sequenceDiagram
 
 같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다(pgx의 `ErrNoRows`가 "이미 있음"). 단, **`cancelled` 상태의 같은 키는 되살린다**(`ON CONFLICT … DO UPDATE … WHERE status = 'cancelled'`): 평가가 API 딸꾹질로 잠깐 사라졌다가 같은 시각으로 돌아오면 리마인더도 돌아와야 한다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다). 이벤트가 가리키는 평가가 목록에 없어도(창 밖) 이벤트 자체의 시각·역할로 문구를 만든다 — 과제명만 "평가"로 뭉뚱그려진다.
 
-방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어 × 26키, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
+방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어 × 35키 — 알림 26, ICS 9 —, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
 
 `notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → `EnqueueNotification` 순으로 적는다. 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
 
@@ -255,13 +259,17 @@ sequenceDiagram
 
 ### 5.6 ICS 피드
 
-`GET /feeds/{token}.ics`: 토큰 SHA-256으로 `calendar_feeds` 조회(`revoked_at IS NULL`) → 사용자·설정 로드 → 지난 30일~앞 90일을 아젠다와 같은 재료로 만들어 VEVENT로 렌더링. UID는 안정적으로: `eval-<id>@<host>`, `slot-<user>-<begin unix>@<host>`, `class-<item_id>-<date>@<host>`, `event-<id>@<host>`. `Cache-Control: private, max-age=300`, `last_fetched_at` 갱신은 5분에 한 번. 취소된 평가는 `STATUS:CANCELLED`로 한 번 더 내보낸 뒤(30일 창 안에 있는 동안) 사라진다.
+렌더링은 `internal/ics`(`api → ics → schedule, i18n`; DB·시계 없음), 엔드포인트는 `internal/api/feeds.go`, 쿼리는 `db/queries/feeds.sql`.
+
+- **관리**(세션 필요): `POST /me/feeds`(포함 소스 불리언 4개, 기본은 평가·슬롯만)는 32바이트 랜덤 토큰(`auth.NewSecret`)을 만들어 **SHA-256만 저장**하고 URL `PUBLIC_BASE_URL/v1/feeds/<token>.ics`를 **한 번만** 돌려준다. `GET /me/feeds`는 URL 없는 목록, `DELETE /me/feeds/{id}`는 `revoked_at`을 찍는다(행은 남아 유출된 URL이 계속 죽어 있다; 회전 = 폐기 + 생성). 사용자당 활성 피드 20개 상한(400 `validation`). `PUBLIC_BASE_URL`이 없으면 생성은 503.
+- **공개 조회** `GET /feeds/{token}.ics`(세션 없음, 토큰이 자격): 모양 검사(base64url, 128자 이하) → 해시로 `calendar_feeds` 조회(`revoked_at IS NULL`, 사용자 시간대·언어 조인) → 지금 기준 **지난 30일~앞 90일**을 아젠다와 같은 `sources`(포함한 소스만 조회, 취소 평가 포함) → `schedule.Merge` → `ics.Render`. 응답은 `text/calendar; charset=utf-8`, `Cache-Control: private, max-age=300`. `last_fetched_at`은 SQL 조건으로 5분에 한 번만 움직인다. 틀린 토큰은 이유와 무관하게 404. 캘린더 앱 폴링이 캠퍼스 NAT 뒤에서 몰릴 수 있어 IP 제한은 두지 않는다(토큰 256비트).
+- **렌더링**: CRLF, 75옥텟 접기(UTF-8 경계 보존), TEXT 이스케이프(`\;` `\,` `\\` `\n`, 제어문자 제거). 시각은 UTC(`DTSTART:20260916T050000Z`, VTIMEZONE 불필요), 종일 일정은 사용자 시간대의 날짜(`DTSTART;VALUE=DATE`, 끝은 배타). UID는 안정적으로: `eval-<id>@<host>`, `slot-<user>-<begin unix>@<host>`, `class-<item_id>-<YYYYMMDD 현지>@<host>`, `event-<id>@<host>`(host는 `PUBLIC_BASE_URL`의 호스트). 평가는 `SUMMARY: <과제> · <역할>`, DESCRIPTION에 상대(미공개면 "미공개")·팀·결과(완료 시)·겹치는 수업/일정, `STATUS:CONFIRMED`; 취소된 평가는 창 안에 있는 동안 `[취소됨]` 접두사 + `STATUS:CANCELLED`로 한 번 더 나간 뒤 사라진다. 열린 슬롯 창은 `TRANSP:TRANSPARENT`(약속이 아니라 가용 시간). 시간표 칸은 RRULE 대신 발생 단위로 펼친다(유효 기간 규칙이 DB 쿼리 한 곳에만 있게). 문구는 `i18n`의 `ics.*` 키(4언어). `X-WR-CALNAME`·`X-WR-TIMEZONE`과 갱신 힌트(`REFRESH-INTERVAL`·`X-PUBLISHED-TTL` 15분)를 싣는다.
 
 ### 5.7 계정 삭제와 데모
 
 `DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401.
 
-데모: `seed-demo`가 `intra_users(-1, 'demo')`, `users(-1, is_demo)`, 시간표·일정·평가 몇 개(참여자는 합성 `intra_users` 음수 id)를 넣는다. `POST /auth/demo {code}`는 `DEMO_ENABLED=true`일 때만 열리고 `DEMO_CODE`와 비교한다. 데모 사용자는 `intra_tokens`·`sync_states` 행이 없어 워커가 건드리지 않는다. 시드 데이터의 평가 시각은 **실행 시점 기준 상대 시각**으로 넣어(내일 14:00 등) 심사 때 항상 "다가오는 평가"가 보이게 한다.
+데모: `slotreminder seed-demo`(`internal/demo.Seed`, 한 트랜잭션)가 `intra_users(-1, 'demo')`와 합성 동료 3명(`demo_*` — 실제 42 로그인에는 없는 `_`를 넣어 `intra_users.login` 충돌을 피한다), `users(-1, is_demo, Asia/Seoul, en)`, 설정 행, 음수 id 과제 4개를 넣고, 데모의 이전 데이터(시간표·일정·슬롯·알림·음수 평가)를 지운 뒤 **실행 시점 기준 상대 시각**으로 다시 깐다: 시간표 1개(과목 3개, 요일을 실행일 기준으로 잡아 2일 뒤 평가가 항상 수업과 겹친다), 일정 3개(내일 치과 — 열린 슬롯과 겹침, 시간 일정, 종일), 평가 5개(내일 피평가, 2일 뒤 평가자, 4일 뒤 평가자 미공개, 3일 전 완료 100점, 5일 뒤 취소), 슬롯 청크 24개(열린 창 + 예약 청크 3개가 창을 가른다). 알림은 실제 동기화와 같은 `notify.Hook`으로 계획한다(생성·취소 알림은 바로, 리마인더·충돌은 제때). 재실행하면 오늘 기준으로 재배치되고 세션·기기·피드는 남는다. `POST /auth/demo {code}`는 `DEMO_ENABLED=true`일 때만 열리고 `DEMO_CODE`와 비교한다. 데모 사용자는 `intra_tokens`·`sync_states` 행이 없어 워커가 건드리지 않는다(`GET /me/sync`는 404, 아젠다의 `last_sync_at`은 null).
 
 ## 6. 42 API 클라이언트 (`internal/intra`)
 
@@ -322,7 +330,7 @@ sequenceDiagram
 - `/healthz`는 DB `SELECT 1`. 워커 생존은 `sync_states`에서 `min(next_sync_at)`이 10분 이상 과거면 경보(외부 크론이 SQL 한 줄로 확인).
 - 배포 절차: `migrate up` → `serve` 재시작. 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서).
 - 백업: `pg_dump` 일 1회. 복구 연습 한 번.
-- 정리 작업(워커, 하루 1회): `slots` 90일 지난 `deleted_at`/과거 청크 삭제, `notifications` 180일 지난 것 삭제, `login_codes` 만료분 삭제, `sessions` 만료분 삭제.
+- 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
 
 ## 11. 테스트 전략
 
@@ -330,8 +338,8 @@ sequenceDiagram
 
 | 층 | 대상 | 방식 |
 |---|---|---|
-| 순수 단위 | `schedule`(펼치기·병합·충돌), `notify.Plan`(역할별 문구, 토글, 리드·지평선, 충돌, 다이제스트, 방해금지, 결정성), `i18n`(카탈로그 완전성·자리표시자 일치, 상대 날짜·기간), `syncer.NextInterval`·`Backoff`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
-| DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름, `syncer.Scheduler`(한 번씩만 집는지, 리스가 남지 않는지, 예산 여유에서 멈추는지), `notify.Hook`(실제 시간표 펼치기로 충돌, 취소→되살림), `notify.Dispatcher`(기기별 기록·무효화·재시도 간격·최종 실패·어댑터 없음), `api`의 기기·설정·이력 핸들러 | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
+| 순수 단위 | `schedule`(펼치기·병합·충돌), `ics`(이스케이프·75옥텟 접기·UID·STATUS·종일 날짜·결정성), `notify.Plan`(역할별 문구, 토글, 리드·지평선, 충돌, 다이제스트, 방해금지, 결정성), `i18n`(카탈로그 완전성·자리표시자 일치, 상대 날짜·기간), `syncer.NextInterval`·`Backoff`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
+| DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름, `syncer.Scheduler`(한 번씩만 집는지, 리스가 남지 않는지, 예산 여유에서 멈추는지), `notify.Hook`(실제 시간표 펼치기로 충돌, 취소→되살림), `notify.Dispatcher`(기기별 기록·무효화·재시도 간격·최종 실패·어댑터 없음), `api`의 기기·설정·이력·피드 핸들러, `demo.Seed`(상대 시각·재실행·실사용자 행 무해), `cleanup.Once`(보존선 양쪽 행) | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
 | 엔진 시나리오 | `syncer.Engine` | `intra.Fixture`를 감싼 가짜 `Intra`(토큰 검사, 각본대로 refresh)와 기록용 `Notifier`로 DB 상태·이벤트를 검사: 첫 동기화 미러(골든 개수), 신규·재예약·취소·재예약 이벤트, 선제 refresh·401 refresh·refresh 일시 실패·`invalid_grant` 일시정지, 백오프 표와 회복, 잘린 목록에서 사라짐 처리 생략, 알림기 실패 시 롤백, 모르는 프로젝트 NULL. 실제 HTTP 경로는 `tools/fake-intra` + 빌드된 바이너리로 손으로 한 번 돌린다(로그인 → 동기화 → 행 확인) |
 | 계약 | `api` | 생성된 Go 클라이언트로 `httptest` 서버를 두드린다. 스펙과 구현이 어긋나면 컴파일이 안 된다 |
 | 제공자 어댑터 | `notify/apns`, `notify/fcm` | `httptest` 가짜 게이트웨이(APNs는 HTTP/2 + 공개키로 JWT 서명 검증, FCM은 토큰 엔드포인트 + 전송 엔드포인트)로 헤더·페이로드·에러 분류·토큰 캐시/갱신을 검사. 실물 전송은 앱이 붙을 때 한 번 |
@@ -353,7 +361,9 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 | 계획(순수)과 전송(부수효과) 분리 | 동기화 중 바로 푸시 | 계획은 테이블 테스트, 전송은 재시도 가능. |
 | at-least-once 전송 + collapse-id | exactly-once 시도 | 푸시는 중복이 손실보다 낫고, collapse-id가 화면 중복을 접는다. |
 | 아젠다 캐시 없음 | Redis/메모리 캐시 | 사용자당 수십 행. 측정 후에 넣어도 늦지 않다. |
-| 서버 문구는 메시지 카탈로그 + 자체 매처 | 언어별 Go 함수, `x/text` | 4개 언어 × 26키는 map 리터럴이 가장 짧고, 테스트가 네 언어의 완전성을 지킨다. |
+| 서버 문구는 메시지 카탈로그 + 자체 매처 | 언어별 Go 함수, `x/text` | 4개 언어 × 35키는 map 리터럴이 가장 짧고, 테스트가 네 언어의 완전성을 지킨다. |
+| ICS는 손으로 쓴다 | `golang-ical` | VCALENDAR 하나에 VEVENT 속성 열 개와 규칙 셋(CRLF, 75옥텟 접기, 이스케이프)뿐이라 200줄이면 되고, 바이트 단위로 테스트된다. |
+| 데모 데이터는 실행 시점 상대 + 재실행 가능 | 고정 날짜, 1회성 | 심사 때 "다가오는 평가"가 항상 보여야 하고, 다시 돌리면 오늘 기준으로 돌아온다. |
 | APNs·FCM 어댑터를 표준 라이브러리로 | `sideshow/apns2`, `firebase-admin-go` | 필요한 건 JWT 서명과 HTTP 요청 하나. 벤더 의존성 수십 개를 피하고, 가짜 게이트웨이로 끝까지 테스트한다. |
 | 취소된 알림 행은 같은 키로 되살린다 | 새 키 발급 | 사라졌다 돌아온 평가의 리마인더가 조용히 없어지는 것이 최악의 실패다. |
 
@@ -366,5 +376,5 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절). 남은 것: 실제 계정으로 동기화 한 번(`msg=sync` 로그와 `evaluations`·`slots` 행 확인).
 6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
 7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
-8. `ics`, 데모 시드, 정리 작업. — **다음**(`docs/handover.md` 7절 체크리스트).
-9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업.
+8. `ics`, 데모 시드, 정리 작업. — 완료(5.6절, 5.7절, 10절). 남은 것: 실제 캘린더 앱(iOS 캘린더·Google Calendar)에 피드 URL을 구독해 한 번 확인.
+9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업. — **다음**(`docs/handover.md` 7절).

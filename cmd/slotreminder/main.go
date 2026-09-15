@@ -25,7 +25,7 @@ Usage:
   slotreminder serve       run the HTTP API (plus the worker when ROLE=all, the default)
   slotreminder worker      run the sync scheduler and notification dispatcher only
   slotreminder migrate <up|down|reset|status|version>
-  slotreminder seed-demo   insert the App Store review demo account
+  slotreminder seed-demo   insert (or re-anchor) the App Store review demo account
   slotreminder version
 
 Configuration comes from environment variables; see .env.example.
@@ -74,7 +74,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	case "migrate":
 		return runMigrate(ctx, cfg, args)
 	case "seed-demo":
-		return errors.New("seed-demo: not implemented yet (docs/architecture.md §5.7)")
+		return runSeedDemo(ctx, cfg)
 	default:
 		return errUsage
 	}

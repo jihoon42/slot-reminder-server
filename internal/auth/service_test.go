@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
+	"github.com/jihoon42/slot-reminder-server/internal/demo"
 	"github.com/jihoon42/slot-reminder-server/internal/intra"
 	"github.com/jihoon42/slot-reminder-server/internal/store"
 	"github.com/jihoon42/slot-reminder-server/internal/testdb"
@@ -368,15 +369,17 @@ func TestDemoLogin(t *testing.T) {
 	if _, err := f.svc.DemoLogin(ctx, "review-code-2026"); !errors.Is(err, ErrDemoDisabled) {
 		t.Errorf("not seeded: %v", err)
 	}
-	if _, err := f.db.Exec(ctx, `INSERT INTO intra_users (id, login, display_name) VALUES (-1, 'demo', 'Demo Student');
-	                            INSERT INTO users (id, is_demo, timezone, locale) VALUES (-1, true, 'Asia/Seoul', 'en')`); err != nil {
+	if demo.UserID != DemoUserID {
+		t.Fatalf("demo.UserID %d and auth.DemoUserID %d disagree", demo.UserID, DemoUserID)
+	}
+	if _, err := demo.Seed(ctx, f.db, demo.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	sess, err := f.svc.DemoLogin(ctx, "review-code-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sess.User.IsDemo || sess.User.ID != DemoUserID || sess.User.Login != "demo" {
+	if !sess.User.IsDemo || sess.User.ID != DemoUserID || sess.User.Login != demo.Login {
 		t.Errorf("demo session: %+v", sess.User)
 	}
 	p, err := f.svc.Authenticate(ctx, sess.Token)

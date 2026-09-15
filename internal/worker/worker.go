@@ -1,7 +1,7 @@
-// Package worker runs the background loops: the 42 sync scheduler and the
-// notification dispatcher (docs/architecture.md §5.2–5.4, §7). Exactly one
-// worker process must run at a time: the rate budget lives in its memory
-// and the dispatcher takes no leases.
+// Package worker runs the background loops: the 42 sync scheduler, the
+// notification dispatcher and the daily cleanup (docs/architecture.md
+// §5.2–5.4, §7, §10). Exactly one worker process must run at a time: the
+// rate budget lives in its memory and the dispatcher takes no leases.
 package worker
 
 import (
@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jihoon42/slot-reminder-server/internal/cleanup"
 	"github.com/jihoon42/slot-reminder-server/internal/config"
 	"github.com/jihoon42/slot-reminder-server/internal/intra"
 	"github.com/jihoon42/slot-reminder-server/internal/notify"
@@ -37,12 +38,20 @@ func Run(ctx context.Context, cfg *config.Config, pool *store.Pool, d Deps) erro
 	dispatcher := notify.NewDispatcher(pool, apnsPusher, fcmPusher, notify.DispatchOptions{})
 
 	var wg sync.WaitGroup
-	errCh := make(chan error, 2)
+	errCh := make(chan error, 3)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		if err := dispatcher.Run(ctx); err != nil {
 			errCh <- fmt.Errorf("dispatcher: %w", err)
+		}
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := cleanup.New(pool, cleanup.Options{}).Run(ctx); err != nil {
+			errCh <- fmt.Errorf("cleanup: %w", err)
 		}
 	}()
 

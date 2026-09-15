@@ -13,7 +13,7 @@
 | `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
-| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB). 남은 패키지: `ics`, `demo` (architecture.md §13-8) |
+| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정·ICS 피드), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `ics` (ICS 피드 렌더링, RFC 5545, 순수 함수), `demo` (심사용 데모 계정 시드), `cleanup` (하루 1회 정리 작업), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림·ICS 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB) |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 | `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
@@ -50,6 +50,16 @@ open 'http://localhost:8080/v1/auth/login?platform=ios'     # 바로 slotreminde
 
 그다음 `POST /v1/auth/exchange {"code": ...}` 로 세션을 받으면, 워커가 다음 틱에 그 사용자(`user01`, 100001)를 동기화한다 — 로그의 `msg=sync` 줄과 `evaluations`·`slots` 테이블에서 확인. 같은 트랜잭션에서 알림이 계획되므로(`msg="notify: planned"`) `notifications` 테이블과 `GET /v1/me/notifications` 에 리마인더 행이 생긴다. APNs/FCM 키가 없으면 디스패처는 행을 `sent` 로 마감만 하고(전송 기록 없음) 앱 내 알림 센터용 이력만 남는다.
 
+## 데모 계정 (App Store 심사용, 42 없이)
+
+```sh
+./bin/slotreminder seed-demo                                   # 사용자 -1 'demo' + 오늘 기준 시간표·일정·평가·슬롯·알림; 재실행하면 오늘 기준으로 재배치
+DEMO_ENABLED=true DEMO_CODE=<8자 이상> ./bin/slotreminder serve
+curl -s localhost:8080/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
+```
+
+데모 사용자는 42 토큰·동기화 상태가 없어 워커가 건드리지 않는다(`GET /v1/me/sync` 는 404). ICS 피드는 `POST /v1/me/feeds {}` 의 `url` 을 캘린더 앱에 구독 URL로 넣는다(세션 불필요, 지난 30일~앞 90일, 5분 캐시).
+
 ## 검사
 
 ```sh
@@ -73,5 +83,5 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
-- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). §13-7 완료: `schedule` 병합·충돌 + 아젠다·평가·슬롯 창·동기화 상태·시간표(칸 겹침은 DB 제약 → 409 `overlap`, 한 트랜잭션)·일정 API, DB 통합 테스트와 가짜 42 e2e로 확인. 다음은 architecture.md §13 의 8번(`ics`, 데모 시드, 정리 작업) — `docs/handover.md` 체크리스트.
-- 미결: 프로세스/배포 형태.
+- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). §13-7 완료: `schedule` 병합·충돌 + 아젠다·평가·슬롯 창·동기화 상태·시간표(칸 겹침은 DB 제약 → 409 `overlap`, 한 트랜잭션)·일정 API, DB 통합 테스트와 가짜 42 e2e로 확인. §13-8 완료: `ics` 렌더러 + 피드 API 4개(API 35/35), `seed-demo`(음수 id, 실행 시점 상대, 재실행 가능), 워커의 하루 1회 정리 작업(`cleanup`). 다음은 architecture.md §13 의 9번(배포) — `docs/handover.md` 체크리스트.
+- 미결: 프로세스/배포 형태. 실제 캘린더 앱에서의 ICS 구독 확인은 공개 URL이 생긴 뒤.

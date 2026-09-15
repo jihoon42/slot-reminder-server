@@ -3,12 +3,17 @@ package api
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/store"
 	"github.com/jihoon42/slot-reminder-server/internal/testdb"
 )
+
+// testNow pins the API clock: the feed's ±30/90-day window then covers the
+// September 2026 rows the tests seed.
+var testNow = time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
 
 // newDBServer is the test server with a real database behind the devices,
 // settings and history handlers; the session still comes from fakeAuth
@@ -26,7 +31,9 @@ func newDBServer(t *testing.T) (http.Handler, *store.Pool) {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
-	return New(Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: &fakeAuth{}}), pool
+	base, _ := url.Parse("https://api.example.com")
+	return New(Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: &fakeAuth{}, PublicBaseURL: base,
+		Now: func() time.Time { return testNow }}), pool
 }
 
 const installA = "11111111-2222-4333-8444-555555555555"

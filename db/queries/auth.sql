@@ -108,4 +108,8 @@ UPDATE sessions SET revoked_at = now()
 WHERE id = sqlc.arg(id) AND revoked_at IS NULL;
 
 -- name: DeleteExpiredSessions :execrows
-DELETE FROM sessions WHERE expires_at < now() - interval '30 days';
+-- Expired or revoked for a month: nothing can authenticate with them any
+-- more, and the grace period keeps last_used_at around for a while.
+DELETE FROM sessions
+WHERE expires_at < now() - interval '30 days'
+   OR revoked_at < now() - interval '30 days';
