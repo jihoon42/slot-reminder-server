@@ -6,6 +6,9 @@ probe-out/
 *.p8
 *service-account*.json
 
+# editor swap files
+*.swp
+
 # build artifacts
 /bin/
 /dist/

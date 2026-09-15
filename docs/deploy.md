@@ -2,7 +2,7 @@
 
 작성일: 2026-09-15 · 결정: VM 1대(1 GB RAM, Ubuntu LTS, 서울) + `deploy/docker-compose.yml`. 도메인은 `api.<도메인>` 하나. 백업은 VM 안에서 일 1회 `pg_dump`, 주 1회 맥으로 복사. 설계 근거는 `docs/architecture.md` §3·§10, 현재 상태는 `docs/handover.md`.
 
-**실제 VM(2026-09-15)**: Azure(기존 크레딧), Korea Central, Ubuntu 24.04 LTS, 2 vCPU / 1 GB, 디스크 64 GB, 공인 IP `52.231.68.106`, 관리자 `azureuser`(무암호 sudo). 아래의 `azureuser@…`가 그 계정이다.
+**실제 VM(2026-09-15)**: Azure(기존 크레딧), Korea Central, Ubuntu 24.04 LTS, 2 vCPU / 1 GB, 디스크 64 GB, 공인 IP `52.231.68.106`, 관리자 `azureuser`(무암호 sudo), 도메인 `api.slotremind.com`(A 레코드, TTL 300). 아래의 `azureuser@…`·`api.<도메인>`이 그것이다. 42 앱은 기존 dev 앱을 그대로 쓰고 redirect URI만 추가했다.
 
 ## 1. 구성
 

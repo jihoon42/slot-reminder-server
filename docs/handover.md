@@ -68,7 +68,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 |---|---|---|
 | `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "42 Slot Reminder (dev)". redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
-| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `api.<도메인>` 결정, VM은 아직 |
+| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN=api.slotremind.com`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `slotremind.com`, A 레코드 `api` → `52.231.68.106`(2026-09-15) |
 | `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8), 앱 번들 id | **없음**(iOS 앱 만들 때) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase 콘솔 → 서비스 계정 | **없음**(Android 앱 만들 때) |
@@ -81,12 +81,11 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 1. **42 API 미확인 2건**(프로브 재실행 필요, 예정된 평가가 있을 때): 예정 평가에서 corrector가 미리 보이는지(`"invisible"` 처리는 돼 있음), 42가 예약을 "이동"시키는지 "취소+재예약"으로 표현하는지(둘 다 처리는 돼 있음, 확인만 남음). `tools/intra-probe/README.md`.
 2. **실물 푸시 검증**: APNs는 sandbox 게이트웨이(`devices.push_env`)로 iOS 개발 빌드에서 먼저. 어댑터 테스트는 가짜 게이트웨이 기준이라 헤더·페이로드는 맞지만 애플 쪽 거절 사유 문자열은 실물로 한 번 봐야 한다.
 3. **PUT `/me/settings`, PATCH 시간표·일정**은 필수 필드 검증을 핸들러가 직접 한다(생성된 디코더는 `required`를 강제하지 않음). 빠진 불리언은 false로 들어간다 — 앱은 항상 전체 객체를 보낼 것.
-4. **CI 경고**: `actions/checkout@v4`·`setup-go@v5`가 Node 20 deprecation 경고를 낸다. `checkout@v5`, `setup-go@v6`로 올리면 된다(기능 영향 없음, 급하지 않음).
-5. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
-6. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
-7. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
-8. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
-9. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
+4. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
+5. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
+6. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
+7. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
+8. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
 
 ## 7. 다음 단계 체크리스트
 
@@ -103,9 +102,10 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 - [x] 형태 결정: 작은 VM(1 vCPU / 1 GB, Ubuntu LTS, 서울·도쿄) + Docker Compose. `Dockerfile`(distroless, `slotreminder healthcheck`), CI `image` 잡(GHCR, amd64+arm64, `latest`·`sha-`·`v*`), `deploy/docker-compose.yml`(postgres·migrate·app·caddy·backup, 메모리 상한), `Caddyfile`, `.env.example`.
 - [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분).
 - [x] VM 만들기: Azure Korea Central, Ubuntu 24.04, 2 vCPU / 1 GB, `azureuser@52.231.68.106`(2026-09-15). `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전)까지 적용; GHCR 로그인은 사용자 터미널에서.
-- [ ] `api.<도메인>` A 레코드 → `52.231.68.106`.
-- [ ] `deploy/`를 `~/slotreminder`로, `.env` 채우기(운영용 `make gen-keys` 새로), `docker compose pull && up -d`, `/healthz` 확인 → `docs/deploy.md` §4.
-- [ ] 42 앱에 `https://api.<도메인>/v1/auth/callback` 추가 → 브라우저 로그인 왕복 → `msg=sync` 확인.
+- [x] `api.slotremind.com` A 레코드 → `52.231.68.106`(TTL 300).
+- [x] `deploy/`를 `~/slotreminder`로 복사, `.env`는 VM에서 생성(`STATE_HMAC_KEY`·`TOKEN_ENC_KEYS`·`POSTGRES_PASSWORD`는 VM 안에서만 만들어짐; `INTRA_CLIENT_ID/SECRET`은 사용자가 직접).
+- [ ] `docker compose pull && up -d`, `/healthz` 확인 → `docs/deploy.md` §4.
+- [ ] 42 앱(기존 dev 앱)에 `https://api.slotremind.com/v1/auth/callback` 추가 → 브라우저 로그인 왕복 → `msg=sync` 확인.
 - [ ] cron: VM `check-sync.sh` 10분, 맥 `fetch-backup.sh` 주 1회. (선택) 외부 uptime 감시.
 - [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
 
