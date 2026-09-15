@@ -44,6 +44,9 @@ func TestHealthOK(t *testing.T) {
 			t.Errorf("%s: content type %q", path, ct)
 		}
 	}
+	if rec, _ := do(t, h, http.MethodHead, "/healthz"); rec.Code != http.StatusOK { // uptime monitors probe with HEAD
+		t.Errorf("HEAD /healthz: status %d", rec.Code)
+	}
 }
 
 func TestHealthDatabaseDown(t *testing.T) {

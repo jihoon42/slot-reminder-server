@@ -48,7 +48,11 @@ func New(d Deps) http.Handler {
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(middleware.RequestSize(maxBodyBytes))
 
-	r.Get("/healthz", healthHandler(d.DB, d.Version)) // for load balancers and uptime checks; /v1/healthz is the spec's
+	// For load balancers and uptime checks (/v1/healthz is the spec's). HEAD
+	// too: uptime monitors probe with it, and net/http drops the body itself.
+	health := healthHandler(d.DB, d.Version)
+	r.Get("/healthz", health)
+	r.Head("/healthz", health)
 
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
 		publicBaseURL: d.PublicBaseURL, now: d.Now}
