@@ -27,7 +27,7 @@ API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다
 - **자동 테스트**(`make test-db`, CI에서도 돈다): 순수 단위(계획기·병합·간격·백오프·i18n·디코딩·암호화·ICS 렌더링), DB 통합(테스트마다 전용 DB: auth 흐름, 동기화 시나리오 10여 개, 알림 훅·디스패처, API 핸들러 전부 — 피드 포함 —, 데모 시드, 정리 작업), 어댑터(가짜 APNs는 HTTP/2 + JWT 서명 검증, 가짜 FCM은 토큰 교환 + 전송).
 - **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
 - **배포 파일**(2026-09-15, 로컬 Docker로): 이미지 빌드(6 MB, nonroot) → `deploy/docker-compose.yml`을 로컬 이미지로 기동(postgres → migrate → app healthy → backup) → `backup.sh once` → 새 DB에 `pg_restore` → 앱 정지 후 `--clean --if-exists` 복원 → 앱 healthy. Caddyfile은 `caddy validate`, 워크플로는 actionlint.
-- **운영 VM**(2026-09-15): `docker compose pull && up -d` → migrate 버전 5 → app healthy → Let's Encrypt 인증서(`api.slotremind.com`, 12월 만료·자동 갱신) → 밖에서 `/healthz` 200(HTTP/2, HTTP→HTTPS 308) → `/v1/auth/login`이 42로 302(콜백 URI 정확) → `check-sync.sh` 통과 → 첫 `pg_dump`. 컨테이너 메모리 합계 약 80 MB.
+- **운영 VM**(2026-09-15): `docker compose pull && up -d` → migrate 버전 5 → app healthy → Let's Encrypt 인증서(`api.slotremind.com`, 12월 만료·자동 갱신) → 밖에서 `/healthz` 200(HTTP/2, HTTP→HTTPS 308) → `/v1/auth/login`이 42로 302(콜백 URI 정확) → **실제 42 로그인 왕복과 첫 동기화**(슬롯 16청크 미러, 재로그인마다 즉시 재동기화) → `check-sync.sh` 통과 → 첫 `pg_dump`, 맥으로 복사. 컨테이너 메모리 합계 약 80 MB. 로그인 시도 중 한 번은 브라우저가 콜백을 끊어 `login: code exchange failed … context canceled`가 남았다 — 해로울 것 없는 정상 경로(사용자는 `?error=intra_unavailable`로 돌아가고 다시 시도).
 - **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하.
 
 ## 4. 실행법
@@ -107,9 +107,10 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 - [x] `deploy/`를 `~/slotreminder`로 복사, `.env`는 VM에서 생성(`STATE_HMAC_KEY`·`TOKEN_ENC_KEYS`·`POSTGRES_PASSWORD`는 VM 안에서만 만들어짐; `INTRA_CLIENT_ID/SECRET`은 사용자가 직접).
 - [x] `docker compose pull && up -d`, `/healthz` 확인(2026-09-15, 이미지 `sha-985243d`).
 - [x] 42 앱(기존 dev 앱)에 `https://api.slotremind.com/v1/auth/callback` 추가; `/v1/auth/login`이 그 URI로 42에 302하는 것 확인.
-- [ ] 브라우저 로그인 왕복 → VM 로그 `msg=login` → `msg=sync`.
+- [x] 브라우저 로그인 왕복(2026-09-15, 사용자 212606, iOS·Android 플랫폼 값 모두) → `msg=login` → 첫 `msg=sync`(`first=true`, 호출 2, 슬롯 16청크) → 이후 재로그인마다 즉시 재동기화, `next_in` 1h, 실패 0.
 - [x] VM cron: `check-sync.sh` 10분마다(`~/slotreminder/check-sync.log`).
-- [ ] 맥 cron: `fetch-backup.sh azureuser@api.slotremind.com` 주 1회(첫 수동 실행은 확인). (선택) 외부 uptime 감시.
+- [x] 맥에서 `fetch-backup.sh azureuser@api.slotremind.com` 수동 실행 확인(`~/Backups/slotreminder/`).
+- [ ] 맥 cron으로 주 1회 등록(`docs/deploy.md` §6의 한 줄). (선택) 외부 uptime 감시.
 - [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
 
 ### 앱이 붙을 때
