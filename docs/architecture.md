@@ -78,6 +78,8 @@ flowchart LR
 | 배포 중단 | 재시작 동안 API·알림 모두 잠깐 멈춤 | API는 롤링, 워커는 잠깐 멈춤 |
 | 언제 | 지금 | API 지연이 워커 부하에 흔들릴 때, 혹은 인스턴스를 2개 이상 두고 싶을 때 |
 
+**결정(2026-09-15)**: 단일 프로세스(`ROLE=all`) + 작은 VM(1 vCPU / 1 GB, Ubuntu LTS) + Docker Compose. 파일은 `deploy/`(compose, Caddyfile, 백업·경보 스크립트), 절차는 `docs/deploy.md`. 이미지는 CI가 GHCR에 올리고(`Dockerfile`, distroless·nonroot, amd64+arm64) VM은 pull만 한다. 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`).
+
 불변식은 하나다: **워커 역할을 맡은 프로세스는 항상 정확히 하나다.** 42 예산 계수기가 프로세스 메모리에 있고 알림 디스패처가 리스 없이 도는 이유가 이것이다. 나중에 워커를 여러 개 두고 싶으면 (a) 예산 계수기를 PostgreSQL 한 줄(`advisory lock` + 카운터)로 옮기고 (b) `notifications`에 `sending` 상태와 리스를 추가하면 된다 — 데이터 모델은 그때 한 마이그레이션이면 된다.
 
 배포 형태를 정할 때 참고할 최소 구성: 작은 VM(1 vCPU / 1 GB)에 Docker Compose로 `slotreminder` + `postgres:16` + 리버스 프록시(Caddy, TLS 자동), 또는 관리형 PostgreSQL이 붙는 PaaS 컨테이너 하나. 어느 쪽이든 코드는 같다.
@@ -328,8 +330,9 @@ sequenceDiagram
 - 로그: `slog` JSON. 요청 로그(경로, 상태, 소요, user_id), 동기화 요약 한 줄(`user_id, calls, evals, slots, events, notifications_enqueued, duration, next_in`), 전송 결과 한 줄(`notification_id, kind, devices, ok, failed`).
 - 지표: `expvar`로 시작(`sync_total`, `intra_calls_total`, `intra_429_total`, `notifications_sent_total`, `notifications_failed_total`, `budget_remaining`). Prometheus는 필요해지면.
 - `/healthz`는 DB `SELECT 1`. 워커 생존은 `sync_states`에서 `min(next_sync_at)`이 10분 이상 과거면 경보(외부 크론이 SQL 한 줄로 확인).
-- 배포 절차: `migrate up` → `serve` 재시작. 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서).
-- 백업: `pg_dump` 일 1회. 복구 연습 한 번.
+- 배포 절차: `migrate up` → `serve` 재시작(`deploy/docker-compose.yml`의 `migrate` 서비스가 `app`보다 먼저 돌고 끝나야 `app`이 뜬다; `docker compose pull && up -d`가 전부). 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서) — 그래야 `IMAGE=…:sha-<이전>`으로 롤백이 된다.
+- 백업: `deploy/backup.sh`(사이드카) `pg_dump -Fc` 일 1회, 14개 보존, `latest.dump` 링크; 주 1회 `deploy/fetch-backup.sh`로 맥에 사본. 복구는 `pg_restore`(새 DB 검증 / `--clean --if-exists`로 덮어쓰기) — 2026-09-15 로컬에서 연습(`docs/deploy.md` §6).
+- 경보: `deploy/check-sync.sh`(cron 10분): `/healthz` 200, 컨테이너 healthy, `sync_states`에 10분 이상 밀린 행 없음.
 - 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
 
 ## 11. 테스트 전략
@@ -377,4 +380,4 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
 7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
 8. `ics`, 데모 시드, 정리 작업. — 완료(5.6절, 5.7절, 10절). 남은 것: 실제 캘린더 앱(iOS 캘린더·Google Calendar)에 피드 URL을 구독해 한 번 확인.
-9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업. — **다음**(`docs/handover.md` 7절).
+9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업. — 결정·파일·런북 완료(3절, 10절, `deploy/`, `docs/deploy.md`): Dockerfile, CI 이미지 잡(GHCR, amd64+arm64), compose(5 서비스), 백업·복구(연습 완료)·경보 스크립트. **남은 것은 실행**: VM·도메인 준비 → 첫 배포 → 42 앱 redirect URI → 실제 로그인 왕복(`docs/handover.md` 7절).

@@ -15,3 +15,7 @@ vendor/
 
 *.log
 __pycache__/
+
+# production stack state (deploy/)
+deploy/.env
+deploy/backups/

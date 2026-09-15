@@ -1,0 +1,117 @@
+# The production stack for one small VM (docs/deploy.md): Caddy terminates
+# TLS, the app serves the API and runs the worker (ROLE=all), PostgreSQL
+# keeps the state, and a sidecar dumps it once a day. Start it from this
+# directory, next to a filled-in .env (copy .env.example):
+#
+#   docker compose up -d
+#
+# Every image is pinned or pulled from GHCR; nothing is built on the VM.
+name: slotreminder
+
+x-app: &app
+  image: ${IMAGE:-ghcr.io/jihoon42/slot-reminder-server:latest}
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://slotreminder:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/slotreminder?sslmode=disable
+    PUBLIC_BASE_URL: https://${DOMAIN:?set DOMAIN in .env}
+    LISTEN_ADDR: ":8080"
+    TRUST_PROXY: "true" # Caddy sets X-Forwarded-For
+    LOG_FORMAT: json
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    # Small-VM settings: the app keeps at most 8 connections, the backup
+    # and an admin psql a few more.
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_USER: slotreminder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: slotreminder
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # No published port: only the other services on this network reach it.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slotreminder -d slotreminder"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 320m
+
+  # Runs the migrations and exits; app waits for it, so `docker compose up`
+  # after `pull` is the whole deploy (architecture.md §10).
+  migrate:
+    <<: *app
+    command: ["migrate", "up"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    <<: *app
+    command: ["serve"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # HEALTHCHECK comes from the image (`slotreminder healthcheck`).
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep this volume
+      - caddy_config:/config
+    depends_on:
+      - app
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+
+  # Daily pg_dump into ./backups (docs/deploy.md); fetch-backup.sh copies the
+  # newest one to a Mac once a week.
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: slotreminder
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      PGDATABASE: slotreminder
+      TZ: ${TZ:-Asia/Seoul}
+      BACKUP_HOUR: ${BACKUP_HOUR:-4}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/backup.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

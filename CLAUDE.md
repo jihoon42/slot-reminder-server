@@ -7,6 +7,7 @@
 | 파일 | 역할 |
 |---|---|
 | `docs/handover.md` | 인수인계: 상태, 실행법, 비밀 목록, 다음 단계 체크리스트 |
+| `docs/deploy.md` | 배포 런북: VM 준비, 첫 배포, 업데이트·롤백, 백업·복구, 경보. 파일은 `deploy/`, 이미지는 `Dockerfile` + CI `image` 잡 |
 | `docs/architecture.md` | 설계의 원천. 패키지 경계(§4), 핵심 흐름(§5), 설정(§8), 테스트 전략(§11), 결정(§12), **구현 순서(§13)** |
 | `docs/data-model.md` | 스키마와 규칙(시간 처리 §4, 동기화 §5, 알림 dedupe 키 §6) |
 | `api/openapi.yaml` | API 계약. 서버 인터페이스(`internal/apigen`)와 앱 클라이언트를 여기서 생성 |
@@ -32,8 +33,10 @@ make build          # ./bin/slotreminder
 make check          # vet + 단위 테스트 + 스펙 lint (DB 없이)
 make test-db        # TEST_DATABASE_URL 로 DB 통합 테스트까지 (테스트마다 전용 DB 생성 → CREATEDB 권한)
 make generate       # sqlc generate + go tool oapi-codegen (스키마·쿼리·스펙 바꿨을 때)
-./bin/slotreminder migrate up | serve | worker
+./bin/slotreminder migrate up | serve | worker | seed-demo | healthcheck
 go run ./tools/fake-intra   # 가짜 42 API (:8484), INTRA_BASE_URL=http://localhost:8484 로 서버 연결
+docker build -t slotreminder .                       # 배포 이미지(distroless); CI가 GHCR에 올린다
+cd deploy && docker compose config                   # 운영 스택 검증 (.env 필요; 절차는 docs/deploy.md)
 ```
 
 - Go 1.26, `GOFLAGS=-mod=vendor`(Makefile이 잡는다). sqlc는 **1.31.1 고정**(CI와 같아야 생성물이 일치). oapi-codegen은 `go tool`로 vendor에서 돈다.
@@ -51,4 +54,4 @@ go run ./tools/fake-intra   # 가짜 42 API (:8484), INTRA_BASE_URL=http://local
 
 ## 현재 상태 (자세한 건 docs/handover.md)
 
-architecture.md §13의 1–8 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API, `ics` + 피드 API(35/35), `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴). 남은 것: **§13-9** 배포(형태 결정, 도메인·redirect URI, 백업), 실제 캘린더 앱에서 ICS 구독 확인. iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음).
+architecture.md §13의 1–8 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API, `ics` + 피드 API(35/35), `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴). §13-9 배포는 VM + Docker Compose로 결정하고 `Dockerfile`·CI 이미지 잡·`deploy/`·`docs/deploy.md`까지 준비됐다(로컬에서 스택 기동·백업·복구 연습 완료). 남은 것: **VM·도메인 준비와 첫 배포**(handover §7), 실제 캘린더 앱에서 ICS 구독 확인. iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음). `deploy/.env`·`deploy/backups/`는 커밋 금지(`.gitignore`).

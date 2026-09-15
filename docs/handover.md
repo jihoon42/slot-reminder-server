@@ -18,7 +18,7 @@
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
-| 9 | 배포 형태 결정(Compose 또는 PaaS), 백업 | **다음** |
+| 9 | 배포: VM + Docker Compose로 결정, `Dockerfile`·CI 이미지(GHCR)·`deploy/`(compose, Caddy, 백업·경보)·`docs/deploy.md` | 파일·런북 완료, 복구 연습 완료. **남은 것: VM·도메인 준비와 첫 배포**(§7) |
 
 API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다).
 
@@ -26,7 +26,8 @@ API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다
 
 - **자동 테스트**(`make test-db`, CI에서도 돈다): 순수 단위(계획기·병합·간격·백오프·i18n·디코딩·암호화·ICS 렌더링), DB 통합(테스트마다 전용 DB: auth 흐름, 동기화 시나리오 10여 개, 알림 훅·디스패처, API 핸들러 전부 — 피드 포함 —, 데모 시드, 정리 작업), 어댑터(가짜 APNs는 HTTP/2 + JWT 서명 검증, 가짜 FCM은 토큰 교환 + 전송).
 - **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
-- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하.
+- **배포 파일**(2026-09-15, 로컬 Docker로): 이미지 빌드(6 MB, nonroot) → `deploy/docker-compose.yml`을 로컬 이미지로 기동(postgres → migrate → app healthy → backup) → `backup.sh once` → 새 DB에 `pg_restore` → 앱 정지 후 `--clean --if-exists` 복원 → 앱 healthy. Caddyfile은 `caddy validate`, 워크플로는 actionlint.
+- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하, **실제 VM에서의 첫 배포**(GHCR pull·Let's Encrypt·42 콜백은 VM이 생겨야 본다).
 
 ## 4. 실행법
 
@@ -67,7 +68,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 |---|---|---|
 | `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "42 Slot Reminder (dev)". redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
-| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 지금은 `http://localhost:8080`, `slotreminder://auth`. 배포하면 실제 도메인과 universal link | 배포 때 결정 |
+| `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `api.<도메인>` 결정, VM은 아직 |
+| `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
 | `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8), 앱 번들 id | **없음**(iOS 앱 만들 때) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase 콘솔 → 서비스 계정 | **없음**(Android 앱 만들 때) |
 | `DEMO_ENABLED`, `DEMO_CODE` | 심사용. `seed-demo`로 데이터를 넣은 뒤 켠다(코드 8자 이상) | 심사 제출 때 결정 |
@@ -95,11 +97,16 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 - [x] 정리 작업(`internal/cleanup`, `db/queries/cleanup.sql`): 슬롯 90일, 알림 180일, 코드 1일, 세션(만료·폐기) 30일, 폐기 피드 90일. 워커 고루틴, 하루 1회. architecture §10.
 - [x] 문서: architecture §4·§5.6·§5.7·§10·§11·§12·§13, README, CLAUDE.md.
 
-### §13-9 — 배포
+### §13-9 — 배포 (`docs/deploy.md`가 절차)
 
-- [ ] 형태 결정: 작은 VM + Docker Compose(`slotreminder` + `postgres:16` + Caddy) 또는 관리형 PostgreSQL이 붙는 PaaS. 코드는 같다(`ROLE`, 환경변수).
-- [ ] `PUBLIC_BASE_URL`을 실제 도메인으로, 42 앱의 redirect URI 추가, `APP_RETURN_URL`을 universal link로.
-- [ ] `pg_dump` 일 1회, 복구 연습 한 번. `/healthz`와 `sync_states`의 `min(next_sync_at)` 경보(architecture §10).
+- [x] 형태 결정: 작은 VM(1 vCPU / 1 GB, Ubuntu LTS, 서울·도쿄) + Docker Compose. `Dockerfile`(distroless, `slotreminder healthcheck`), CI `image` 잡(GHCR, amd64+arm64, `latest`·`sha-`·`v*`), `deploy/docker-compose.yml`(postgres·migrate·app·caddy·backup, 메모리 상한), `Caddyfile`, `.env.example`.
+- [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분).
+- [ ] VM 만들기 → `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전·GHCR 로그인).
+- [ ] `api.<도메인>` A 레코드 → VM.
+- [ ] `deploy/`를 `~/slotreminder`로, `.env` 채우기(운영용 `make gen-keys` 새로), `docker compose pull && up -d`, `/healthz` 확인 → `docs/deploy.md` §4.
+- [ ] 42 앱에 `https://api.<도메인>/v1/auth/callback` 추가 → 브라우저 로그인 왕복 → `msg=sync` 확인.
+- [ ] cron: VM `check-sync.sh` 10분, 맥 `fetch-backup.sh` 주 1회. (선택) 외부 uptime 감시.
+- [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
 
 ### 앱이 붙을 때
 
