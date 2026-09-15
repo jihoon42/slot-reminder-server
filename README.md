@@ -38,7 +38,7 @@ brew install sqlc               # 또는 SQLC="docker run --rm -v $(pwd):/src -w
 make generate                   # sqlc generate + go tool oapi-codegen
 ```
 
-sqlc 버전은 CI(`ci.yml`)와 맞춘다(지금 1.31.1). 생성 파일 머리의 `sqlc vX.Y.Z` 줄이 그 버전이다; CI가 다시 생성해서 커밋과 다르면 실패한다.
+Go는 1.26 계열의 최신 패치(CI `go-version: 1.26.x`, Dockerfile `golang:1.26`; `govulncheck`가 옛 패치의 표준 라이브러리 취약점을 잡아낸다). sqlc 버전은 CI(`ci.yml`)와 맞춘다(지금 1.31.1). 생성 파일 머리의 `sqlc vX.Y.Z` 줄이 그 버전이다; CI가 다시 생성해서 커밋과 다르면 실패한다.
 
 ## 42 없이 돌리기
 

@@ -86,6 +86,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 6. **git 이력**: 2026-09-15에 `git filter-repo --mailmap`으로 저자 메일을 바꾸고 force-push했다. 다른 클론이 있으면 다시 받아야 한다.
 7. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
 8. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
+9. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
 
 ## 7. 다음 단계 체크리스트
 

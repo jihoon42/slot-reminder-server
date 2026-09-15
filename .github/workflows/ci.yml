@@ -29,9 +29,13 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The newest 1.26 patch, not go.mod's floor: govulncheck below fails on
+      # stdlib holes that only the latest patch closes (same policy as the
+      # Dockerfile's golang:1.26 and scripts/vm-go.sh).
       - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: "1.26.x"
+          check-latest: true
           cache: true
 
       - name: vet
