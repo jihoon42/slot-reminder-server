@@ -26,6 +26,7 @@ Usage:
   slotreminder worker      run the sync scheduler and notification dispatcher only
   slotreminder migrate <up|down|reset|status|version>
   slotreminder seed-demo   insert (or re-anchor) the App Store review demo account
+  slotreminder healthcheck exit 0 when this host's /healthz answers 200 (container HEALTHCHECK)
   slotreminder version
 
 Configuration comes from environment variables; see .env.example.
@@ -75,6 +76,8 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return runMigrate(ctx, cfg, args)
 	case "seed-demo":
 		return runSeedDemo(ctx, cfg)
+	case "healthcheck":
+		return runHealthcheck(ctx, cfg)
 	default:
 		return errUsage
 	}

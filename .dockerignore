@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+bin/
+dist/
+vendor/
+probe-out/
+deploy/
+docs/
+*.log
+*.p8
+*service-account*.json

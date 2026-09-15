@@ -3,6 +3,7 @@ name: ci
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 jobs:
@@ -26,15 +27,22 @@ jobs:
       TEST_DATABASE_URL: postgres://slotreminder:slotreminder@localhost:5432/slotreminder_test?sslmode=disable
       DATABASE_URL: postgres://slotreminder:slotreminder@localhost:5432/slotreminder_test?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-go@v5
+      # The newest 1.26 patch, not go.mod's floor: govulncheck below fails on
+      # stdlib holes that only the latest patch closes (same policy as the
+      # Dockerfile's golang:1.26 and scripts/vm-go.sh).
+      - uses: actions/setup-go@v6
         with:
-          go-version-file: go.mod
+          go-version: "1.26.x"
+          check-latest: true
           cache: true
 
       - name: vet
         run: go vet ./...
+
+      - name: govulncheck (architecture.md §9)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
       - name: build
         run: go build ./...
@@ -70,3 +78,50 @@ jobs:
 
       - name: openapi lint
         run: npx --yes @redocly/cli@1 lint api/openapi.yaml
+
+  # The deployable image (docs/deploy.md): built once per push to main or
+  # version tag, for both VM architectures, pushed to GHCR as
+  # ghcr.io/<owner>/slot-reminder-server:{sha-xxxxxxx, latest | vX.Y.Z}.
+  image:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # main.version inside the image: the tag name, or sha-<short sha>.
+      - id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else echo "version=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"; fi
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=sha,prefix=sha-,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.ver.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

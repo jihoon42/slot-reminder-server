@@ -1,0 +1,15 @@
+# Reverse proxy with automatic TLS (Let's Encrypt). DOMAIN and ACME_EMAIL
+# come from .env through docker-compose.yml. The app sees the client address
+# in X-Forwarded-For (TRUST_PROXY=true).
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8080
+	log {
+		output stdout
+		format json
+	}
+}
