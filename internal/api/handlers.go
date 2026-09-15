@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +19,6 @@ import (
 // response object; every failure is returned as an error and rendered by
 // responseErrorHandler.
 type handlers struct {
-	unimplemented
-
 	db      Pinger
 	q       *dbgen.Queries // nil only in tests without a database
 	tx      TxRunner       // nil only in tests without a database
@@ -27,6 +26,9 @@ type handlers struct {
 	auth    Auth // nil when the server runs without 42 credentials
 	limiter *ipLimiter
 	log     *slog.Logger
+	now     func() time.Time
+
+	publicBaseURL *url.URL // nil when PUBLIC_BASE_URL is not configured
 
 	zonesMu sync.Mutex
 	zones   map[string]*time.Location // users' time zones, loaded once each

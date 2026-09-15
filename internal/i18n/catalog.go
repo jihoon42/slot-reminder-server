@@ -31,6 +31,17 @@ const (
 	MsgRoleCorrected             = "role.corrected"
 	MsgWhoHidden                 = "who.hidden"
 	MsgProjectUnknown            = "project.unknown"
+
+	// Calendar feed text (internal/ics).
+	MsgICSCalendarName  = "ics.calendar_name"
+	MsgICSEvalSummary   = "ics.eval.summary"
+	MsgICSCancelled     = "ics.cancelled"
+	MsgICSEvalCorrector = "ics.eval.corrector"
+	MsgICSEvalCorrected = "ics.eval.corrected"
+	MsgICSEvalTeam      = "ics.eval.team"
+	MsgICSEvalMark      = "ics.eval.mark"
+	MsgICSWindowSummary = "ics.window.summary"
+	MsgICSConflicts     = "ics.conflicts"
 )
 
 // catalog: locale → key → template. Kept as plain strings on purpose: four
@@ -63,6 +74,15 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "피평가",
 		MsgWhoHidden:                 "미공개",
 		MsgProjectUnknown:            "평가",
+		MsgICSCalendarName:           "42 슬롯 리마인더",
+		MsgICSEvalSummary:            "{project} · {role}",
+		MsgICSCancelled:              "취소됨",
+		MsgICSEvalCorrector:          "{who} 팀을 평가합니다",
+		MsgICSEvalCorrected:          "평가자: {who}",
+		MsgICSEvalTeam:               "팀: {team}",
+		MsgICSEvalMark:               "결과: {mark}",
+		MsgICSWindowSummary:          "열린 슬롯 ({span})",
+		MsgICSConflicts:              "겹침: {titles}",
 	},
 	"en": {
 		MsgEvalCreatedCorrectorTitle: "Evaluation booked",
@@ -91,6 +111,15 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "evaluated",
 		MsgWhoHidden:                 "hidden",
 		MsgProjectUnknown:            "evaluation",
+		MsgICSCalendarName:           "42 Slot Reminder",
+		MsgICSEvalSummary:            "{project} · {role}",
+		MsgICSCancelled:              "cancelled",
+		MsgICSEvalCorrector:          "You evaluate {who}",
+		MsgICSEvalCorrected:          "Evaluator: {who}",
+		MsgICSEvalTeam:               "Team: {team}",
+		MsgICSEvalMark:               "Result: {mark}",
+		MsgICSWindowSummary:          "Open slot ({span})",
+		MsgICSConflicts:              "Overlaps: {titles}",
 	},
 	"fr": {
 		MsgEvalCreatedCorrectorTitle: "Évaluation réservée",
@@ -119,6 +148,15 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "évalué",
 		MsgWhoHidden:                 "masqué",
 		MsgProjectUnknown:            "évaluation",
+		MsgICSCalendarName:           "42 Slot Reminder",
+		MsgICSEvalSummary:            "{project} · {role}",
+		MsgICSCancelled:              "annulée",
+		MsgICSEvalCorrector:          "Vous évaluez {who}",
+		MsgICSEvalCorrected:          "Évaluateur : {who}",
+		MsgICSEvalTeam:               "Équipe : {team}",
+		MsgICSEvalMark:               "Résultat : {mark}",
+		MsgICSWindowSummary:          "Créneau ouvert ({span})",
+		MsgICSConflicts:              "Chevauche : {titles}",
 	},
 	"pt": {
 		MsgEvalCreatedCorrectorTitle: "Avaliação marcada",
@@ -147,6 +185,15 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "avaliado",
 		MsgWhoHidden:                 "oculto",
 		MsgProjectUnknown:            "avaliação",
+		MsgICSCalendarName:           "42 Slot Reminder",
+		MsgICSEvalSummary:            "{project} · {role}",
+		MsgICSCancelled:              "cancelada",
+		MsgICSEvalCorrector:          "Você avalia {who}",
+		MsgICSEvalCorrected:          "Avaliador: {who}",
+		MsgICSEvalTeam:               "Equipe: {team}",
+		MsgICSEvalMark:               "Resultado: {mark}",
+		MsgICSWindowSummary:          "Slot aberto ({span})",
+		MsgICSConflicts:              "Coincide com: {titles}",
 	},
 }
 

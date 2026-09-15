@@ -29,7 +29,7 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	}
 	defer pool.Close()
 
-	deps := api.Deps{DB: pool, Queries: pool, Tx: pool, Version: version, TrustProxy: cfg.TrustProxy}
+	deps := api.Deps{DB: pool, Queries: pool, Tx: pool, Version: version, TrustProxy: cfg.TrustProxy, PublicBaseURL: cfg.PublicBaseURL}
 	fortyTwo, err := connectIntra(cfg)
 	if err != nil {
 		slog.Warn("42 login and sync disabled: "+err.Error(), "hint", "set INTRA_CLIENT_ID, INTRA_CLIENT_SECRET, STATE_HMAC_KEY, TOKEN_ENC_KEYS, PUBLIC_BASE_URL, APP_RETURN_URL")

@@ -33,47 +33,64 @@ func timeRange(from, to time.Time) (time.Time, time.Time, error) {
 	return from, to, nil
 }
 
-// sources loads the four agenda inputs for [from, to).
-func (h *handlers) sources(ctx context.Context, q *dbgen.Queries, userID int64, loc *time.Location, from, to time.Time, includeCancelled bool) (
-	[]schedule.Class, []schedule.Event, []schedule.Evaluation, []schedule.Window, error) {
-	// Timetable cells are expanded per local date; the query takes dates,
-	// so cover every local date the instant range touches.
-	lf, lt := from.In(loc), to.Add(-time.Nanosecond).In(loc)
-	fromDate := time.Date(lf.Year(), lf.Month(), lf.Day(), 0, 0, 0, 0, time.UTC)
-	toDate := time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, time.UTC)
-	classRows, err := q.ListTimetableOccurrences(ctx, dbgen.ListTimetableOccurrencesParams{UserID: userID, FromDate: fromDate, ToDate: toDate})
-	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("timetable occurrences: %w", err)
+// sourceOpts selects which of the four sources to load; an unselected one
+// comes back empty without a query.
+type sourceOpts struct {
+	classes, events, evals, windows bool
+	cancelled                       bool // include cancelled evaluations
+}
+
+var allSources = sourceOpts{classes: true, events: true, evals: true, windows: true}
+
+// sources loads the agenda inputs for [from, to).
+func (h *handlers) sources(ctx context.Context, q *dbgen.Queries, userID int64, loc *time.Location, from, to time.Time, opts sourceOpts) (
+	classes []schedule.Class, events []schedule.Event, evals []schedule.Evaluation, windows []schedule.Window, err error) {
+	if opts.classes {
+		// Timetable cells are expanded per local date; the query takes dates,
+		// so cover every local date the instant range touches.
+		lf, lt := from.In(loc), to.Add(-time.Nanosecond).In(loc)
+		fromDate := time.Date(lf.Year(), lf.Month(), lf.Day(), 0, 0, 0, 0, time.UTC)
+		toDate := time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, time.UTC)
+		rows, err := q.ListTimetableOccurrences(ctx, dbgen.ListTimetableOccurrencesParams{UserID: userID, FromDate: fromDate, ToDate: toDate})
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("timetable occurrences: %w", err)
+		}
+		classes = make([]schedule.Class, 0, len(rows))
+		for _, r := range rows {
+			classes = append(classes, schedule.Class{ItemID: r.ItemID, TimetableID: r.TimetableID, Title: r.Title, Color: r.Color,
+				Location: r.Location, StartsAt: r.StartsAt, EndsAt: r.EndsAt})
+		}
 	}
-	classes := make([]schedule.Class, 0, len(classRows))
-	for _, r := range classRows {
-		classes = append(classes, schedule.Class{ItemID: r.ItemID, TimetableID: r.TimetableID, Title: r.Title, Color: r.Color,
-			Location: r.Location, StartsAt: r.StartsAt, EndsAt: r.EndsAt})
+	if opts.events {
+		rows, err := q.ListPersonalEvents(ctx, dbgen.ListPersonalEventsParams{UserID: userID, FromTs: from, ToTs: to})
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("personal events: %w", err)
+		}
+		events = make([]schedule.Event, 0, len(rows))
+		for _, r := range rows {
+			events = append(events, schedule.Event{ID: r.ID, Title: r.Title, StartsAt: r.StartsAt, EndsAt: r.EndsAt, AllDay: r.AllDay,
+				Location: r.Location, Memo: r.Memo, Color: r.Color})
+		}
 	}
-	eventRows, err := q.ListPersonalEvents(ctx, dbgen.ListPersonalEventsParams{UserID: userID, FromTs: from, ToTs: to})
-	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("personal events: %w", err)
+	if opts.evals {
+		rows, err := q.ListUserEvaluations(ctx, dbgen.ListUserEvaluationsParams{UserID: userID, FromTs: from, ToTs: to, IncludeCancelled: opts.cancelled})
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("evaluations: %w", err)
+		}
+		evals = make([]schedule.Evaluation, 0, len(rows))
+		for _, r := range rows {
+			evals = append(evals, evaluationFromRow(r))
+		}
 	}
-	events := make([]schedule.Event, 0, len(eventRows))
-	for _, r := range eventRows {
-		events = append(events, schedule.Event{ID: r.ID, Title: r.Title, StartsAt: r.StartsAt, EndsAt: r.EndsAt, AllDay: r.AllDay,
-			Location: r.Location, Memo: r.Memo, Color: r.Color})
-	}
-	evalRows, err := q.ListUserEvaluations(ctx, dbgen.ListUserEvaluationsParams{UserID: userID, FromTs: from, ToTs: to, IncludeCancelled: includeCancelled})
-	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("evaluations: %w", err)
-	}
-	evals := make([]schedule.Evaluation, 0, len(evalRows))
-	for _, r := range evalRows {
-		evals = append(evals, evaluationFromRow(r))
-	}
-	windowRows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: userID, FromTs: from, ToTs: to})
-	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("slot windows: %w", err)
-	}
-	windows := make([]schedule.Window, 0, len(windowRows))
-	for _, r := range windowRows {
-		windows = append(windows, schedule.Window{BeginAt: r.BeginAt, EndAt: r.EndAt, ChunkCount: int(r.ChunkCount)})
+	if opts.windows {
+		rows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: userID, FromTs: from, ToTs: to})
+		if err != nil {
+			return nil, nil, nil, nil, fmt.Errorf("slot windows: %w", err)
+		}
+		windows = make([]schedule.Window, 0, len(rows))
+		for _, r := range rows {
+			windows = append(windows, schedule.Window{BeginAt: r.BeginAt, EndAt: r.EndAt, ChunkCount: int(r.ChunkCount)})
+		}
 	}
 	return classes, events, evals, windows, nil
 }
@@ -108,11 +125,11 @@ func (h *handlers) GetAgenda(ctx context.Context, req apigen.GetAgendaRequestObj
 	if err != nil {
 		return nil, err
 	}
-	classes, events, evals, windows, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, false)
+	classes, events, evals, windows, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, allSources)
 	if err != nil {
 		return nil, err
 	}
-	agenda := apigen.Agenda{From: utc(from), To: utc(to), GeneratedAt: utc(time.Now()), Items: []apigen.AgendaItem{}}
+	agenda := apigen.Agenda{From: utc(from), To: utc(to), GeneratedAt: utc(h.now()), Items: []apigen.AgendaItem{}}
 	if state, err := q.GetSyncState(ctx, p.UserID); err == nil {
 		agenda.LastSyncAt = utcPtr(state.LastSuccessAt)
 	} else if !errors.Is(err, pgx.ErrNoRows) { // the demo account has no sync row
@@ -149,7 +166,7 @@ func (h *handlers) ListEvaluations(ctx context.Context, req apigen.ListEvaluatio
 		return nil, err
 	}
 	includeCancelled := req.Params.IncludeCancelled != nil && *req.Params.IncludeCancelled
-	classes, events, evals, _, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, includeCancelled)
+	classes, events, evals, _, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, sourceOpts{classes: true, events: true, evals: true, cancelled: includeCancelled})
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +188,7 @@ func (h *handlers) ListSlotWindows(ctx context.Context, req apigen.ListSlotWindo
 	if err != nil {
 		return nil, err
 	}
-	classes, events, _, windows, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, false)
+	classes, events, _, windows, err := h.sources(ctx, q, p.UserID, h.zone(p.Timezone), from, to, sourceOpts{classes: true, events: true, windows: true})
 	if err != nil {
 		return nil, err
 	}

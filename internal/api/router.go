@@ -6,6 +6,7 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,9 @@ type Deps struct {
 	TrustProxy bool // honour X-Forwarded-For / X-Real-IP (only behind a reverse proxy)
 	Auth       Auth // nil when INTRA_CLIENT_ID etc. are not configured: login answers 503
 	Logger     *slog.Logger
+
+	PublicBaseURL *url.URL         // where this server is reachable: feed URLs are minted from it; nil answers 503 on feed creation
+	Now           func() time.Time // the clock (nil = time.Now); tests pin it for the feed's date window
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB; timetables and settings are tiny
@@ -46,7 +50,11 @@ func New(d Deps) http.Handler {
 
 	r.Get("/healthz", healthHandler(d.DB, d.Version)) // for load balancers and uptime checks; /v1/healthz is the spec's
 
-	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger}
+	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
+		publicBaseURL: d.PublicBaseURL, now: d.Now}
+	if h.now == nil {
+		h.now = time.Now
+	}
 	if d.Queries != nil {
 		h.q = dbgen.New(d.Queries)
 	}

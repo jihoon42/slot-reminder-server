@@ -246,14 +246,15 @@ func TestExchangeAndSessions(t *testing.T) {
 		t.Errorf("delete: %d %v", rec.Code, fa.deleted)
 	}
 
-	// Not built yet: 501, still behind the session check.
+	// Every operation sits behind the session check, even one that needs
+	// the database this server does not have.
 	rec, body = request(t, h, "GET", "/v1/me/feeds", goodToken, "")
-	if rec.Code != 501 || body["code"] != "internal" {
-		t.Errorf("unimplemented: %d %v", rec.Code, body)
+	if rec.Code != 503 || body["code"] != "internal" {
+		t.Errorf("no database: %d %v", rec.Code, body)
 	}
 	rec, _ = request(t, h, "GET", "/v1/me/feeds", "", "")
 	if rec.Code != 401 {
-		t.Errorf("unimplemented without token: %d", rec.Code)
+		t.Errorf("without token: %d", rec.Code)
 	}
 }
 
