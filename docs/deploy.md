@@ -27,6 +27,7 @@ flowchart LR
 | `backup.sh` | backup 컨테이너 안에서 도는 루프: 시작 시 1회 + 매일 `BACKUP_HOUR`(`TZ`) → `backups/slotreminder-YYYYMMDD-HHMM.dump`(custom 포맷, 압축), `latest.dump` 링크, `BACKUP_KEEP`개 보존 |
 | `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음. 문제 있을 때만 출력하고 1로 끝난다 |
 | `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사 |
+| `fetch-backup.launchd.plist` | 위 스크립트를 월요일 09:00에 돌리는 macOS LaunchAgent 견본(`__REPO__`·`__HOST__`·`__HOME__` 치환) |
 
 이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다).
 
@@ -130,7 +131,7 @@ docker compose ps && docker compose logs --since 5m app
 ## 6. 백업
 
 - **VM 안**: `backup` 서비스가 시작 시 1회, 이후 매일 `BACKUP_HOUR`(기본 04:00 `TZ`)에 `~/slotreminder/backups/slotreminder-YYYYMMDD-HHMM.dump`를 만들고 `latest.dump`를 갱신하며 `BACKUP_KEEP`(기본 14)개만 남긴다. 확인: `docker compose logs backup`, `ls -l backups`. 수동: `docker compose exec backup bash /backup.sh once`.
-- **맥으로(주 1회)**: `deploy/fetch-backup.sh azureuser@api.<도메인>` → `~/Backups/slotreminder/`. 잊지 않으려면 맥 cron: `0 9 * * 1 /Users/<me>/GS-Hackathon/server/deploy/fetch-backup.sh azureuser@api.<도메인> >> ~/Backups/slotreminder/fetch.log 2>&1`(SSH 키 로그인 전제).
+- **맥으로(주 1회)**: `deploy/fetch-backup.sh azureuser@api.<도메인>` → `~/Backups/slotreminder/`. 자동화는 cron이 아니라 **launchd**(`deploy/fetch-backup.launchd.plist`, 월요일 09:00) — 맥이 자고 있어 놓친 회차를 깨어난 뒤 한 번 돌려 주기 때문이다. 설치 명령은 plist 머리의 주석에 있고, 로그는 `~/Backups/slotreminder/fetch.log`. SSH 키가 암호 없이(또는 키체인·agent로) 쓰여야 하고, `api.<도메인>`의 호스트 키가 `known_hosts`에 있어야 한다(첫 수동 실행에서 확인).
 - **복구** (2026-09-15 로컬에서 연습함 — 두 경로 모두 성공):
 
 ```sh

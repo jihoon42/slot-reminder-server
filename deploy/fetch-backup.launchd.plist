@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS LaunchAgent for the weekly backup copy (docs/deploy.md §6): Mondays
+  09:00, and a slot missed while the Mac slept runs once it wakes (which cron
+  would skip). Install:
+
+    sed "s|__REPO__|$PWD|g; s|__HOST__|azureuser@api.slotremind.com|g; s|__HOME__|$HOME|g" \
+      deploy/fetch-backup.launchd.plist > ~/Library/LaunchAgents/com.slotreminder.fetch-backup.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.slotreminder.fetch-backup.plist
+    launchctl kickstart -k gui/$(id -u)/com.slotreminder.fetch-backup   # run once now to test
+
+  Log: ~/Backups/slotreminder/fetch.log. Remove with launchctl bootout.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.slotreminder.fetch-backup</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__REPO__/deploy/fetch-backup.sh</string>
+		<string>__HOST__</string>
+		<string>__HOME__/Backups/slotreminder</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Weekday</key>
+		<integer>1</integer>
+		<key>Hour</key>
+		<integer>9</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Backups/slotreminder/fetch.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Backups/slotreminder/fetch.log</string>
+</dict>
+</plist>

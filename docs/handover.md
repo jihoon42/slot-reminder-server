@@ -110,7 +110,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 - [x] 브라우저 로그인 왕복(2026-09-15, 사용자 212606, iOS·Android 플랫폼 값 모두) → `msg=login` → 첫 `msg=sync`(`first=true`, 호출 2, 슬롯 16청크) → 이후 재로그인마다 즉시 재동기화, `next_in` 1h, 실패 0.
 - [x] VM cron: `check-sync.sh` 10분마다(`~/slotreminder/check-sync.log`).
 - [x] 맥에서 `fetch-backup.sh azureuser@api.slotremind.com` 수동 실행 확인(`~/Backups/slotreminder/`).
-- [ ] 맥 cron으로 주 1회 등록(`docs/deploy.md` §6의 한 줄). (선택) 외부 uptime 감시.
+- [x] 맥 LaunchAgent `com.slotreminder.fetch-backup`(월 09:00, 놓친 회차는 깨어난 뒤 실행) 등록·시험 실행(2026-09-15). 견본은 `deploy/fetch-backup.launchd.plist`.
+- [ ] 외부 uptime 감시: UptimeRobot으로 `https://api.slotremind.com/healthz` 5분 간격(사용자).
 - [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
 
 ### 앱이 붙을 때
