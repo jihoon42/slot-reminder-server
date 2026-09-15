@@ -1,0 +1,194 @@
+package demo
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
+	"github.com/jihoon42/slot-reminder-server/internal/store"
+	"github.com/jihoon42/slot-reminder-server/internal/testdb"
+)
+
+func count(t *testing.T, pool *store.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
+func TestSeedIsRelativeAndRepeatable(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	q := dbgen.New(pool)
+	// A real user with data of their own must never be touched.
+	for _, stmt := range []string{
+		`INSERT INTO intra_users (id, login) VALUES (100001, 'user01')`,
+		`INSERT INTO users (id, timezone, locale) VALUES (100001, 'Asia/Seoul', 'ko')`,
+		`INSERT INTO timetables (user_id, name, valid_from, valid_to) VALUES (100001, 'mine', '2026-01-01', '2026-12-31')`,
+		`INSERT INTO evaluations (id, team_id, begin_at, duration_seconds, end_at) VALUES (9000001, 8000001, now(), 1800, now() + interval '30 minutes')`,
+		`INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role) VALUES (9000001, 100001, 'corrected')`,
+		`INSERT INTO slots (id, user_id, begin_at, end_at, booking) VALUES (7000001, 100001, now(), now() + interval '15 minutes', 'free')`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+
+	now := time.Now()
+	s, err := Seed(ctx, pool, Options{Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Timetables != 1 || s.Items != 3 || s.Events != 3 || s.Evaluations != 5 || s.Slots != 24 || s.Notifications == 0 {
+		t.Errorf("summary: %+v", s)
+	}
+
+	// The account: is_demo, no 42 tokens, no sync state, settings present.
+	u, err := q.GetUser(ctx, UserID)
+	if err != nil || !u.IsDemo || u.Login != Login || u.Timezone != DefaultTimezone || u.Locale != DefaultLocale || u.DisplayName == nil {
+		t.Errorf("user: %+v %v", u, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM intra_tokens WHERE user_id = $1`, UserID); n != 0 {
+		t.Errorf("demo user has intra tokens")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM sync_states WHERE user_id = $1`, UserID); n != 0 {
+		t.Errorf("demo user has a sync state")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM notification_settings WHERE user_id = $1`, UserID); n != 1 {
+		t.Errorf("no settings row")
+	}
+	// Everything synthetic is negative.
+	if n := count(t, pool, `SELECT count(*) FROM evaluation_participants WHERE evaluation_id < 0 AND intra_user_id >= 0`); n != 0 {
+		t.Errorf("a synthetic evaluation has a real participant")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM evaluations WHERE id < 0 AND project_id >= 0`); n != 0 {
+		t.Errorf("a synthetic evaluation points at a real project")
+	}
+
+	// Evaluations relative to now: three upcoming, one completed, one cancelled;
+	// the hidden-evaluator one has no corrector row.
+	evals, err := q.ListUserEvaluations(ctx, dbgen.ListUserEvaluationsParams{UserID: UserID, FromTs: now.Add(-30 * 24 * time.Hour), ToTs: now.Add(30 * 24 * time.Hour), IncludeCancelled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upcoming, completed, cancelled, hidden, asCorrector int
+	for _, e := range evals {
+		switch {
+		case e.CancelledAt != nil:
+			cancelled++
+		case e.FilledAt != nil:
+			completed++
+			if e.FinalMark == nil || *e.FinalMark != 100 || e.BeginAt.After(now) {
+				t.Errorf("completed evaluation: %+v", e)
+			}
+		default:
+			upcoming++
+			if !e.BeginAt.After(now) || e.BeginAt.After(now.Add(7*24*time.Hour)) {
+				t.Errorf("upcoming evaluation not inside the coming week: %v", e.BeginAt)
+			}
+		}
+		if e.CorrectorLogin == "" && e.CancelledAt == nil && e.FilledAt == nil {
+			hidden++
+		}
+		if e.Role == "corrector" {
+			asCorrector++
+		}
+		if e.ProjectName == nil {
+			t.Errorf("evaluation %d without project", e.ID)
+		}
+	}
+	if upcoming != 3 || completed != 1 || cancelled != 1 || hidden != 1 || asCorrector != 1 {
+		t.Errorf("evaluations: upcoming %d completed %d cancelled %d hidden %d as corrector %d", upcoming, completed, cancelled, hidden, asCorrector)
+	}
+
+	// Slots: 3 booked chunks on the minishell evaluation, and the booked run
+	// splits day 2 into two open windows (4 windows in all).
+	if n := count(t, pool, `SELECT count(*) FROM slots WHERE user_id = $1 AND booking = 'booked' AND evaluation_id = -2`, UserID); n != 3 {
+		t.Errorf("booked chunks: %d", n)
+	}
+	windows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: UserID, FromTs: now, ToTs: now.Add(7 * 24 * time.Hour)})
+	if err != nil || len(windows) != 4 {
+		t.Errorf("open windows: %d %v", len(windows), err)
+	}
+
+	// The minishell evaluation (as corrector) sits inside Operating Systems.
+	var minishell dbgen.ListUserEvaluationsRow
+	for _, e := range evals {
+		if e.ID == -2 {
+			minishell = e
+		}
+	}
+	loc, _ := time.LoadLocation(DefaultTimezone)
+	lb := minishell.BeginAt.In(loc)
+	d := time.Date(lb.Year(), lb.Month(), lb.Day(), 0, 0, 0, 0, time.UTC)
+	classes, err := q.ListTimetableOccurrences(ctx, dbgen.ListTimetableOccurrencesParams{UserID: UserID, FromDate: d, ToDate: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflict := false
+	for _, c := range classes {
+		if c.Title == "Operating Systems" && c.StartsAt.Before(minishell.EndAt) && minishell.BeginAt.Before(c.EndsAt) {
+			conflict = true
+		}
+	}
+	if !conflict {
+		t.Errorf("minishell evaluation at %v does not overlap Operating Systems: %+v", minishell.BeginAt, classes)
+	}
+
+	// Notifications came through the planner: scheduled/cancelled notices now,
+	// reminders and a conflict notice later.
+	kinds := map[string]int{}
+	rows, _ := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
+	for _, r := range rows {
+		kinds[r.Kind]++
+	}
+	for _, k := range []string{"eval_created", "eval_cancelled", "eval_reminder", "conflict", "slot_reminder"} {
+		if kinds[k] == 0 {
+			t.Errorf("no %s notification: %v", k, kinds)
+		}
+	}
+
+	// Running again replaces the demo data, keeps the session, and leaves
+	// the real user alone.
+	if _, err := pool.Exec(ctx, `INSERT INTO sessions (user_id, token_hash, platform, expires_at) VALUES ($1, '\x01', 'web', now() + interval '1 day')`, UserID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Seed(ctx, pool, Options{Now: now.Add(24 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Timetables != s.Timetables || again.Items != s.Items || again.Events != s.Events || again.Evaluations != s.Evaluations || again.Slots != s.Slots {
+		t.Errorf("second run: %+v, first %+v", again, s)
+	}
+	for table, want := range map[string]int{
+		"users WHERE id = -1": 1, "intra_users WHERE id < 0": 4, "timetables WHERE user_id = -1": 1, "personal_events WHERE user_id = -1": 3,
+		"evaluations WHERE id < 0": 5, "slots WHERE user_id = -1": 24, "sessions WHERE user_id = -1": 1,
+		"timetables WHERE user_id = 100001": 1, "evaluations WHERE id = 9000001": 1, "slots WHERE user_id = 100001": 1,
+		"evaluation_participants WHERE evaluation_id = 9000001": 1,
+	} {
+		if n := count(t, pool, "SELECT count(*) FROM "+table); n != want {
+			t.Errorf("%s: %d rows, want %d", table, n, want)
+		}
+	}
+	// The data moved with the new anchor: tomorrow's evaluation is now the day after.
+	moved, err := q.ListUserEvaluations(ctx, dbgen.ListUserEvaluationsParams{UserID: UserID, FromTs: now, ToTs: now.Add(30 * 24 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range moved {
+		if e.ID == -1 && e.BeginAt.Before(now.Add(24*time.Hour)) {
+			t.Errorf("evaluation -1 was not re-anchored: %v", e.BeginAt)
+		}
+	}
+
+	// Options are validated.
+	if _, err := Seed(ctx, pool, Options{Locale: "ja"}); err == nil {
+		t.Error("unsupported locale accepted")
+	}
+	if _, err := Seed(ctx, pool, Options{Timezone: "Mars/Olympus"}); err == nil {
+		t.Error("unknown time zone accepted")
+	}
+}
