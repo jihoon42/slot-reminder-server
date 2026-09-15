@@ -358,20 +358,34 @@ func (q *Queries) MarkVanishedSlots(ctx context.Context, arg MarkVanishedSlotsPa
 }
 
 const requestSyncNow = `-- name: RequestSyncNow :one
-UPDATE sync_states
+UPDATE sync_states s
 SET next_sync_at = CASE
-        WHEN last_started_at IS NOT NULL AND last_started_at > now() - interval '60 seconds' THEN next_sync_at
-        ELSE LEAST(next_sync_at, now())
+        WHEN s.last_started_at IS NOT NULL AND s.last_started_at > now() - interval '60 seconds' THEN s.next_sync_at
+        ELSE LEAST(s.next_sync_at, now())
     END
-WHERE user_id = $1
-RETURNING user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at
+FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = $1) prev
+WHERE s.user_id = prev.prev_user_id
+RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, (s.next_sync_at < prev.previous)::boolean AS requested
 `
 
+type RequestSyncNowRow struct {
+	UserID              int64      `json:"user_id"`
+	NextSyncAt          time.Time  `json:"next_sync_at"`
+	LeaseUntil          *time.Time `json:"lease_until"`
+	LastStartedAt       *time.Time `json:"last_started_at"`
+	LastSuccessAt       *time.Time `json:"last_success_at"`
+	LastError           *string    `json:"last_error"`
+	ConsecutiveFailures int32      `json:"consecutive_failures"`
+	PausedReason        *string    `json:"paused_reason"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+	Requested           bool       `json:"requested"`
+}
+
 // App foreground: pull next_sync_at forward unless a sync ran in the last
-// minute. Returns the row so the API can report the state either way.
-func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (SyncState, error) {
+// minute. Returns the row plus whether this call actually moved it.
+func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (RequestSyncNowRow, error) {
 	row := q.db.QueryRow(ctx, requestSyncNow, userID)
-	var i SyncState
+	var i RequestSyncNowRow
 	err := row.Scan(
 		&i.UserID,
 		&i.NextSyncAt,
@@ -382,6 +396,7 @@ func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (SyncState, 
 		&i.ConsecutiveFailures,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.Requested,
 	)
 	return i, err
 }

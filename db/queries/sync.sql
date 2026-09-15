@@ -45,14 +45,15 @@ SELECT * FROM sync_states WHERE user_id = sqlc.arg(user_id);
 
 -- name: RequestSyncNow :one
 -- App foreground: pull next_sync_at forward unless a sync ran in the last
--- minute. Returns the row so the API can report the state either way.
-UPDATE sync_states
+-- minute. Returns the row plus whether this call actually moved it.
+UPDATE sync_states s
 SET next_sync_at = CASE
-        WHEN last_started_at IS NOT NULL AND last_started_at > now() - interval '60 seconds' THEN next_sync_at
-        ELSE LEAST(next_sync_at, now())
+        WHEN s.last_started_at IS NOT NULL AND s.last_started_at > now() - interval '60 seconds' THEN s.next_sync_at
+        ELSE LEAST(s.next_sync_at, now())
     END
-WHERE user_id = sqlc.arg(user_id)
-RETURNING *;
+FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = sqlc.arg(user_id)) prev
+WHERE s.user_id = prev.prev_user_id
+RETURNING s.*, (s.next_sync_at < prev.previous)::boolean AS requested;
 
 -- name: UpsertIntraUser :exec
 -- Participants of an evaluation arrive as {id, login} only; a NULL keeps

@@ -5,11 +5,18 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Pinger is what the health check needs from the database.
 type Pinger interface {
 	Ping(ctx context.Context) error
+}
+
+// TxRunner runs fn inside one transaction (store.Pool.Tx).
+type TxRunner interface {
+	Tx(ctx context.Context, fn func(tx pgx.Tx) error) error
 }
 
 func healthHandler(db Pinger, version string) http.HandlerFunc {

@@ -133,7 +133,21 @@ func request(t *testing.T, h http.Handler, method, path, token, body string) (*h
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var parsed map[string]any
-	if strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") && rec.Body.Len() > 0 {
+	if strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") && rec.Body.Len() > 0 &&
+		strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "{") {
+		if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+			t.Fatalf("%s %s: bad JSON %q", method, path, rec.Body.String())
+		}
+	}
+	return rec, parsed
+}
+
+// requestList is request for endpoints that answer with a JSON array.
+func requestList(t *testing.T, h http.Handler, method, path, token, body string) (*httptest.ResponseRecorder, []map[string]any) {
+	t.Helper()
+	rec, _ := request(t, h, method, path, token, body)
+	var parsed []map[string]any
+	if strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") && strings.HasPrefix(strings.TrimSpace(rec.Body.String()), "[") {
 		if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
 			t.Fatalf("%s %s: bad JSON %q", method, path, rec.Body.String())
 		}
@@ -233,11 +247,11 @@ func TestExchangeAndSessions(t *testing.T) {
 	}
 
 	// Not built yet: 501, still behind the session check.
-	rec, body = request(t, h, "GET", "/v1/me/agenda?from=2026-09-14T00:00:00Z&to=2026-09-21T00:00:00Z", goodToken, "")
+	rec, body = request(t, h, "GET", "/v1/me/feeds", goodToken, "")
 	if rec.Code != 501 || body["code"] != "internal" {
 		t.Errorf("unimplemented: %d %v", rec.Code, body)
 	}
-	rec, _ = request(t, h, "GET", "/v1/me/agenda?from=2026-09-14T00:00:00Z&to=2026-09-21T00:00:00Z", "", "")
+	rec, _ = request(t, h, "GET", "/v1/me/feeds", "", "")
 	if rec.Code != 401 {
 		t.Errorf("unimplemented without token: %d", rec.Code)
 	}

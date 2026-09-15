@@ -44,6 +44,7 @@ SELECT ue.id,
        ue.final_mark,
        ue.flag_name,
        ue.cancelled_at,
+       ue.project_id,
        p.name AS project_name,
        p.slug AS project_slug,
        -- '' when the intra hides the corrector (or none is assigned yet)

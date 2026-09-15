@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/apigen"
@@ -21,10 +22,14 @@ type handlers struct {
 
 	db      Pinger
 	q       *dbgen.Queries // nil only in tests without a database
+	tx      TxRunner       // nil only in tests without a database
 	version string
 	auth    Auth // nil when the server runs without 42 credentials
 	limiter *ipLimiter
 	log     *slog.Logger
+
+	zonesMu sync.Mutex
+	zones   map[string]*time.Location // users' time zones, loaded once each
 }
 
 const (

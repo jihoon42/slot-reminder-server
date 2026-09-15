@@ -6,12 +6,14 @@
 |---|---|
 | `docs/data-model.md` | 데이터 모델 v0.1 — 19개 테이블, 설계 근거, 동기화·알림 규칙, 42 API 확인 결과 |
 | `docs/architecture.md` | 서버 아키텍처 v0.1 — 패키지 경계, 핵심 흐름, 스케줄러, 설정, 보안, 테스트 전략, 구현 순서 |
+| `docs/handover.md` | 인수인계 — 현재 상태, 검증된 것, 실행법, 비밀 목록, 열린 문제, 다음 단계 체크리스트 |
+| `CLAUDE.md` | Claude Code 세션용 작업 지침(규칙, 명령, 코드 관례) |
 | `api/openapi.yaml` | API 계약 (OpenAPI 3.0.3). oapi-codegen 으로 서버 인터페이스, Swift/Kotlin 클라이언트 생성 |
 | `db/migrations/` | goose 마이그레이션 (PostgreSQL 16, `btree_gist` 필요). 바이너리에 임베드됨 |
 | `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
-| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑, 기기·알림 설정·알림 이력), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB). 남은 패키지: `ics`, `demo` (architecture.md §13-8) |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 | `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
@@ -71,5 +73,5 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
-- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). 다음은 architecture.md §13 의 7번(`schedule` + 아젠다·시간표·일정 API).
+- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). §13-7 완료: `schedule` 병합·충돌 + 아젠다·평가·슬롯 창·동기화 상태·시간표(칸 겹침은 DB 제약 → 409 `overlap`, 한 트랜잭션)·일정 API, DB 통합 테스트와 가짜 42 e2e로 확인. 다음은 architecture.md §13 의 8번(`ics`, 데모 시드, 정리 작업) — `docs/handover.md` 체크리스트.
 - 미결: 프로세스/배포 형태.

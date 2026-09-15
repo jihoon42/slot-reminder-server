@@ -19,7 +19,8 @@ import (
 // without a database.
 type Deps struct {
 	DB         Pinger
-	Queries    dbgen.DBTX // the pool; devices, settings and history are read and written through sqlc
+	Queries    dbgen.DBTX // the pool; user data is read and written through sqlc
+	Tx         TxRunner   // the pool again; multi-statement writes (timetable items) run in one transaction
 	Version    string
 	TrustProxy bool // honour X-Forwarded-For / X-Real-IP (only behind a reverse proxy)
 	Auth       Auth // nil when INTRA_CLIENT_ID etc. are not configured: login answers 503
@@ -49,6 +50,7 @@ func New(d Deps) http.Handler {
 	if d.Queries != nil {
 		h.q = dbgen.New(d.Queries)
 	}
+	h.tx = d.Tx
 	strict := apigen.NewStrictHandlerWithOptions(h, []apigen.StrictMiddlewareFunc{h.guard}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: responseErrorHandler,

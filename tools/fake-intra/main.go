@@ -153,8 +153,20 @@ func (f *fake) list(w http.ResponseWriter, r *http.Request, name string, ahead t
 		return
 	}
 	shift := shiftFor(items, ahead)
+	now := time.Now()
 	for _, it := range items {
 		shiftTimes(it, shift)
+		// A capture of past evaluations carries their results; once shifted
+		// into the future they must look unfilled, as the intra would show them.
+		if b, ok := it["begin_at"].(string); ok && name == "scale_teams.json" {
+			if t, err := time.Parse(time.RFC3339Nano, b); err == nil && t.After(now) {
+				for _, k := range []string{"filled_at", "final_mark", "flag", "comment", "feedback"} {
+					if _, present := it[k]; present {
+						it[k] = nil
+					}
+				}
+			}
+		}
 	}
 	var from, to time.Time
 	if rng := r.URL.Query().Get("range[begin_at]"); rng != "" {

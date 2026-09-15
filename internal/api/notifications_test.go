@@ -26,7 +26,7 @@ func newDBServer(t *testing.T) (http.Handler, *store.Pool) {
 			t.Fatalf("%s: %v", stmt, err)
 		}
 	}
-	return New(Deps{DB: fakeDB{}, Queries: pool, Version: "test", Auth: &fakeAuth{}}), pool
+	return New(Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: &fakeAuth{}}), pool
 }
 
 const installA = "11111111-2222-4333-8444-555555555555"

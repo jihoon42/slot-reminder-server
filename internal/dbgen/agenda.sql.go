@@ -190,6 +190,7 @@ SELECT ue.id,
        ue.final_mark,
        ue.flag_name,
        ue.cancelled_at,
+       ue.project_id,
        p.name AS project_name,
        p.slug AS project_slug,
        -- '' when the intra hides the corrector (or none is assigned yet)
@@ -227,6 +228,7 @@ type ListUserEvaluationsRow struct {
 	FinalMark       *int32     `json:"final_mark"`
 	FlagName        *string    `json:"flag_name"`
 	CancelledAt     *time.Time `json:"cancelled_at"`
+	ProjectID       *int64     `json:"project_id"`
 	ProjectName     *string    `json:"project_name"`
 	ProjectSlug     *string    `json:"project_slug"`
 	CorrectorLogin  string     `json:"corrector_login"`
@@ -260,6 +262,7 @@ func (q *Queries) ListUserEvaluations(ctx context.Context, arg ListUserEvaluatio
 			&i.FinalMark,
 			&i.FlagName,
 			&i.CancelledAt,
+			&i.ProjectID,
 			&i.ProjectName,
 			&i.ProjectSlug,
 			&i.CorrectorLogin,

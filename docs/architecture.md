@@ -99,7 +99,7 @@ internal/
   testdb/      테스트 전용: 테스트마다 마이그레이션된 전용 DB 하나 (TEST_DATABASE_URL 서버 안에 생성·삭제)
   syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 (`sync`는 표준 라이브러리 이름이라 `syncer`)
   worker/      백그라운드 루프 조립: 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
-  schedule/    시간표 펼치기, 아젠다 병합, 충돌 계산 — 순수 함수
+  schedule/    아젠다 병합(`Merge`)과 충돌 계산(`Conflicts`) — 순수 함수. 시간표 펼치기는 DB 쿼리가 한다(data-model.md §4)
   notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록)
   notify/apns  APNs HTTP/2 + 토큰(.p8, ES256 JWT) 인증 어댑터 — 표준 라이브러리만
   notify/fcm   FCM HTTP v1 + 서비스 계정(RS256 JWT → 액세스 토큰) 어댑터 — 표준 라이브러리만
@@ -249,7 +249,9 @@ sequenceDiagram
 
 ### 5.5 아젠다
 
-`GET /me/agenda?from&to`(최대 62일)는 네 쿼리를 병렬로 돌리고 `schedule.Merge`가 합친다: `ListTimetableOccurrences` → `ClassOccurrence`, `ListPersonalEvents` → `PersonalEvent`, `ListUserEvaluations` → `Evaluation`, `ListOpenSlotWindows` → `SlotWindow`. `schedule.Conflicts`가 평가·창마다 겹치는 수업·일정을 붙인다. 정렬은 시작 시각. 캐시는 두지 않는다 — 사용자당 수십 행이고, 위젯이 15분마다 부르는 정도다. 응답에 `last_sync_at`을 실어 앱이 "n분 전 기준"을 보여 준다.
+`GET /me/agenda?from&to`(반개구간 `[from, to)`, 최대 62일)는 네 쿼리를 돌리고 `schedule.Merge`가 합친다: `ListTimetableOccurrences` → `ClassOccurrence`, `ListPersonalEvents` → `PersonalEvent`, `ListUserEvaluations` → `Evaluation`, `ListOpenSlotWindows` → `SlotWindow`. `schedule.Conflicts`가 평가·창마다 겹치는 수업·일정을 붙인다(반개구간 교차 — 10:00–11:00과 11:00–12:00은 겹치지 않는다). 정렬은 시작 시각 → 종류(수업, 일정, 평가, 창) → id로 결정적이다. 시간표 펼치기는 DB(`ListTimetableOccurrences`, 사용자 시간대의 날짜 단위)가 하고, 핸들러는 `[from, to)`가 닿는 현지 날짜 범위를 넘긴 뒤 `Merge`가 순간 단위로 잘라 낸다. 캐시는 두지 않는다 — 사용자당 수십 행이고, 위젯이 15분마다 부르는 정도다. 응답에 `last_sync_at`(`sync_states.last_success_at`; 데모 계정은 null)을 실어 앱이 "n분 전 기준"을 보여 준다. `GET /me/evaluations`(취소 포함 옵션)와 `GET /me/slots/windows`는 같은 재료의 부분집합이고 충돌도 같이 붙는다. 평가의 `status`는 `cancelled_at`/`filled_at`에서 파생(`cancelled` > `completed` > `scheduled`), `corrector_login`은 미공개면 null, `project`는 조회가 끝난 뒤에만 채워진다.
+
+시간표 API(`/me/timetables…`)는 sqlc 쿼리 위의 얇은 핸들러다. 규칙: 세트(`timetables`)는 이름·기간, 과목(`timetable_items`)은 제목·색·장소·메모 + 칸 1~14개, 칸은 요일·현지 분. `POST …/items`와 `PUT …/items/{id}`는 **한 트랜잭션**에서 과목을 쓰고 칸을 전부 지운 뒤 다시 넣는다 — 칸을 옮겨도 자기 옛 자리와 부딪히지 않고, 하나라도 겹치면(`EXCLUDE` 위반, SQLSTATE `23P01`) 전체가 롤백되고 409 `overlap`이 돌아간다. PATCH는 스펙의 입력 스키마가 필수 필드를 다 요구하므로 전체 교체다. 일정(`/me/events`)도 같은 식이고, `all_day`면 사용자 시간대의 자정 경계인지 검증한다(앱이 계산해 보낸다, data-model.md §4). 동기화 상태(`GET/POST /me/sync`)는 `sync_states`를 그대로 비추고, `POST`는 `RequestSyncNow`(60초 안에 돈 적 있으면 안 당김)의 결과로 `requested`를 채우며, 일시정지면 409 `sync_paused`, 데모 계정(행 없음)은 404다.
 
 ### 5.6 ICS 피드
 
@@ -363,6 +365,6 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게). — 완료(5.1절). 실제 42 앱으로 브라우저 왕복 확인.
 5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절). 남은 것: 실제 계정으로 동기화 한 번(`msg=sync` 로그와 `evaluations`·`slots` 행 확인).
 6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
-7. `schedule` + 아젠다·시간표·일정 API. 이 시점에 iOS 앱이 붙을 수 있다.
-8. `ics`, 데모 시드, 정리 작업.
+7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
+8. `ics`, 데모 시드, 정리 작업. — **다음**(`docs/handover.md` 7절 체크리스트).
 9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업.
