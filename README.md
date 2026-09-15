@@ -11,7 +11,7 @@
 | `db/queries/` | sqlc 쿼리 → `internal/dbgen` |
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` |
-| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑), `syncer` (동기화 엔진·스케줄러·간격/백오프), `worker` (백그라운드 루프 조립), `i18n`, `testdb` (테스트용 전용 DB). 나머지 패키지는 architecture.md §4 순서대로 추가 |
+| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑, 기기·알림 설정·알림 이력), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB). 나머지 패키지는 architecture.md §4 순서대로 추가 |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 | `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
@@ -46,7 +46,7 @@ INTRA_BASE_URL=http://localhost:8484 INTRA_CLIENT_ID=x INTRA_CLIENT_SECRET=x ./b
 open 'http://localhost:8080/v1/auth/login?platform=ios'     # 바로 slotreminder://auth?code=... 로 돌아온다
 ```
 
-그다음 `POST /v1/auth/exchange {"code": ...}` 로 세션을 받으면, 워커가 다음 틱에 그 사용자(`user01`, 100001)를 동기화한다 — 로그의 `msg=sync` 줄과 `evaluations`·`slots` 테이블에서 확인.
+그다음 `POST /v1/auth/exchange {"code": ...}` 로 세션을 받으면, 워커가 다음 틱에 그 사용자(`user01`, 100001)를 동기화한다 — 로그의 `msg=sync` 줄과 `evaluations`·`slots` 테이블에서 확인. 같은 트랜잭션에서 알림이 계획되므로(`msg="notify: planned"`) `notifications` 테이블과 `GET /v1/me/notifications` 에 리마인더 행이 생긴다. APNs/FCM 키가 없으면 디스패처는 행을 `sent` 로 마감만 하고(전송 기록 없음) 앱 내 알림 센터용 이력만 남는다.
 
 ## 검사
 
@@ -71,5 +71,5 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(두 항목은 예정된 평가가 생기면 재확인).
-- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오(첫 미러, 신규/재예약/취소 이벤트, 토큰 갱신·무효화, 백오프, 잘린 목록, 알림기 롤백) 통합 테스트 통과, 가짜 42(`tools/fake-intra`)로 로그인→동기화→미러 행까지 손으로 확인. 실제 42 앱으로 브라우저 로그인 왕복 확인. 다음은 architecture.md §13 의 6번(`notify.Plan` → `Dispatch`).
+- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). 다음은 architecture.md §13 의 7번(`schedule` + 아젠다·시간표·일정 API).
 - 미결: 프로세스/배포 형태.

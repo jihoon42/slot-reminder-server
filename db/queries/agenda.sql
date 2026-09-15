@@ -46,9 +46,10 @@ SELECT ue.id,
        ue.cancelled_at,
        p.name AS project_name,
        p.slug AS project_slug,
-       (SELECT iu.login
-          FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
-         WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector')                 AS corrector_login,
+       -- '' when the intra hides the corrector (or none is assigned yet)
+       COALESCE((SELECT iu.login
+                   FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+                  WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector'), '')::text AS corrector_login,
        (SELECT array_agg(iu.login ORDER BY iu.login)
           FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
          WHERE ep.evaluation_id = ue.id AND ep.role = 'corrected')::text[]        AS corrected_logins
@@ -61,7 +62,7 @@ WHERE ue.user_id = sqlc.arg(user_id)
 ORDER BY ue.begin_at, ue.id;
 
 -- name: ListOpenSlotWindows :many
-SELECT begin_at, end_at, chunk_count
+SELECT begin_at::timestamptz AS begin_at, end_at::timestamptz AS end_at, chunk_count::int AS chunk_count
 FROM open_slot_windows
 WHERE user_id = sqlc.arg(user_id)
   AND begin_at < sqlc.arg(to_ts)

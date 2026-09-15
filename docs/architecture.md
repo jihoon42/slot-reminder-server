@@ -1,6 +1,6 @@
 # 42 슬롯 리마인더 — 서버 아키텍처 v0.1
 
-작성일: 2026-09-14 · 전제: `docs/data-model.md` v0.1, `api/openapi.yaml` 0.1.0 · 스택: Go 1.26 (goose v3.28 이 요구), net/http + chi, pgx + sqlc + goose, oapi-codegen, log/slog, sideshow/apns2, firebase-admin-go, golang-ical (42 클라이언트는 표준 라이브러리만)
+작성일: 2026-09-14 · 전제: `docs/data-model.md` v0.1, `api/openapi.yaml` 0.1.0 · 스택: Go 1.26 (goose v3.28 이 요구), net/http + chi, pgx + sqlc + goose, oapi-codegen, log/slog, golang-ical (42 클라이언트와 APNs·FCM 어댑터는 표준 라이브러리만)
 
 ## 1. 목표와 제약
 
@@ -34,8 +34,8 @@ flowchart LR
         sched[schedule<br/>펼치기·병합·충돌]
         syncw[sync worker<br/>스케줄러 + 엔진]
         intra[intra client<br/>레이트 리미터]
-        plan[notify.plan]
-        disp[notify.dispatch]
+        plan[notify.Plan + Hook]
+        disp[notify.Dispatcher<br/>apns · fcm]
         ics[ics]
     end
     pg[(PostgreSQL)]
@@ -100,9 +100,11 @@ internal/
   syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 (`sync`는 표준 라이브러리 이름이라 `syncer`)
   worker/      백그라운드 루프 조립: 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
   schedule/    시간표 펼치기, 아젠다 병합, 충돌 계산 — 순수 함수
-  notify/      plan(이벤트·상태 → notifications 행, 순수) / dispatch(행 → APNs·FCM) / apns, fcm 어댑터
+  notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록)
+  notify/apns  APNs HTTP/2 + 토큰(.p8, ES256 JWT) 인증 어댑터 — 표준 라이브러리만
+  notify/fcm   FCM HTTP v1 + 서비스 계정(RS256 JWT → 액세스 토큰) 어댑터 — 표준 라이브러리만
   ics/         피드 렌더링
-  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그, 날짜·시각 포맷
+  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 알림 메시지 카탈로그(언어 × 26키), 상대 날짜·시각·기간 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
   api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
   demo/        데모 계정 시드
@@ -112,11 +114,12 @@ internal/
 
 ```
 api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
-worker ─▶ syncer, intra, config, store
-syncer ─▶ intra, notify(plan; `Notifier` 인터페이스로), dbgen, store
-notify.dispatch ─▶ apns, fcm, dbgen, store
+worker ─▶ syncer, notify, notify/apns, notify/fcm, intra, config, store
+syncer ─▶ intra, dbgen, store   (알림기는 `syncer.Notifier` 인터페이스; 구현은 notify.Hook)
+notify ─▶ syncer(Result·Event 타입), i18n, dbgen
+notify/apns, notify/fcm ─▶ notify(Target·Message·PushError 타입)
 auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
-schedule, notify.plan ─▶ (dbgen 타입만; DB·네트워크 없음)
+schedule, notify.Plan ─▶ (값만; DB·네트워크 없음)
 intra ─▶ (표준 라이브러리만)
 ```
 
@@ -205,31 +208,44 @@ sequenceDiagram
 
 ### 5.3 알림 계획 (`notify.Plan`)
 
-입력은 전부 값이다: 이벤트 목록, 사용자의 예정 평가(취소 안 됨, 7일 이내), 열린 창(48시간 이내), 시간표 발생·개인 일정(같은 구간), `notification_settings`, `users.timezone`, `now`. 출력은 `notifications` 행 후보 목록과 취소할 `evaluation_id` 목록. DB를 모르므로 테이블로 테스트한다.
+입력은 전부 값이다(`notify.Input`): 이벤트 목록, 사용자의 평가(동기화 창 전체, 취소된 것 포함 — 이벤트가 가리킬 수 있으므로), 열린 창(48시간 이내), 시간표 발생·개인 일정(7일 이내), `notification_settings`, `users.timezone`, `users.locale`, `now`. 출력은 `notifications` 행 후보 목록과, 미발송 리마인더를 취소할 `evaluation_id` 목록. DB를 모르므로 테이블로 테스트한다. 같은 입력이면 같은 순서로 같은 출력이다.
 
 | 후보 | 조건 | `scheduled_for` |
 |---|---|---|
-| `eval_created` | 이벤트 | now |
-| `eval_cancelled` | 이벤트 | now |
-| `eval_rescheduled` | 이벤트 (`previousBegin ≠ begin`) | now |
-| `eval_reminder` × 리드 | 예정 평가마다, `begin - lead > now` | `begin - lead` |
-| `slot_reminder` × 리드 | 열린 창마다, `begin - lead > now` | `begin - lead` |
-| `conflict` | 평가/창이 수업·일정과 겹침 (`tstzrange &&`) | now |
-| `daily_digest` | 설정됨, 오늘 아직 안 만듦 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
-| `intra_token_invalid` | 이벤트 | now |
+| `eval_created` | 이벤트, `notify_eval_created` | now (방해금지 적용) |
+| `eval_cancelled` | 이벤트, `notify_eval_cancelled` | now |
+| `eval_rescheduled` | 이벤트, 두 토글 중 하나라도 켜짐 | now |
+| `eval_reminder` × 리드 | 예정 평가(취소 안 됨, **7일 이내**)마다, `begin - lead > now` | `begin - lead` |
+| `slot_reminder` × 리드 | 열린 창(**48시간 이내**)마다, `begin - lead > now` | `begin - lead` |
+| `conflict` | `notify_conflict`, 평가(7일)/창(48시간)이 수업·일정과 겹침(반개구간 `[a,b)` 교차; 같은 제목은 한 번) | now (방해금지 적용) |
+| `daily_digest` | 설정됨, **보낼 시각까지 90분 이내**일 때만 만들고, 그날 평가·창이 하나도 없으면 만들지 않는다 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
+| `intra_token_invalid` | 이벤트 | now (방해금지 적용) |
 
-같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다).
+지평선을 두는 이유: 동기화 창은 30일이지만 리마인더를 30일 치 미리 쌓아 두면 대기 큐만 커진다; 매 동기화마다 다시 계획되므로 7일이면 충분하다. 다이제스트를 90분 전에야 만드는 이유: 제목·본문은 생성 시점에 렌더링되므로 하루 전에 만들면 내용이 낡는다 — 동기화 간격(최대 60분) 안에서 만들어 신선하게 둔다.
 
-방해금지: `scheduled_for`가 현지 방해금지 구간에 들면 구간 끝으로 미룬다. **리마인더와 취소 알림은 예외**(15분 전 알림을 아침으로 미루면 의미가 없고, 취소는 늦게 알수록 손해다). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어별 파일 하나, 키 → 문구)와 `i18n.Match`(`pt-BR`→`pt`, `fr-CA`→`fr`, 미지원→`en`; 언어 4개에 `x/text`는 과하다). 날짜·시각도 사용자 `timezone`과 `locale`로 포맷한다("내일 14:00" / "tomorrow 2:00 PM"). 번역 키는 알림 8종 × 제목/본문이라 카탈로그 하나에 30줄 안팎이다.
+같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다(pgx의 `ErrNoRows`가 "이미 있음"). 단, **`cancelled` 상태의 같은 키는 되살린다**(`ON CONFLICT … DO UPDATE … WHERE status = 'cancelled'`): 평가가 API 딸꾹질로 잠깐 사라졌다가 같은 시각으로 돌아오면 리마인더도 돌아와야 한다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다). 이벤트가 가리키는 평가가 목록에 없어도(창 밖) 이벤트 자체의 시각·역할로 문구를 만든다 — 과제명만 "평가"로 뭉뚱그려진다.
 
-### 5.4 알림 전송 (`notify.Dispatch`)
+방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어 × 26키, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
 
-15초 틱. `ListDueNotifications(50)` → 각 행에 대해 `ListPushTargets(user)` → 기기마다 전송 → `RecordDelivery` → 모든 대상이 성공이면 `MarkNotificationSent`, 하나라도 실패면 `MarkNotificationFailed(err, maxAttempts=5, retryAfter=60s·attempts)`. 대상 기기가 없으면 `sent`로 마감하되 deliveries는 비워 둔다(앱 내 알림 센터에는 남는다).
+`notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → `EnqueueNotification` 순으로 적는다. 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
 
-- APNs: 토큰 기반 인증(.p8, key id, team id), `apns-push-type: alert`, `apns-collapse-id = dedupe_key`(같은 알림의 중복 표시 방지), 기기의 `push_env`에 따라 sandbox/production 게이트웨이. 410 `Unregistered` / 400 `BadDeviceToken` → `InvalidateDeviceToken`.
-- FCM: HTTP v1, 서비스 계정. `UNREGISTERED` / `INVALID_ARGUMENT`(토큰) → 무효화.
-- 페이로드 `data`는 딥링크용(`{"evaluation_id": 123}` 등). 앱은 알림을 탭하면 해당 화면으로 간다.
-- 디스패처는 하나다(3절 불변식). 전송 도중 프로세스가 죽으면 그 행은 `pending`으로 남아 다음 틱에 다시 나간다 — **at-least-once**이고, `apns-collapse-id`가 사용자에게 보이는 중복을 접는다.
+### 5.4 알림 전송 (`notify.Dispatcher`)
+
+15초 틱, 한 번에 50행. `ListDueNotifications(50)` → 각 행에 대해 `ListPushTargets(user)` → 기기마다 어댑터 `Push` → `RecordDelivery` → 결과 판정. 50행이 꽉 찼으면 틱을 기다리지 않고 바로 다음 패스(밀린 큐는 제공자 속도로 빠진다). 판정 규칙:
+
+- 실패 0 → `MarkNotificationSent`. 대상 기기가 없거나(로그인만 하고 기기 등록 전), 해당 플랫폼 어댑터가 설정돼 있지 않아도 같다 — 행은 끝나고 앱 내 알림 센터(`GET /me/notifications`)에는 남는다.
+- 실패가 전부 죽은 토큰(`PushError.Invalid`)인데 살아 있는 기기에는 갔다 → `sent`. 살아 있는 기기가 하나도 없다 → 재시도해도 소용없으므로 즉시 `failed`(남은 시도 소모 안 함).
+- 그 밖의 실패(일시 오류, 네트워크, 제공자 4xx) → `MarkNotificationFailed(err, maxAttempts=5, retryAfter=60s·attempts)`. 5번째 실패에서 `failed`.
+- 죽은 토큰은 그 자리에서 `InvalidateDeviceToken` — 다음 패스부터 대상에서 빠진다. 앱이 새 토큰으로 `PUT /me/devices/{install_id}`를 부르면 되살아난다(토큰이 바뀌면 `invalidated_at`이 지워진다).
+
+어댑터는 `notify.Pusher{Push(ctx, Target, Message) (providerID, error)}` 하나로 통일했고, 실패는 `*notify.PushError{Status, Reason, Invalid, Retry}`로 돌아온다. 둘 다 **표준 라이브러리만** 쓴다 — `sideshow/apns2`·`firebase-admin-go`를 벤더링하면 의존성이 수십 개 늘어나는데, 필요한 것은 JWT 서명 30줄과 HTTP 요청 하나다(`intra` 클라이언트와 같은 결정).
+
+- APNs(`notify/apns`): 토큰 기반 인증 — `.p8`(PKCS#8, P-256)로 ES256 JWT를 만들어 50분 캐시(애플: 1시간마다 갱신, 20분보다 자주는 금지), `ExpiredProviderToken`/`InvalidProviderToken`이면 한 번 새로 발급해 재시도. HTTP/2는 Go의 `http.Transport`가 TLS 호스트에 자동으로 협상한다. 헤더: `apns-topic = 번들 id`, `apns-push-type: alert`, `apns-priority: 10`, `apns-collapse-id = dedupe_key`(64바이트 초과면 SHA-256), `apns-expiration`(리마인더는 +1시간, 나머지는 +24시간). 페이로드는 `aps.alert{title,body}` + `aps.sound` + `aps.thread-id = kind` + 최상위에 `notification_id`, `kind`, `data`의 키들(4 KB 초과는 거부). 기기의 `push_env`에 따라 sandbox/production 게이트웨이. `BadDeviceToken`·`DeviceTokenNotForTopic`·`Unregistered`(410)·`ExpiredToken` → 무효화; 429·5xx·`Shutdown` → 재시도; 그 밖의 400(`BadTopic` 등) → 우리 잘못, 재시도 없이 실패.
+- FCM(`notify/fcm`): 서비스 계정 JSON(`client_email`, `private_key`, `project_id`, `token_uri`)으로 RS256 JWT를 만들어 `token_uri`에서 액세스 토큰을 받고(만료 2분 전까지 캐시; 401이면 한 번 새로 받아 재시도), `POST /v1/projects/{project}/messages:send`. `notification{title,body}` + `data`(전부 문자열 — FCM 규칙) + `android{priority: high, ttl, notification.tag = dedupe_key}`(같은 알림의 재전송이 화면에서 겹쳐 보이지 않게; `collapse_key`는 기기당 4개 제한이 있어 쓰지 않는다). `UNREGISTERED`·`NOT_FOUND`·`SENDER_ID_MISMATCH`·"registration token"을 탓하는 `INVALID_ARGUMENT` → 무효화; `UNAVAILABLE`·`INTERNAL`·`QUOTA_EXCEEDED` → 재시도.
+- 디스패처는 하나다(3절 불변식). 전송 도중 프로세스가 죽으면 그 행은 `pending`으로 남아 다음 틱에 다시 나간다 — **at-least-once**이고, collapse id / tag가 사용자에게 보이는 중복을 접는다.
+- 설정: `APNS_KEY_P8`·`APNS_KEY_ID`·`APNS_TEAM_ID`·`APNS_BUNDLE_ID` 넷은 함께 있어야 하고(하나만 있으면 시작 실패), 넷 다 없으면 iOS 전송을 건너뛴다는 경고만 남긴다. `FCM_SERVICE_ACCOUNT_JSON`도 같다. 앱이 붙기 전(지금)은 둘 다 비어 있어도 서버는 정상이다.
+
+기기 등록(`PUT /me/devices/{install_id}`)은 멱등 upsert다: 설치 id가 키, 토큰이 바뀌면 `invalidated_at`을 지우고, 같은 `(platform, push_token)`을 다른 설치가 들고 있으면(토큰을 유지한 재설치) 그쪽에서 먼저 떼어 낸다. iOS 토큰에는 `push_env`가 필수, Android에는 금지. 기기가 보고한 `timezone`은 IANA 이름인지 검증만 하고 `users.timezone`을 바꾸지는 않는다(드리프트 감지용).
 
 ### 5.5 아젠다
 
@@ -312,10 +328,11 @@ sequenceDiagram
 
 | 층 | 대상 | 방식 |
 |---|---|---|
-| 순수 단위 | `schedule`(펼치기·병합·충돌), `notify.Plan`, `syncer.NextInterval`·`Backoff`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
-| DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름, `syncer.Scheduler`(한 번씩만 집는지, 리스가 남지 않는지, 예산 여유에서 멈추는지) | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
+| 순수 단위 | `schedule`(펼치기·병합·충돌), `notify.Plan`(역할별 문구, 토글, 리드·지평선, 충돌, 다이제스트, 방해금지, 결정성), `i18n`(카탈로그 완전성·자리표시자 일치, 상대 날짜·기간), `syncer.NextInterval`·`Backoff`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
+| DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름, `syncer.Scheduler`(한 번씩만 집는지, 리스가 남지 않는지, 예산 여유에서 멈추는지), `notify.Hook`(실제 시간표 펼치기로 충돌, 취소→되살림), `notify.Dispatcher`(기기별 기록·무효화·재시도 간격·최종 실패·어댑터 없음), `api`의 기기·설정·이력 핸들러 | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
 | 엔진 시나리오 | `syncer.Engine` | `intra.Fixture`를 감싼 가짜 `Intra`(토큰 검사, 각본대로 refresh)와 기록용 `Notifier`로 DB 상태·이벤트를 검사: 첫 동기화 미러(골든 개수), 신규·재예약·취소·재예약 이벤트, 선제 refresh·401 refresh·refresh 일시 실패·`invalid_grant` 일시정지, 백오프 표와 회복, 잘린 목록에서 사라짐 처리 생략, 알림기 실패 시 롤백, 모르는 프로젝트 NULL. 실제 HTTP 경로는 `tools/fake-intra` + 빌드된 바이너리로 손으로 한 번 돌린다(로그인 → 동기화 → 행 확인) |
 | 계약 | `api` | 생성된 Go 클라이언트로 `httptest` 서버를 두드린다. 스펙과 구현이 어긋나면 컴파일이 안 된다 |
+| 제공자 어댑터 | `notify/apns`, `notify/fcm` | `httptest` 가짜 게이트웨이(APNs는 HTTP/2 + 공개키로 JWT 서명 검증, FCM은 토큰 엔드포인트 + 전송 엔드포인트)로 헤더·페이로드·에러 분류·토큰 캐시/갱신을 검사. 실물 전송은 앱이 붙을 때 한 번 |
 | 가혹 테스트 | 동기화·알림 불변식 | 무작위 응답 시퀀스 생성기(예약·취소·이동·슬롯 열기/닫기·API 실패를 뒤섞음)를 수천 회 돌리며 불변식 검사 |
 
 가혹 테스트의 불변식: `dedupe_key`는 유일하다(DB가 보장하지만 계획기가 같은 키를 다른 내용으로 내지 않는지), 취소된 평가에 `pending` 리마인더가 없다, 리마인더의 `scheduled_for < begin_at`, 창은 서로 겹치지 않는다, 평가마다 corrector 참여자는 최대 1, 어떤 실패 시퀀스 뒤에도 마지막 성공 동기화의 관찰 집합과 DB가 일치한다. 밤새 돌려 리포트를 남기는 식으로 쓰면 된다 — 실패 시퀀스는 시드로 재현된다.
@@ -334,7 +351,9 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 | 계획(순수)과 전송(부수효과) 분리 | 동기화 중 바로 푸시 | 계획은 테이블 테스트, 전송은 재시도 가능. |
 | at-least-once 전송 + collapse-id | exactly-once 시도 | 푸시는 중복이 손실보다 낫고, collapse-id가 화면 중복을 접는다. |
 | 아젠다 캐시 없음 | Redis/메모리 캐시 | 사용자당 수십 행. 측정 후에 넣어도 늦지 않다. |
-| 서버 문구는 메시지 카탈로그 + x/text 매처 | 언어별 Go 함수 | 4개 언어부터는 카탈로그가 짧고, 캠퍼스가 늘면 파일만 추가. |
+| 서버 문구는 메시지 카탈로그 + 자체 매처 | 언어별 Go 함수, `x/text` | 4개 언어 × 26키는 map 리터럴이 가장 짧고, 테스트가 네 언어의 완전성을 지킨다. |
+| APNs·FCM 어댑터를 표준 라이브러리로 | `sideshow/apns2`, `firebase-admin-go` | 필요한 건 JWT 서명과 HTTP 요청 하나. 벤더 의존성 수십 개를 피하고, 가짜 게이트웨이로 끝까지 테스트한다. |
+| 취소된 알림 행은 같은 키로 되살린다 | 새 키 발급 | 사라졌다 돌아온 평가의 리마인더가 조용히 없어지는 것이 최악의 실패다. |
 
 ## 13. 다음 단계 (구현 순서)
 
@@ -343,7 +362,7 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스). — 완료(6절).
 4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게). — 완료(5.1절). 실제 42 앱으로 브라우저 왕복 확인.
 5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절). 남은 것: 실제 계정으로 동기화 한 번(`msg=sync` 로그와 `evaluations`·`slots` 행 확인).
-6. `notify.Plan` → `Dispatch`(APNs 먼저, FCM 다음). `Plan`은 `syncer.Notifier`로 엔진의 트랜잭션 안에 붙는다.
+6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
 7. `schedule` + 아젠다·시간표·일정 API. 이 시점에 iOS 앱이 붙을 수 있다.
 8. `ics`, 데모 시드, 정리 작업.
 9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업.

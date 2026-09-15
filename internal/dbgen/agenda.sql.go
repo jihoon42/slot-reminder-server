@@ -11,7 +11,7 @@ import (
 )
 
 const listOpenSlotWindows = `-- name: ListOpenSlotWindows :many
-SELECT begin_at, end_at, chunk_count
+SELECT begin_at::timestamptz AS begin_at, end_at::timestamptz AS end_at, chunk_count::int AS chunk_count
 FROM open_slot_windows
 WHERE user_id = $1
   AND begin_at < $2
@@ -26,9 +26,9 @@ type ListOpenSlotWindowsParams struct {
 }
 
 type ListOpenSlotWindowsRow struct {
-	BeginAt    interface{} `json:"begin_at"`
-	EndAt      interface{} `json:"end_at"`
-	ChunkCount int64       `json:"chunk_count"`
+	BeginAt    time.Time `json:"begin_at"`
+	EndAt      time.Time `json:"end_at"`
+	ChunkCount int32     `json:"chunk_count"`
 }
 
 func (q *Queries) ListOpenSlotWindows(ctx context.Context, arg ListOpenSlotWindowsParams) ([]ListOpenSlotWindowsRow, error) {
@@ -192,9 +192,10 @@ SELECT ue.id,
        ue.cancelled_at,
        p.name AS project_name,
        p.slug AS project_slug,
-       (SELECT iu.login
-          FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
-         WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector')                 AS corrector_login,
+       -- '' when the intra hides the corrector (or none is assigned yet)
+       COALESCE((SELECT iu.login
+                   FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+                  WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector'), '')::text AS corrector_login,
        (SELECT array_agg(iu.login ORDER BY iu.login)
           FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
          WHERE ep.evaluation_id = ue.id AND ep.role = 'corrected')::text[]        AS corrected_logins

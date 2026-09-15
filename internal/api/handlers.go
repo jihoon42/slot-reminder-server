@@ -9,6 +9,7 @@ import (
 
 	"github.com/jihoon42/slot-reminder-server/internal/apigen"
 	"github.com/jihoon42/slot-reminder-server/internal/auth"
+	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
 )
 
 // handlers implements apigen.StrictServerInterface. Each method maps the
@@ -19,6 +20,7 @@ type handlers struct {
 	unimplemented
 
 	db      Pinger
+	q       *dbgen.Queries // nil only in tests without a database
 	version string
 	auth    Auth // nil when the server runs without 42 credentials
 	limiter *ipLimiter

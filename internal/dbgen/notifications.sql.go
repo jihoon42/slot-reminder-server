@@ -13,22 +13,44 @@ import (
 const cancelPendingForEvaluation = `-- name: CancelPendingForEvaluation :exec
 UPDATE notifications
 SET status = 'cancelled'
-WHERE evaluation_id = $1
+WHERE evaluation_id = $1::bigint
   AND status = 'pending'
   AND kind IN ('eval_reminder', 'conflict')
 `
 
 // When an evaluation is cancelled or moved, its unsent reminders go with it.
-func (q *Queries) CancelPendingForEvaluation(ctx context.Context, evaluationID *int64) error {
+func (q *Queries) CancelPendingForEvaluation(ctx context.Context, evaluationID int64) error {
 	_, err := q.db.Exec(ctx, cancelPendingForEvaluation, evaluationID)
 	return err
+}
+
+const deleteDevice = `-- name: DeleteDevice :execrows
+DELETE FROM devices
+WHERE user_id = $1
+  AND install_id = $2
+`
+
+type DeleteDeviceParams struct {
+	UserID    int64  `json:"user_id"`
+	InstallID string `json:"install_id"`
+}
+
+func (q *Queries) DeleteDevice(ctx context.Context, arg DeleteDeviceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDevice, arg.UserID, arg.InstallID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const enqueueNotification = `-- name: EnqueueNotification :one
 INSERT INTO notifications (user_id, kind, dedupe_key, evaluation_id, scheduled_for, title, body, data)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8)
-ON CONFLICT (dedupe_key) DO NOTHING
+ON CONFLICT (dedupe_key) DO UPDATE
+SET status = 'pending', scheduled_for = EXCLUDED.scheduled_for, title = EXCLUDED.title, body = EXCLUDED.body,
+    data = EXCLUDED.data, attempts = 0, last_error = NULL
+WHERE notifications.status = 'cancelled'
 RETURNING id
 `
 
@@ -43,7 +65,9 @@ type EnqueueNotificationParams struct {
 	Data         []byte    `json:"data"`
 }
 
-// At most one row per dedupe_key; returns NULL id when it already existed.
+// At most one row per dedupe_key. A row that was cancelled (its evaluation
+// vanished, then came back with the same time) is revived instead of being
+// lost; any other existing row is left alone and no id comes back (ErrNoRows).
 func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificationParams) (int64, error) {
 	row := q.db.QueryRow(ctx, enqueueNotification,
 		arg.UserID,
@@ -60,6 +84,28 @@ func (q *Queries) EnqueueNotification(ctx context.Context, arg EnqueueNotificati
 	return id, err
 }
 
+const getNotificationSettings = `-- name: GetNotificationSettings :one
+SELECT user_id, eval_reminder_leads, slot_reminder_leads, notify_eval_created, notify_eval_cancelled, notify_conflict, daily_digest_minute, quiet_hours_start_minute, quiet_hours_end_minute, updated_at FROM notification_settings WHERE user_id = $1
+`
+
+func (q *Queries) GetNotificationSettings(ctx context.Context, userID int64) (NotificationSetting, error) {
+	row := q.db.QueryRow(ctx, getNotificationSettings, userID)
+	var i NotificationSetting
+	err := row.Scan(
+		&i.UserID,
+		&i.EvalReminderLeads,
+		&i.SlotReminderLeads,
+		&i.NotifyEvalCreated,
+		&i.NotifyEvalCancelled,
+		&i.NotifyConflict,
+		&i.DailyDigestMinute,
+		&i.QuietHoursStartMinute,
+		&i.QuietHoursEndMinute,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const invalidateDeviceToken = `-- name: InvalidateDeviceToken :exec
 UPDATE devices SET invalidated_at = now() WHERE id = $1
 `
@@ -70,7 +116,7 @@ func (q *Queries) InvalidateDeviceToken(ctx context.Context, id int64) error {
 }
 
 const listDueNotifications = `-- name: ListDueNotifications :many
-SELECT n.id, n.user_id, n.kind, n.title, n.body, n.data, n.attempts
+SELECT n.id, n.user_id, n.kind, n.dedupe_key, n.evaluation_id, n.scheduled_for, n.title, n.body, n.data, n.attempts
 FROM notifications n
 WHERE n.status = 'pending'
   AND n.scheduled_for <= now()
@@ -79,13 +125,16 @@ LIMIT $1::int
 `
 
 type ListDueNotificationsRow struct {
-	ID       int64  `json:"id"`
-	UserID   int64  `json:"user_id"`
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	Data     []byte `json:"data"`
-	Attempts int32  `json:"attempts"`
+	ID           int64     `json:"id"`
+	UserID       int64     `json:"user_id"`
+	Kind         string    `json:"kind"`
+	DedupeKey    string    `json:"dedupe_key"`
+	EvaluationID *int64    `json:"evaluation_id"`
+	ScheduledFor time.Time `json:"scheduled_for"`
+	Title        string    `json:"title"`
+	Body         string    `json:"body"`
+	Data         []byte    `json:"data"`
+	Attempts     int32     `json:"attempts"`
 }
 
 // Single dispatcher: no lease column; run one dispatcher process.
@@ -102,6 +151,9 @@ func (q *Queries) ListDueNotifications(ctx context.Context, maxRows int32) ([]Li
 			&i.ID,
 			&i.UserID,
 			&i.Kind,
+			&i.DedupeKey,
+			&i.EvaluationID,
+			&i.ScheduledFor,
 			&i.Title,
 			&i.Body,
 			&i.Data,
@@ -278,4 +330,145 @@ func (q *Queries) RecordDelivery(ctx context.Context, arg RecordDeliveryParams) 
 		arg.Error,
 	)
 	return err
+}
+
+const releasePushToken = `-- name: ReleasePushToken :exec
+UPDATE devices
+SET push_token = NULL
+WHERE platform = $1
+  AND push_token = $2::text
+  AND install_id <> $3
+`
+
+type ReleasePushTokenParams struct {
+	Platform  string `json:"platform"`
+	PushToken string `json:"push_token"`
+	InstallID string `json:"install_id"`
+}
+
+// A push token belongs to one install; if another install still holds it
+// (reinstall that kept the token), take it away before the upsert below.
+func (q *Queries) ReleasePushToken(ctx context.Context, arg ReleasePushTokenParams) error {
+	_, err := q.db.Exec(ctx, releasePushToken, arg.Platform, arg.PushToken, arg.InstallID)
+	return err
+}
+
+const updateNotificationSettings = `-- name: UpdateNotificationSettings :one
+UPDATE notification_settings
+SET eval_reminder_leads      = $1::int[],
+    slot_reminder_leads      = $2::int[],
+    notify_eval_created      = $3,
+    notify_eval_cancelled    = $4,
+    notify_conflict          = $5,
+    daily_digest_minute      = $6::smallint,
+    quiet_hours_start_minute = $7::smallint,
+    quiet_hours_end_minute   = $8::smallint
+WHERE user_id = $9
+RETURNING user_id, eval_reminder_leads, slot_reminder_leads, notify_eval_created, notify_eval_cancelled, notify_conflict, daily_digest_minute, quiet_hours_start_minute, quiet_hours_end_minute, updated_at
+`
+
+type UpdateNotificationSettingsParams struct {
+	EvalReminderLeads     []int32 `json:"eval_reminder_leads"`
+	SlotReminderLeads     []int32 `json:"slot_reminder_leads"`
+	NotifyEvalCreated     bool    `json:"notify_eval_created"`
+	NotifyEvalCancelled   bool    `json:"notify_eval_cancelled"`
+	NotifyConflict        bool    `json:"notify_conflict"`
+	DailyDigestMinute     *int16  `json:"daily_digest_minute"`
+	QuietHoursStartMinute *int16  `json:"quiet_hours_start_minute"`
+	QuietHoursEndMinute   *int16  `json:"quiet_hours_end_minute"`
+	UserID                int64   `json:"user_id"`
+}
+
+// Full replacement (PUT /me/settings).
+func (q *Queries) UpdateNotificationSettings(ctx context.Context, arg UpdateNotificationSettingsParams) (NotificationSetting, error) {
+	row := q.db.QueryRow(ctx, updateNotificationSettings,
+		arg.EvalReminderLeads,
+		arg.SlotReminderLeads,
+		arg.NotifyEvalCreated,
+		arg.NotifyEvalCancelled,
+		arg.NotifyConflict,
+		arg.DailyDigestMinute,
+		arg.QuietHoursStartMinute,
+		arg.QuietHoursEndMinute,
+		arg.UserID,
+	)
+	var i NotificationSetting
+	err := row.Scan(
+		&i.UserID,
+		&i.EvalReminderLeads,
+		&i.SlotReminderLeads,
+		&i.NotifyEvalCreated,
+		&i.NotifyEvalCancelled,
+		&i.NotifyConflict,
+		&i.DailyDigestMinute,
+		&i.QuietHoursStartMinute,
+		&i.QuietHoursEndMinute,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertDevice = `-- name: UpsertDevice :one
+INSERT INTO devices (user_id, install_id, platform, push_token, push_env, push_enabled, app_version, os_version, timezone)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8, $9)
+ON CONFLICT (install_id) DO UPDATE
+SET user_id        = EXCLUDED.user_id,
+    platform       = EXCLUDED.platform,
+    push_token     = EXCLUDED.push_token,
+    push_env       = EXCLUDED.push_env,
+    push_enabled   = EXCLUDED.push_enabled,
+    app_version    = EXCLUDED.app_version,
+    os_version     = EXCLUDED.os_version,
+    timezone       = EXCLUDED.timezone,
+    last_seen_at   = now(),
+    invalidated_at = CASE WHEN devices.push_token IS DISTINCT FROM EXCLUDED.push_token THEN NULL
+                          ELSE devices.invalidated_at END
+RETURNING id, user_id, install_id, platform, push_token, push_env, push_enabled, app_version, os_version, timezone, created_at, updated_at, last_seen_at, invalidated_at
+`
+
+type UpsertDeviceParams struct {
+	UserID      int64   `json:"user_id"`
+	InstallID   string  `json:"install_id"`
+	Platform    string  `json:"platform"`
+	PushToken   *string `json:"push_token"`
+	PushEnv     *string `json:"push_env"`
+	PushEnabled bool    `json:"push_enabled"`
+	AppVersion  *string `json:"app_version"`
+	OsVersion   *string `json:"os_version"`
+	Timezone    *string `json:"timezone"`
+}
+
+// PUT /me/devices/{installId}: idempotent registration. A changed token
+// clears an earlier invalidation; the install follows whoever is logged in.
+func (q *Queries) UpsertDevice(ctx context.Context, arg UpsertDeviceParams) (Device, error) {
+	row := q.db.QueryRow(ctx, upsertDevice,
+		arg.UserID,
+		arg.InstallID,
+		arg.Platform,
+		arg.PushToken,
+		arg.PushEnv,
+		arg.PushEnabled,
+		arg.AppVersion,
+		arg.OsVersion,
+		arg.Timezone,
+	)
+	var i Device
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.InstallID,
+		&i.Platform,
+		&i.PushToken,
+		&i.PushEnv,
+		&i.PushEnabled,
+		&i.AppVersion,
+		&i.OsVersion,
+		&i.Timezone,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastSeenAt,
+		&i.InvalidatedAt,
+	)
+	return i, err
 }

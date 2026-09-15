@@ -12,12 +12,14 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/jihoon42/slot-reminder-server/internal/apigen"
+	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
 )
 
 // Deps is everything the handlers need. Interfaces keep the package testable
 // without a database.
 type Deps struct {
 	DB         Pinger
+	Queries    dbgen.DBTX // the pool; devices, settings and history are read and written through sqlc
 	Version    string
 	TrustProxy bool // honour X-Forwarded-For / X-Real-IP (only behind a reverse proxy)
 	Auth       Auth // nil when INTRA_CLIENT_ID etc. are not configured: login answers 503
@@ -44,6 +46,9 @@ func New(d Deps) http.Handler {
 	r.Get("/healthz", healthHandler(d.DB, d.Version)) // for load balancers and uptime checks; /v1/healthz is the spec's
 
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger}
+	if d.Queries != nil {
+		h.q = dbgen.New(d.Queries)
+	}
 	strict := apigen.NewStrictHandlerWithOptions(h, []apigen.StrictMiddlewareFunc{h.guard}, apigen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestErrorHandler,
 		ResponseErrorHandlerFunc: responseErrorHandler,

@@ -110,7 +110,7 @@ erDiagram
 
 **`notification_settings`** — 사용자당 한 줄, **가입 시 기본값으로 생성**(쿼리에서 INNER JOIN 가능). 리드 타임은 분 단위 배열: `eval_reminder_leads`(기본 `{1440,60,15}`), `slot_reminder_leads`(기본 `{30}` — "열어 둔 슬롯이 30분 뒤 시작하는데 아직 아무도 안 잡았다"는 대기 알림). 종류별 on/off, 일일 다이제스트 시각, 방해금지 시간대(현지 분, 자정 넘김 허용). `CHECK (0 < ALL (…))`로 0 이하 리드 타임을 막는다.
 
-**`notifications`** — 아웃박스이자 이력. 한 줄 = 한 사용자에게 가는 메시지 하나. **`dedupe_key UNIQUE`가 핵심**으로, 동기화가 같은 사실을 몇 번 관찰하든 같은 알림은 한 줄만 생긴다(`INSERT … ON CONFLICT (dedupe_key) DO NOTHING`). 제목/본문은 생성 시점에 `users.locale`로 렌더링해 저장한다(앱 내 알림 센터가 그대로 읽음). `data jsonb`는 딥링크 페이로드. `status ∈ {pending, sent, failed, cancelled}`, 부분 인덱스 `(scheduled_for) WHERE status='pending'`로 디스패처가 마감분만 훑는다.
+**`notifications`** — 아웃박스이자 이력. 한 줄 = 한 사용자에게 가는 메시지 하나. **`dedupe_key UNIQUE`가 핵심**으로, 동기화가 같은 사실을 몇 번 관찰하든 같은 알림은 한 줄만 생긴다(`INSERT … ON CONFLICT (dedupe_key) DO UPDATE … WHERE status = 'cancelled'`: 이미 있으면 아무것도 안 하되, 취소됐던 같은 키는 되살린다 — 사라졌다 돌아온 평가의 리마인더). 제목/본문은 생성 시점에 `users.locale`로 렌더링해 저장한다(앱 내 알림 센터가 그대로 읽음). `data jsonb`는 딥링크 페이로드. `status ∈ {pending, sent, failed, cancelled}`, 부분 인덱스 `(scheduled_for) WHERE status='pending'`로 디스패처가 마감분만 훑는다.
 
 **`notification_deliveries`** — 알림 × 기기 전송 기록. 어떤 토큰이 거절됐는지 추적해 `devices.invalidated_at`을 세팅하는 근거가 된다.
 

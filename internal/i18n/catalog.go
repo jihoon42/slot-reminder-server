@@ -1,0 +1,185 @@
+package i18n
+
+import "strings"
+
+// Message keys used by internal/notify. Every locale in Supported must have
+// every key (TestCatalogComplete). Placeholders are written {name}.
+const (
+	MsgEvalCreatedCorrectorTitle = "eval_created.corrector.title"
+	MsgEvalCreatedCorrectorBody  = "eval_created.corrector.body"
+	MsgEvalCreatedCorrectedTitle = "eval_created.corrected.title"
+	MsgEvalCreatedCorrectedBody  = "eval_created.corrected.body"
+	MsgEvalCancelledTitle        = "eval_cancelled.title"
+	MsgEvalCancelledBody         = "eval_cancelled.body"
+	MsgEvalRescheduledTitle      = "eval_rescheduled.title"
+	MsgEvalRescheduledBody       = "eval_rescheduled.body"
+	MsgEvalReminderTitle         = "eval_reminder.title"
+	MsgEvalReminderCorrectorBody = "eval_reminder.corrector.body"
+	MsgEvalReminderCorrectedBody = "eval_reminder.corrected.body"
+	MsgSlotReminderTitle         = "slot_reminder.title"
+	MsgSlotReminderBody          = "slot_reminder.body"
+	MsgConflictTitle             = "conflict.title"
+	MsgConflictEvalBody          = "conflict.eval.body"
+	MsgConflictWindowBody        = "conflict.window.body"
+	MsgDailyDigestTitle          = "daily_digest.title"
+	MsgDailyDigestSummary        = "daily_digest.summary"
+	MsgDailyDigestEvalLine       = "daily_digest.eval_line"
+	MsgDailyDigestWindowLine     = "daily_digest.window_line"
+	MsgIntraTokenInvalidTitle    = "intra_token_invalid.title"
+	MsgIntraTokenInvalidBody     = "intra_token_invalid.body"
+	MsgRoleCorrector             = "role.corrector"
+	MsgRoleCorrected             = "role.corrected"
+	MsgWhoHidden                 = "who.hidden"
+	MsgProjectUnknown            = "project.unknown"
+)
+
+// catalog: locale → key → template. Kept as plain strings on purpose: four
+// languages and ~25 keys do not justify a translation framework.
+var catalog = map[string]map[string]string{
+	"ko": {
+		MsgEvalCreatedCorrectorTitle: "평가 예약됨",
+		MsgEvalCreatedCorrectorBody:  "{when} · {project} — {who} 팀을 평가합니다",
+		MsgEvalCreatedCorrectedTitle: "평가 잡힘",
+		MsgEvalCreatedCorrectedBody:  "{when} · {project} — 평가자 {who}",
+		MsgEvalCancelledTitle:        "평가 취소됨",
+		MsgEvalCancelledBody:         "{when} · {project} 평가가 취소됐습니다",
+		MsgEvalRescheduledTitle:      "평가 시간 변경",
+		MsgEvalRescheduledBody:       "{project} 평가 시간이 바뀌었습니다: {prev} → {when}",
+		MsgEvalReminderTitle:         "{lead} 뒤 평가",
+		MsgEvalReminderCorrectorBody: "{when} · {project} — {who} 팀을 평가합니다",
+		MsgEvalReminderCorrectedBody: "{when} · {project} — 평가자 {who}",
+		MsgSlotReminderTitle:         "{lead} 뒤 열린 슬롯",
+		MsgSlotReminderBody:          "{when}에 시작하는 열린 슬롯({span})이 아직 예약되지 않았습니다",
+		MsgConflictTitle:             "일정 겹침",
+		MsgConflictEvalBody:          "{when} {project} 평가가 다른 일정과 겹칩니다: {titles}",
+		MsgConflictWindowBody:        "{when}에 열어 둔 슬롯이 다른 일정과 겹칩니다: {titles}",
+		MsgDailyDigestTitle:          "오늘 일정",
+		MsgDailyDigestSummary:        "평가 {evals}건 · 열린 슬롯 {windows}개",
+		MsgDailyDigestEvalLine:       "{clock} {project} ({role})",
+		MsgDailyDigestWindowLine:     "{clock} 열린 슬롯 ({span})",
+		MsgIntraTokenInvalidTitle:    "42 로그인 필요",
+		MsgIntraTokenInvalidBody:     "42 인트라 연결이 끊겼습니다. 앱을 열어 다시 로그인해 주세요.",
+		MsgRoleCorrector:             "평가자",
+		MsgRoleCorrected:             "피평가",
+		MsgWhoHidden:                 "미공개",
+		MsgProjectUnknown:            "평가",
+	},
+	"en": {
+		MsgEvalCreatedCorrectorTitle: "Evaluation booked",
+		MsgEvalCreatedCorrectorBody:  "{when} · {project} — you evaluate {who}",
+		MsgEvalCreatedCorrectedTitle: "Evaluation scheduled",
+		MsgEvalCreatedCorrectedBody:  "{when} · {project} — evaluator: {who}",
+		MsgEvalCancelledTitle:        "Evaluation cancelled",
+		MsgEvalCancelledBody:         "{when} · {project} was cancelled",
+		MsgEvalRescheduledTitle:      "Evaluation moved",
+		MsgEvalRescheduledBody:       "{project} moved: {prev} → {when}",
+		MsgEvalReminderTitle:         "Evaluation in {lead}",
+		MsgEvalReminderCorrectorBody: "{when} · {project} — you evaluate {who}",
+		MsgEvalReminderCorrectedBody: "{when} · {project} — evaluator: {who}",
+		MsgSlotReminderTitle:         "Open slot in {lead}",
+		MsgSlotReminderBody:          "Your open slot starting {when} ({span}) is still unbooked",
+		MsgConflictTitle:             "Schedule conflict",
+		MsgConflictEvalBody:          "{when} {project} overlaps: {titles}",
+		MsgConflictWindowBody:        "Your open slot at {when} overlaps: {titles}",
+		MsgDailyDigestTitle:          "Today",
+		MsgDailyDigestSummary:        "Evaluations: {evals} · Open slots: {windows}",
+		MsgDailyDigestEvalLine:       "{clock} {project} ({role})",
+		MsgDailyDigestWindowLine:     "{clock} open slot ({span})",
+		MsgIntraTokenInvalidTitle:    "42 login needed",
+		MsgIntraTokenInvalidBody:     "The connection to the 42 intra was lost. Open the app and log in again.",
+		MsgRoleCorrector:             "evaluator",
+		MsgRoleCorrected:             "evaluated",
+		MsgWhoHidden:                 "hidden",
+		MsgProjectUnknown:            "evaluation",
+	},
+	"fr": {
+		MsgEvalCreatedCorrectorTitle: "Évaluation réservée",
+		MsgEvalCreatedCorrectorBody:  "{when} · {project} — vous évaluez {who}",
+		MsgEvalCreatedCorrectedTitle: "Évaluation planifiée",
+		MsgEvalCreatedCorrectedBody:  "{when} · {project} — évaluateur : {who}",
+		MsgEvalCancelledTitle:        "Évaluation annulée",
+		MsgEvalCancelledBody:         "{when} · {project} a été annulée",
+		MsgEvalRescheduledTitle:      "Évaluation déplacée",
+		MsgEvalRescheduledBody:       "{project} déplacée : {prev} → {when}",
+		MsgEvalReminderTitle:         "Évaluation dans {lead}",
+		MsgEvalReminderCorrectorBody: "{when} · {project} — vous évaluez {who}",
+		MsgEvalReminderCorrectedBody: "{when} · {project} — évaluateur : {who}",
+		MsgSlotReminderTitle:         "Créneau ouvert dans {lead}",
+		MsgSlotReminderBody:          "Votre créneau ouvert à partir de {when} ({span}) n'est toujours pas réservé",
+		MsgConflictTitle:             "Conflit d'horaire",
+		MsgConflictEvalBody:          "{when} {project} chevauche : {titles}",
+		MsgConflictWindowBody:        "Votre créneau ouvert à {when} chevauche : {titles}",
+		MsgDailyDigestTitle:          "Aujourd'hui",
+		MsgDailyDigestSummary:        "Évaluations : {evals} · Créneaux ouverts : {windows}",
+		MsgDailyDigestEvalLine:       "{clock} {project} ({role})",
+		MsgDailyDigestWindowLine:     "{clock} créneau ouvert ({span})",
+		MsgIntraTokenInvalidTitle:    "Connexion 42 requise",
+		MsgIntraTokenInvalidBody:     "La connexion à l'intra 42 a été perdue. Ouvrez l'application et reconnectez-vous.",
+		MsgRoleCorrector:             "évaluateur",
+		MsgRoleCorrected:             "évalué",
+		MsgWhoHidden:                 "masqué",
+		MsgProjectUnknown:            "évaluation",
+	},
+	"pt": {
+		MsgEvalCreatedCorrectorTitle: "Avaliação marcada",
+		MsgEvalCreatedCorrectorBody:  "{when} · {project} — você avalia {who}",
+		MsgEvalCreatedCorrectedTitle: "Avaliação agendada",
+		MsgEvalCreatedCorrectedBody:  "{when} · {project} — avaliador: {who}",
+		MsgEvalCancelledTitle:        "Avaliação cancelada",
+		MsgEvalCancelledBody:         "{when} · {project} foi cancelada",
+		MsgEvalRescheduledTitle:      "Avaliação remarcada",
+		MsgEvalRescheduledBody:       "{project} remarcada: {prev} → {when}",
+		MsgEvalReminderTitle:         "Avaliação em {lead}",
+		MsgEvalReminderCorrectorBody: "{when} · {project} — você avalia {who}",
+		MsgEvalReminderCorrectedBody: "{when} · {project} — avaliador: {who}",
+		MsgSlotReminderTitle:         "Slot aberto em {lead}",
+		MsgSlotReminderBody:          "Seu slot aberto a partir de {when} ({span}) ainda não foi reservado",
+		MsgConflictTitle:             "Conflito de horário",
+		MsgConflictEvalBody:          "{when} {project} coincide com: {titles}",
+		MsgConflictWindowBody:        "Seu slot aberto às {when} coincide com: {titles}",
+		MsgDailyDigestTitle:          "Hoje",
+		MsgDailyDigestSummary:        "Avaliações: {evals} · Slots abertos: {windows}",
+		MsgDailyDigestEvalLine:       "{clock} {project} ({role})",
+		MsgDailyDigestWindowLine:     "{clock} slot aberto ({span})",
+		MsgIntraTokenInvalidTitle:    "Login na 42 necessário",
+		MsgIntraTokenInvalidBody:     "A conexão com a intra da 42 foi perdida. Abra o app e faça login novamente.",
+		MsgRoleCorrector:             "avaliador",
+		MsgRoleCorrected:             "avaliado",
+		MsgWhoHidden:                 "oculto",
+		MsgProjectUnknown:            "avaliação",
+	},
+}
+
+// Args are the placeholder values for one message.
+type Args map[string]string
+
+// T renders key for locale, substituting {name} placeholders from args. An
+// unsupported locale falls back to Default; an unknown key renders as the key
+// itself so a mistake is visible rather than silent.
+func T(locale, key string, args Args) string {
+	msgs, ok := catalog[locale]
+	if !ok {
+		msgs = catalog[Default]
+	}
+	tmpl, ok := msgs[key]
+	if !ok {
+		return key
+	}
+	if len(args) == 0 {
+		return tmpl
+	}
+	pairs := make([]string, 0, 2*len(args))
+	for k, v := range args {
+		pairs = append(pairs, "{"+k+"}", v)
+	}
+	return strings.NewReplacer(pairs...).Replace(tmpl)
+}
+
+// Keys lists every message key (for completeness tests).
+func Keys() []string {
+	out := make([]string, 0, len(catalog[Default]))
+	for k := range catalog[Default] {
+		out = append(out, k)
+	}
+	return out
+}

@@ -48,10 +48,6 @@ func (unimplemented) GetFeedCalendar(context.Context, apigen.GetFeedCalendarRequ
 	return nil, errNotImplemented
 }
 
-func (unimplemented) GetNotificationSettings(context.Context, apigen.GetNotificationSettingsRequestObject) (apigen.GetNotificationSettingsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) GetSyncStatus(context.Context, apigen.GetSyncStatusRequestObject) (apigen.GetSyncStatusResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -72,19 +68,11 @@ func (unimplemented) ListFeeds(context.Context, apigen.ListFeedsRequestObject) (
 	return nil, errNotImplemented
 }
 
-func (unimplemented) ListNotifications(context.Context, apigen.ListNotificationsRequestObject) (apigen.ListNotificationsResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) ListSlotWindows(context.Context, apigen.ListSlotWindowsRequestObject) (apigen.ListSlotWindowsResponseObject, error) {
 	return nil, errNotImplemented
 }
 
 func (unimplemented) ListTimetables(context.Context, apigen.ListTimetablesRequestObject) (apigen.ListTimetablesResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (unimplemented) RegisterDevice(context.Context, apigen.RegisterDeviceRequestObject) (apigen.RegisterDeviceResponseObject, error) {
 	return nil, errNotImplemented
 }
 
@@ -100,15 +88,7 @@ func (unimplemented) RevokeFeed(context.Context, apigen.RevokeFeedRequestObject)
 	return nil, errNotImplemented
 }
 
-func (unimplemented) UnregisterDevice(context.Context, apigen.UnregisterDeviceRequestObject) (apigen.UnregisterDeviceResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) UpdateEvent(context.Context, apigen.UpdateEventRequestObject) (apigen.UpdateEventResponseObject, error) {
-	return nil, errNotImplemented
-}
-
-func (unimplemented) UpdateNotificationSettings(context.Context, apigen.UpdateNotificationSettingsRequestObject) (apigen.UpdateNotificationSettingsResponseObject, error) {
 	return nil, errNotImplemented
 }
 
