@@ -152,7 +152,7 @@ docker compose start app && docker compose ps
 ## 7. 경보
 
 - `check-sync.sh`를 10분마다: `crontab -e` → `MAILTO=you@example.com` 줄과 `*/10 * * * * /home/azureuser/slotreminder/check-sync.sh`. 메일 대신 웹훅이면 `… || curl -s -X POST <webhook> -d "slotreminder: $(…)"`처럼 감싼다. 검사 내용: `https://<DOMAIN>/healthz` 200, `docker compose ps`의 컨테이너 전부 healthy(migrate 제외), `sync_states`에 `next_sync_at`이 10분 이상 지난 행이 없음(architecture §10).
-- 밖에서 한 번 더: UptimeRobot 같은 무료 감시로 `https://api.<도메인>/healthz` 5분 간격(선택).
+- 밖에서 한 번 더: UptimeRobot 같은 무료 감시로 `https://api.<도메인>/healthz` 5분 간격(선택). `/healthz`는 GET·HEAD 모두 200(UptimeRobot 기본 HEAD).
 - 디스크: 덤프는 사용자 수백 명이어도 수 MB, 로그는 daemon.json으로 회전. 가끔 `df -h`, `docker system prune -f`(옛 이미지 정리).
 
 ## 8. 데모 계정 (심사 제출 전)
