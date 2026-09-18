@@ -87,6 +87,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 6. **데모 로그인 `demo`**: 실제 42 사용자의 로그인이 `demo`면 동기화가 `intra_users.login` UNIQUE에 걸린다(합성 동료는 `demo_*`라 안전). 42에 그런 계정이 있다고 확인되면 시드의 로그인을 바꾼다(`internal/demo.Login`, auth 테스트).
 7. **ICS를 실제 캘린더 앱에서**: 렌더링은 RFC 5545 규칙대로 테스트됐지만 iOS 캘린더·Google Calendar 구독은 공개 URL이 생기는 배포 뒤에 한 번 눌러 본다(취소 평가의 `STATUS:CANCELLED` 표시 방식이 앱마다 다르다).
 8. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
+9. **시각 직렬화 형식이 두 가지**(2026-09-18, iOS 2단계에서 발견): Go의 `time.Time`은 소수점 초가 0이면 `2026-09-18T10:00:00Z`, 아니면 `…:00.123456Z`로 내보낸다. 생성된 Swift 클라이언트의 기본 디코더는 한 형식만 받아 iOS는 관대한 RFC 3339 디코더를 넣어 막았다(`Packages/APIClient`). 서버가 **항상 초 단위로 잘라 한 형식만** 내도록 고치는 게 맞다(슬롯 청크가 15분 단위라 초 이하는 정보가 없다) — 응답 직렬화에서 `Truncate(time.Second)`, `api/openapi.yaml`의 `date-time` 설명에 "UTC, 초 단위, 소수점 없음" 명시, 스펙 범프 없이 가능. Kotlin 클라이언트를 만들기 전에.
+10. **`HEAD /healthz` 200**(`fix-healthz-head`, 2026-09-15): UptimeRobot 등 HEAD로 찌르는 감시용. 브랜치는 푸시돼 있고, 2026-09-18 로컬 기준으로 PR·머지·이미지 재배포가 남았다(§7 uptime 항목과 짝). 머지됐으면 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
