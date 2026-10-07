@@ -102,7 +102,7 @@ internal/
   syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 (`sync`는 표준 라이브러리 이름이라 `syncer`)
   worker/      백그라운드 루프 조립: 디스패처·정리 작업은 항상, 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
   cleanup/     하루 1회 정리 작업: 오래된 슬롯·알림·로그인 코드·세션·폐기 피드 삭제 (10절)
-  schedule/    아젠다 병합(`Merge`)과 충돌 계산(`Conflicts`) — 순수 함수. 시간표 펼치기는 DB 쿼리가 한다(data-model.md §4)
+  schedule/    아젠다 병합(`Merge`)과 충돌 계산(`Conflicts`; 판정 규칙 `Collides`는 notify도 쓴다) — 순수 함수. 시간표 펼치기는 DB 쿼리가 한다(data-model.md §4)
   notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록)
   notify/apns  APNs HTTP/2 + 토큰(.p8, ES256 JWT) 인증 어댑터 — 표준 라이브러리만
   notify/fcm   FCM HTTP v1 + 서비스 계정(RS256 JWT → 액세스 토큰) 어댑터 — 표준 라이브러리만
@@ -119,7 +119,7 @@ internal/
 api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
 worker ─▶ syncer, notify, notify/apns, notify/fcm, cleanup, intra, config, store
 syncer ─▶ intra, dbgen, store   (알림기는 `syncer.Notifier` 인터페이스; 구현은 notify.Hook)
-notify ─▶ syncer(Result·Event 타입), i18n, dbgen
+notify ─▶ syncer(Result·Event 타입), schedule(충돌 판정 `Collides`), i18n, dbgen
 notify/apns, notify/fcm ─▶ notify(Target·Message·PushError 타입)
 auth ─▶ intra(OAuth 교환·/v2/me), dbgen, store
 ics ─▶ schedule(값 타입), i18n   (DB·시계 없음)
@@ -223,7 +223,7 @@ sequenceDiagram
 | `eval_rescheduled` | 이벤트, 두 토글 중 하나라도 켜짐 | now |
 | `eval_reminder` × 리드 | 예정 평가(취소 안 됨, **7일 이내**)마다, `begin - lead > now` | `begin - lead` |
 | `slot_reminder` × 리드 | 열린 창(**48시간 이내**)마다, `begin - lead > now` | `begin - lead` |
-| `conflict` | `notify_conflict`, 평가(7일)/창(48시간)이 수업·일정과 겹침(반개구간 `[a,b)` 교차; 같은 제목은 한 번) | now (방해금지 적용) |
+| `conflict` | `notify_conflict`, 평가(7일)/창(48시간)이 수업·일정과 겹침(`schedule.Collides`: 반개구간 `[a,b)` 교차, 종일 일정 제외; 같은 제목은 한 번) | now (방해금지 적용) |
 | `daily_digest` | 설정됨, **보낼 시각까지 90분 이내**일 때만 만들고, 그날 평가·창이 하나도 없으면 만들지 않는다 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
 | `intra_token_invalid` | 이벤트 | now (방해금지 적용) |
 
@@ -255,7 +255,7 @@ sequenceDiagram
 
 ### 5.5 아젠다
 
-`GET /me/agenda?from&to`(반개구간 `[from, to)`, 최대 62일)는 네 쿼리를 돌리고 `schedule.Merge`가 합친다: `ListTimetableOccurrences` → `ClassOccurrence`, `ListPersonalEvents` → `PersonalEvent`, `ListUserEvaluations` → `Evaluation`, `ListOpenSlotWindows` → `SlotWindow`. `schedule.Conflicts`가 평가·창마다 겹치는 수업·일정을 붙인다(반개구간 교차 — 10:00–11:00과 11:00–12:00은 겹치지 않는다). 정렬은 시작 시각 → 종류(수업, 일정, 평가, 창) → id로 결정적이다. 시간표 펼치기는 DB(`ListTimetableOccurrences`, 사용자 시간대의 날짜 단위)가 하고, 핸들러는 `[from, to)`가 닿는 현지 날짜 범위를 넘긴 뒤 `Merge`가 순간 단위로 잘라 낸다. 캐시는 두지 않는다 — 사용자당 수십 행이고, 위젯이 15분마다 부르는 정도다. 응답에 `last_sync_at`(`sync_states.last_success_at`; 데모 계정은 null)을 실어 앱이 "n분 전 기준"을 보여 준다. `GET /me/evaluations`(취소 포함 옵션)와 `GET /me/slots/windows`는 같은 재료의 부분집합이고 충돌도 같이 붙는다. 평가의 `status`는 `cancelled_at`/`filled_at`에서 파생(`cancelled` > `completed` > `scheduled`), `corrector_login`은 미공개면 null, `project`는 조회가 끝난 뒤에만 채워진다.
+`GET /me/agenda?from&to`(반개구간 `[from, to)`, 최대 62일)는 네 쿼리를 돌리고 `schedule.Merge`가 합친다: `ListTimetableOccurrences` → `ClassOccurrence`, `ListPersonalEvents` → `PersonalEvent`, `ListUserEvaluations` → `Evaluation`, `ListOpenSlotWindows` → `SlotWindow`. `schedule.Conflicts`가 평가·창마다 겹치는 수업·일정을 붙인다(반개구간 교차 — 10:00–11:00과 11:00–12:00은 겹치지 않는다). 종일 일정은 충돌·충돌 알림에서 제외한다(아젠다·ICS에는 그대로 나온다; data-model.md §6) — 판정은 `schedule.Collides` 하나를 `Conflicts`와 `notify.Plan`이 같이 쓴다. 정렬은 시작 시각 → 종류(수업, 일정, 평가, 창) → id로 결정적이다. 시간표 펼치기는 DB(`ListTimetableOccurrences`, 사용자 시간대의 날짜 단위)가 하고, 핸들러는 `[from, to)`가 닿는 현지 날짜 범위를 넘긴 뒤 `Merge`가 순간 단위로 잘라 낸다. 캐시는 두지 않는다 — 사용자당 수십 행이고, 위젯이 15분마다 부르는 정도다. 응답에 `last_sync_at`(`sync_states.last_success_at`; 데모 계정은 null)을 실어 앱이 "n분 전 기준"을 보여 준다. `GET /me/evaluations`(취소 포함 옵션)와 `GET /me/slots/windows`는 같은 재료의 부분집합이고 충돌도 같이 붙는다. 평가의 `status`는 `cancelled_at`/`filled_at`에서 파생(`cancelled` > `completed` > `scheduled`), `corrector_login`은 미공개면 null, `project`는 조회가 끝난 뒤에만 채워진다.
 
 시간표 API(`/me/timetables…`)는 sqlc 쿼리 위의 얇은 핸들러다. 규칙: 세트(`timetables`)는 이름·기간, 과목(`timetable_items`)은 제목·색·장소·메모 + 칸 1~14개, 칸은 요일·현지 분. `POST …/items`와 `PUT …/items/{id}`는 **한 트랜잭션**에서 과목을 쓰고 칸을 전부 지운 뒤 다시 넣는다 — 칸을 옮겨도 자기 옛 자리와 부딪히지 않고, 하나라도 겹치면(`EXCLUDE` 위반, SQLSTATE `23P01`) 전체가 롤백되고 409 `overlap`이 돌아간다. PATCH는 스펙의 입력 스키마가 필수 필드를 다 요구하므로 전체 교체다. 일정(`/me/events`)도 같은 식이고, `all_day`면 사용자 시간대의 자정 경계인지 검증한다(앱이 계산해 보낸다, data-model.md §4). 동기화 상태(`GET/POST /me/sync`)는 `sync_states`를 그대로 비추고, `POST`는 `RequestSyncNow`(60초 안에 돈 적 있으면 안 당김)의 결과로 `requested`를 채우며, 일시정지면 409 `sync_paused`, 데모 계정(행 없음)은 404다.
 

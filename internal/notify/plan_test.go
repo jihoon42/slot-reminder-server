@@ -251,6 +251,48 @@ func TestConflicts(t *testing.T) {
 	}
 }
 
+func TestConflictsLeaveOutAllDayEvents(t *testing.T) {
+	eval := now.Add(4 * time.Hour) // today 14:00–15:00
+	w := now.Add(26 * time.Hour)   // tomorrow 12:00–14:00
+	// Local midnight n days from today: the bounds of an all-day event.
+	day := func(n int) time.Time { return time.Date(2026, 9, 15+n, 0, 0, 0, 0, seoul) }
+	const evalBody, windowBody = "오늘 14:00 cub3d 평가가 다른 일정과 겹칩니다: ", "내일 12:00에 열어 둔 슬롯이 다른 일정과 겹칩니다: "
+	cases := []struct {
+		name string
+		busy []Busy
+		want []string // conflict notice bodies
+	}{
+		{"all-day today and tomorrow", []Busy{
+			{Title: "휴가", StartsAt: day(0), EndsAt: day(1), AllDay: true},
+			{Title: "워크숍", StartsAt: day(1), EndsAt: day(2), AllDay: true},
+		}, nil},
+		{"all-day over several days", []Busy{{Title: "추석 연휴", StartsAt: day(-1), EndsAt: day(3), AllDay: true}}, nil},
+		{"the same days as timed events", []Busy{
+			{Title: "휴가", StartsAt: day(0), EndsAt: day(1)},
+			{Title: "워크숍", StartsAt: day(1), EndsAt: day(2)},
+		}, []string{evalBody + "휴가", windowBody + "워크숍"}},
+		{"several days as a timed event", []Busy{{Title: "추석 연휴", StartsAt: day(-1), EndsAt: day(3)}},
+			[]string{evalBody + "추석 연휴", windowBody + "추석 연휴"}},
+		{"next to a class, only the class is named", []Busy{
+			{Title: "휴가", StartsAt: day(0), EndsAt: day(1), AllDay: true},
+			{Title: "운영체제", StartsAt: eval, EndsAt: eval.Add(time.Hour)},
+		}, []string{evalBody + "운영체제"}},
+	}
+	for _, c := range cases {
+		in := baseInput()
+		in.Evaluations = []Evaluation{{ID: 1, Role: RoleCorrected, BeginAt: eval, EndAt: eval.Add(time.Hour), Project: "cub3d", Corrector: "z"}}
+		in.Windows = []Window{{BeginAt: w, EndAt: w.Add(2 * time.Hour), Chunks: 8}}
+		in.Busy = c.busy
+		var got []string
+		for _, cand := range find(t, Plan(in), KindConflict) {
+			got = append(got, cand.Body)
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: conflict notices %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 func TestDailyDigest(t *testing.T) {
 	in := baseInput()
 	in.Settings.DailyDigestMinute = minute(10*60 + 30) // 10:30, in 30 minutes

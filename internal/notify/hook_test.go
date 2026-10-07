@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,6 +175,53 @@ func TestHookCancelsRemindersAndRevivesThem(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("created notices: %d", n)
+	}
+}
+
+// The all-day flag reaches the planner: all-day events under the
+// evaluation and the window plan no conflict notice, a timed event does.
+func TestHookLeavesAllDayEventsOutOfConflicts(t *testing.T) {
+	h := newHookHarness(t)
+	ctx := context.Background()
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, stmt, args...); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	// Drop the harness's class and dentist; put one all-day event on the
+	// evaluation's local day and one spanning three days from it (which
+	// covers tomorrow's window).
+	exec(`DELETE FROM timetable_item_times`)
+	exec(`DELETE FROM personal_events`)
+	le := h.eval.In(mustZone("Asia/Seoul"))
+	day := time.Date(le.Year(), le.Month(), le.Day(), 0, 0, 0, 0, le.Location())
+	exec(`INSERT INTO personal_events (user_id, title, starts_at, ends_at, all_day) VALUES (100001, '휴가', $1, $2, true), (100001, '추석 연휴', $1, $3, true)`,
+		day, day.AddDate(0, 0, 1), day.AddDate(0, 0, 3))
+	h.afterSync(syncer.Event{Kind: syncer.EvaluationCreated, EvaluationID: 9000001, Role: intra.RoleCorrected, BeginAt: h.eval})
+	got := h.rows()
+	for k := range got {
+		if strings.HasPrefix(k, "conflict:") {
+			t.Errorf("conflict notice over all-day events: %s", k)
+		}
+	}
+	if got["slot_reminder:u100001:t"+itoa(h.eval.Add(24*time.Hour).Unix())+":l30"] != "pending" {
+		t.Errorf("the window was not planned at all: %v", got)
+	}
+
+	// A timed event at the evaluation's time is a conflict, named alone.
+	exec(`INSERT INTO personal_events (user_id, title, starts_at, ends_at) VALUES (100001, '면접', $1, $2)`, h.eval, h.eval.Add(30*time.Minute))
+	h.afterSync()
+	key := "conflict:u100001:e9000001:t" + itoa(h.eval.Unix())
+	if got := h.rows(); got[key] != "pending" || got["conflict:u100001:w"+itoa(h.eval.Add(24*time.Hour).Unix())] != "" {
+		t.Errorf("after the timed event: %v", got)
+	}
+	var body string
+	if err := h.pool.QueryRow(ctx, `SELECT body FROM notifications WHERE dedupe_key = $1`, key).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(body, ": 면접") {
+		t.Errorf("conflict body: %q", body)
 	}
 }
 

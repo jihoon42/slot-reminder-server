@@ -188,6 +188,8 @@ erDiagram
 | `daily_digest` | 설정된 현지 시각 | 사용자 | `daily_digest:u{user}:d{YYYY-MM-DD}` |
 | `intra_token_invalid` | 리프레시 실패 | 사용자 | `intra_token_invalid:u{user}:d{YYYY-MM-DD}` |
 
+**종일 일정(`all_day`)은 충돌·충돌 알림에서 제외한다**(2026-10-07): 하루 중 언제인지 모르는 메모 성격이고 Google·Outlook도 종일을 기본 free로 본다. 정말 자리를 비우는 날은 시각 일정으로 넣는다. 종일 일정 자체는 아젠다·ICS에 그대로 나가고 `conflicts`에서만 빠진다 — 판정은 아젠다와 `conflict` 알림이 같은 함수(`schedule.Collides`)를 쓴다.
+
 키에 `begin_epoch`를 넣는 이유: 시각이 바뀌면 이미 보낸 24시간 전 알림과 무관하게 새 시각 기준 알림이 다시 나가야 하고, 옛 시각의 미발송 알림은 `CancelPendingForEvaluation`으로 취소된다. 창(`slot_reminder`)은 42 슬롯 id가 아니라 창의 시작 시각으로 식별한다 — 청크 id는 인트라에서 슬롯을 열었다 닫으면 바뀌지만 "목요일 14시 창"이라는 사실은 같기 때문이다.
 
 방해금지 시간대에 걸린 `scheduled_for`는 생성 시점에 시간대 끝으로 미룬다(리마인더는 예외 — 평가 15분 전 알림을 아침으로 미루면 의미가 없다). 디스패처는 **하나의 프로세스**로 돌리고(`ListDueNotifications`에 리스 컬럼이 없는 이유), 전송 실패는 `MarkNotificationFailed`가 `attempts`를 올리며 재시도하다 상한에서 `failed`로 마감한다.
@@ -203,7 +205,7 @@ erDiagram
 | 평가 | `ListUserEvaluations(user, from, to, include_cancelled)` | 역할, 과제명, 상대 로그인 포함 |
 | 열린 슬롯 창 | `ListOpenSlotWindows(user, from, to)` | 뷰 |
 
-충돌 감지는 같은 재료로 `tstzrange(a) && tstzrange(b)`를 돌리면 된다(테스트 스크립트에 예시). 결과를 테이블로 저장하지 않는다 — 알림 중복은 `dedupe_key`가 막고, 화면은 그때그때 계산해도 사용자당 수십 줄이다.
+충돌 감지는 같은 재료로 `tstzrange(a) && tstzrange(b)`를 돌리면 된다(종일 일정은 빼고 — §6; 테스트 스크립트에 예시). 결과를 테이블로 저장하지 않는다 — 알림 중복은 `dedupe_key`가 막고, 화면은 그때그때 계산해도 사용자당 수십 줄이다.
 
 ## 8. 설계 결정 요약
 

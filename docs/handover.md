@@ -89,6 +89,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 8. **`govulncheck`가 CI를 빨갛게 만들면**: 대개 표준 라이브러리 취약점이 새 Go 패치에서 고쳐진 경우다(2026-09-15에 1.26.0으로 돌던 CI가 그렇게 걸렸다 — `Fixed in go1.26.6`). CI·Dockerfile·`vm-go.sh`는 모두 "1.26의 최신 패치"를 쓰므로 보통은 재실행이면 되고, 1.26 계열 자체가 지원 종료(1.28 출시 뒤)되면 `ci.yml`의 `go-version`, `Dockerfile`의 `golang:1.26`, `go.mod`의 `go` 줄을 다음 계열로 올린다. 이미지를 새로 만들어 배포해야 실제 서버도 패치된다(`docker compose pull && up -d`).
 9. **시각 직렬화 형식이 두 가지**(2026-09-18, iOS 2단계에서 발견): Go의 `time.Time`은 소수점 초가 0이면 `2026-09-18T10:00:00Z`, 아니면 `…:00.123456Z`로 내보낸다. 생성된 Swift 클라이언트의 기본 디코더는 한 형식만 받아 iOS는 관대한 RFC 3339 디코더를 넣어 막았다(`Packages/APIClient`). 서버가 **항상 초 단위로 잘라 한 형식만** 내도록 고치는 게 맞다(슬롯 청크가 15분 단위라 초 이하는 정보가 없다) — 응답 직렬화에서 `Truncate(time.Second)`, `api/openapi.yaml`의 `date-time` 설명에 "UTC, 초 단위, 소수점 없음" 명시, 스펙 범프 없이 가능. Kotlin 클라이언트를 만들기 전에.
 10. **문자열 길이를 바이트로 셌다**(`fix-length-runes`, 2026-10-07): 시간표 이름·항목 제목/장소/메모·칸 장소·일정 제목/장소/메모의 `maxLength`를 Go `len()`(UTF-8 바이트)으로 검사해 한글은 제목 67자·이름 34자·메모 667자부터 400이 났다(스펙과 iOS는 글자 = 코드 포인트). `internal/api/timetables.go`의 `runeLen`(`utf8.RuneCountInString`) 하나로 모으고 한글 경계 테스트(`TestStringLimitsCountCharacters`)를 넣었다. 머지 뒤 이미지 재배포(`docker compose pull && docker compose up -d`)까지 끝나면 이 항목을 지운다.
+11. **42 이벤트·시험이 앱에 안 보인다**(2026-10-07 발견): 서버는 평가·슬롯만 미러링해서, 사용자가 구독한 인트라 이벤트(예: 42 Central 온라인 밋업)와 시험이 아젠다·ICS에 없다. 계획은 `docs/roadmap.md` §2 — 먼저 `tools/intra-probe`로 `/v2/users/:id/events`(와 시험 리소스)가 앱 scope로 열리는지, 시험이 events에 포함되는지 확인한다.
 
 ## 7. 다음 단계 체크리스트
 

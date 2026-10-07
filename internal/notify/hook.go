@@ -105,7 +105,7 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 			return Input{}, fmt.Errorf("notify: personal events: %w", err)
 		}
 		for _, e := range events {
-			in.Busy = append(in.Busy, Busy{Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt})
+			in.Busy = append(in.Busy, Busy{Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt, AllDay: e.AllDay})
 		}
 	}
 	return in, nil

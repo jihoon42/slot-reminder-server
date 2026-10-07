@@ -77,6 +77,62 @@ func TestConflictsUseHalfOpenIntervals(t *testing.T) {
 	}
 }
 
+func TestCollides(t *testing.T) {
+	// Against an evaluation at 14:00–14:30.
+	cases := []struct {
+		name       string
+		start, end time.Time
+		allDay     bool
+		want       bool
+	}{
+		{"timed, overlapping", at(13, 0), at(14, 15), false, true},
+		{"timed, back to back", at(13, 0), at(14, 0), false, false},
+		{"timed, the whole day", at(0, 0), at(24, 0), false, true},
+		{"all-day", at(0, 0), at(24, 0), true, false},
+		{"all-day, several days", at(-24, 0), at(48, 0), true, false},
+	}
+	for _, c := range cases {
+		if got := Collides(c.start, c.end, c.allDay, at(14, 0), at(14, 30)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAllDayEventsStayInTheAgendaWithoutConflicts(t *testing.T) {
+	evals := []Evaluation{{ID: 1, Role: "corrected", BeginAt: at(14, 0), EndAt: at(14, 30)}}
+	windows := []Window{{BeginAt: at(16, 0), EndAt: at(18, 0), ChunkCount: 8}}
+	cases := []struct {
+		name  string
+		event Event
+		want  int // conflicts on the evaluation and on the window
+	}{
+		{"all-day", Event{ID: 20, Title: "휴가", StartsAt: at(0, 0), EndsAt: at(24, 0), AllDay: true}, 0},
+		{"all-day, several days", Event{ID: 21, Title: "추석 연휴", StartsAt: at(-24, 0), EndsAt: at(48, 0), AllDay: true}, 0},
+		{"timed, the same day", Event{ID: 22, Title: "휴가", StartsAt: at(0, 0), EndsAt: at(24, 0)}, 1},
+		{"timed, the same days", Event{ID: 23, Title: "추석 연휴", StartsAt: at(-24, 0), EndsAt: at(48, 0)}, 1},
+	}
+	for _, c := range cases {
+		items := Merge(at(0, 0), at(24, 0), nil, []Event{c.event}, evals, windows)
+		if len(items) != 3 || items[0].Kind != KindEvent || items[0].Event.ID != c.event.ID || items[0].Event.AllDay != c.event.AllDay {
+			t.Fatalf("%s: the event must stay in the agenda: %+v", c.name, items)
+		}
+		if e, w := items[1].Evaluation.Conflicts, items[2].Window.Conflicts; len(e) != c.want || len(w) != c.want {
+			t.Errorf("%s: evaluation conflicts %+v, window conflicts %+v, want %d each", c.name, e, w, c.want)
+		}
+	}
+
+	// Next to a class and a timed event at the same time, only the all-day
+	// event drops out.
+	classes := []Class{{ItemID: 1, Title: "운영체제", StartsAt: at(14, 0), EndsAt: at(15, 0)}}
+	events := []Event{
+		{ID: 20, Title: "휴가", StartsAt: at(0, 0), EndsAt: at(24, 0), AllDay: true},
+		{ID: 24, Title: "면접", StartsAt: at(14, 0), EndsAt: at(14, 30)},
+	}
+	if c := Conflicts(at(14, 0), at(14, 30), classes, events); len(c) != 2 || c[0].Kind != KindClass || c[1].Kind != KindEvent || c[1].ID != 24 {
+		t.Errorf("mixed: %+v", c)
+	}
+}
+
 func TestStatus(t *testing.T) {
 	now := time.Now()
 	cases := []struct {

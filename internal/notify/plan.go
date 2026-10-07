@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/i18n"
+	"github.com/jihoon42/slot-reminder-server/internal/schedule"
 )
 
 // Kind is notifications.kind.
@@ -82,6 +83,7 @@ type Busy struct {
 	Title    string
 	StartsAt time.Time
 	EndsAt   time.Time
+	AllDay   bool // personal all-day event: never a conflict (schedule.Collides)
 }
 
 // QuietHours is a local-time interval [Start, End) in minutes after
@@ -323,13 +325,14 @@ func (p *planner) conflicts() {
 	}
 }
 
-// overlapping returns the titles of busy items intersecting [from, to),
-// half-open like tstzrange(from, to) && tstzrange(a, b).
+// overlapping returns the titles of busy items colliding with [from, to),
+// by the agenda's rule (schedule.Collides): half-open ranges, all-day events
+// left out.
 func (p *planner) overlapping(from, to time.Time) []string {
 	var titles []string
 	seen := map[string]bool{}
 	for _, b := range p.in.Busy {
-		if b.StartsAt.Before(to) && from.Before(b.EndsAt) && !seen[b.Title] {
+		if schedule.Collides(b.StartsAt, b.EndsAt, b.AllDay, from, to) && !seen[b.Title] {
 			seen[b.Title] = true
 			titles = append(titles, b.Title)
 		}
