@@ -169,14 +169,15 @@ BEGIN
     RAISE NOTICE 'ok   timetable expansion';
 END $$;
 
--- conflict detection: evaluations of the user vs. classes and personal events (same week)
+-- conflict detection: evaluations of the user vs. classes and personal events (same week);
+-- all-day events never conflict (data-model.md §6)
 CREATE TEMP TABLE conflicts AS
 SELECT ue.id AS evaluation_id, ue.role, src.kind, src.title
 FROM user_evaluations ue
 JOIN LATERAL (
     SELECT 'class'::text AS kind, o.title, tstzrange(o.starts_at, o.ends_at) AS r FROM occ o
     UNION ALL
-    SELECT 'event', pe.title, tstzrange(pe.starts_at, pe.ends_at) FROM personal_events pe WHERE pe.user_id = ue.user_id
+    SELECT 'event', pe.title, tstzrange(pe.starts_at, pe.ends_at) FROM personal_events pe WHERE pe.user_id = ue.user_id AND NOT pe.all_day
 ) src ON src.r && tstzrange(ue.begin_at, ue.end_at)
 WHERE ue.user_id = 100001 AND ue.cancelled_at IS NULL;
 

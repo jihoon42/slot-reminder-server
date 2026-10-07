@@ -971,7 +971,7 @@ components:
 
     ConflictRef:
       type: object
-      description: A class or personal event overlapping an evaluation or slot window
+      description: A class or personal event overlapping an evaluation or slot window. All-day events never conflict; they still appear in the agenda as events.
       required: [type, title, starts_at, ends_at]
       properties:
         type: { type: string, enum: [class, event] }

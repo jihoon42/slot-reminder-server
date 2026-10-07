@@ -376,7 +376,7 @@ type ClassOccurrence struct {
 // ClassOccurrenceType defines model for ClassOccurrence.Type.
 type ClassOccurrenceType string
 
-// ConflictRef A class or personal event overlapping an evaluation or slot window
+// ConflictRef A class or personal event overlapping an evaluation or slot window. All-day events never conflict; they still appear in the agenda as events.
 type ConflictRef struct {
 	EndsAt time.Time `json:"ends_at"`
 

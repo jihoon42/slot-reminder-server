@@ -97,7 +97,8 @@ type Window struct {
 	Conflicts  []Conflict
 }
 
-// Conflict is a class or event that overlaps an evaluation or a window.
+// Conflict is a class or event that collides with an evaluation or a window
+// (Collides).
 type Conflict struct {
 	Kind     Kind // KindClass or KindEvent
 	ID       int64
@@ -161,17 +162,17 @@ func Merge(from, to time.Time, classes []Class, events []Event, evals []Evaluati
 	return items
 }
 
-// Conflicts lists the classes and events intersecting [start, end), earliest
+// Conflicts lists the classes and events colliding with [start, end), earliest
 // first. A class and an event are both listed even when they coincide.
 func Conflicts(start, end time.Time, classes []Class, events []Event) []Conflict {
 	var out []Conflict
 	for _, c := range classes {
-		if overlaps(c.StartsAt, c.EndsAt, start, end) {
+		if Collides(c.StartsAt, c.EndsAt, false, start, end) { // a class always has a time of day
 			out = append(out, Conflict{Kind: KindClass, ID: c.ItemID, Title: c.Title, StartsAt: c.StartsAt, EndsAt: c.EndsAt})
 		}
 	}
 	for _, e := range events {
-		if overlaps(e.StartsAt, e.EndsAt, start, end) {
+		if Collides(e.StartsAt, e.EndsAt, e.AllDay, start, end) {
 			out = append(out, Conflict{Kind: KindEvent, ID: e.ID, Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt})
 		}
 	}
@@ -185,6 +186,16 @@ func Conflicts(start, end time.Time, classes []Class, events []Event) []Conflict
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// Collides is the conflict rule, shared by Conflicts and the conflict
+// notices (notify.Plan): a class or personal event over [startsAt, endsAt)
+// collides with an evaluation or slot window over [from, to) when the two
+// overlap — unless the event is all-day. An all-day event marks a date, not
+// a time of day (Google Calendar and Outlook show them as free by default);
+// a day the user is really away is entered as a timed event.
+func Collides(startsAt, endsAt time.Time, allDay bool, from, to time.Time) bool {
+	return !allDay && overlaps(startsAt, endsAt, from, to)
 }
 
 // overlaps reports whether the half-open ranges [aStart, aEnd) and

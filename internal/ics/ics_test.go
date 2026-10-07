@@ -75,8 +75,8 @@ func lengths(ss []string) []int {
 
 // A week of the same shape as the agenda tests: a Wednesday class, a
 // dentist, one scheduled evaluation inside the class, a cancelled one, a
-// completed one where the user was the corrector, an all-day event and a
-// two-hour open window overlapping the dentist.
+// completed one where the user was the corrector, an all-day event on the
+// cancelled one's day and a two-hour open window overlapping the dentist.
 func sample(t *testing.T) Calendar {
 	t.Helper()
 	seoul, err := time.LoadLocation("Asia/Seoul")
@@ -153,10 +153,11 @@ func TestRenderProperties(t *testing.T) {
 		"SUMMARY:Philosophers · 피평가",
 		`DESCRIPTION:평가자: user02\n팀: user01's group\n겹침: 운영체제`,
 		"STATUS:CONFIRMED",
-		// cancelled: prefixed and STATUS:CANCELLED, corrector hidden, overlaps the all-day event
+		// cancelled: prefixed and STATUS:CANCELLED, corrector hidden; the
+		// all-day event that day is not an overlap
 		"UID:eval-9000002@api.example.com",
 		"SUMMARY:[취소됨] Philosophers · 피평가",
-		`DESCRIPTION:평가자: 미공개\n겹침: 휴가`,
+		`DESCRIPTION:평가자: 미공개`,
 		"STATUS:CANCELLED",
 		// completed, as corrector, project unknown, mark and flag
 		"UID:eval-9000003@api.example.com",
@@ -165,7 +166,7 @@ func TestRenderProperties(t *testing.T) {
 		// timed event with escaped memo
 		"UID:event-21@api.example.com",
 		`DESCRIPTION:치과\, 3층\; 주차 불가`,
-		// all-day event: local dates, exclusive end
+		// all-day event: still in the feed, local dates, exclusive end
 		"UID:event-22@api.example.com",
 		"DTSTART;VALUE=DATE:20260918",
 		"DTEND;VALUE=DATE:20260919",
@@ -207,7 +208,7 @@ func TestRenderOtherLocalesAndDefaults(t *testing.T) {
 	lines := unfold(Render(c))
 	for _, w := range []string{"X-WR-CALNAME:42 Slot Reminder", "SUMMARY:Philosophers · evaluated", "SUMMARY:[cancelled] Philosophers · evaluated",
 		"SUMMARY:evaluation · evaluator", `DESCRIPTION:You evaluate user03\, user04\nResult: 100 (Outstanding project)`, "SUMMARY:Open slot (2 h)",
-		`DESCRIPTION:Evaluator: hidden\nOverlaps: 휴가`} {
+		`DESCRIPTION:Evaluator: hidden`} {
 		if !contains(lines, w) {
 			t.Errorf("en: missing %q", w)
 		}

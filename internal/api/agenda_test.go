@@ -393,6 +393,64 @@ func TestEvaluationAndWindowLists(t *testing.T) {
 	}
 }
 
+// All-day events are in the agenda but never in conflicts: an all-day
+// Wednesday under the evaluation and a three-day one under the window too
+// leave each with only its class or dentist.
+func TestAllDayEventsStayInTheAgendaWithoutConflicts(t *testing.T) {
+	h, pool := newDBServer(t)
+	seedAgenda(t, h, pool)
+	for _, e := range []string{
+		`{"title":"휴가","starts_at":"2026-09-15T15:00:00Z","ends_at":"2026-09-16T15:00:00Z","all_day":true}`,    // Wed (KST)
+		`{"title":"추석 연휴","starts_at":"2026-09-15T15:00:00Z","ends_at":"2026-09-18T15:00:00Z","all_day":true}`, // Wed–Fri
+	} {
+		if rec, _ := request(t, h, http.MethodPost, "/v1/me/events", goodToken, e); rec.Code != 201 {
+			t.Fatalf("all-day event: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	titles := func(item map[string]any) []string {
+		var out []string
+		for _, c := range item["conflicts"].([]any) {
+			out = append(out, c.(map[string]any)["title"].(string))
+		}
+		return out
+	}
+	rng := "from=2026-09-13T15:00:00Z&to=2026-09-20T15:00:00Z"
+	rec, body := request(t, h, http.MethodGet, "/v1/me/agenda?"+rng, goodToken, "")
+	if rec.Code != 200 {
+		t.Fatalf("agenda: %d %s", rec.Code, rec.Body.String())
+	}
+	allDay := 0
+	for _, it := range body["items"].([]any) {
+		item := it.(map[string]any)
+		switch item["type"] {
+		case "event":
+			if item["all_day"] == true {
+				allDay++
+			}
+		case "evaluation":
+			if got := titles(item); len(got) != 1 || got[0] != "운영체제" {
+				t.Errorf("evaluation conflicts: %v", got)
+			}
+		case "slot_window":
+			if got := titles(item); len(got) != 1 || got[0] != "치과" {
+				t.Errorf("window conflicts: %v", got)
+			}
+		}
+	}
+	if allDay != 2 {
+		t.Errorf("all-day events in the agenda: %d, want 2", allDay)
+	}
+	// The lists attach conflicts by the same rule.
+	_, list := requestList(t, h, http.MethodGet, "/v1/me/evaluations?"+rng, goodToken, "")
+	if len(list) != 1 || len(titles(list[0])) != 1 {
+		t.Errorf("evaluations: %v", list)
+	}
+	_, list = requestList(t, h, http.MethodGet, "/v1/me/slots/windows?"+rng, goodToken, "")
+	if len(list) != 1 || len(titles(list[0])) != 1 {
+		t.Errorf("windows: %v", list)
+	}
+}
+
 // ---------------------------------------------------------------- sync
 
 func TestSyncStatusAndRequest(t *testing.T) {
