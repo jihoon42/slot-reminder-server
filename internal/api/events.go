@@ -114,7 +114,7 @@ func eventInput(in apigen.PersonalEventInput, loc *time.Location) (eventFields, 
 	var f eventFields
 	details := map[string]any{}
 	f.title = strings.TrimSpace(in.Title)
-	if f.title == "" || len(f.title) > maxTitleLen {
+	if f.title == "" || runeLen(f.title) > maxTitleLen {
 		details["title"] = fmt.Sprintf("must be 1 to %d characters", maxTitleLen)
 	}
 	f.startsAt, f.endsAt = in.StartsAt, in.EndsAt
