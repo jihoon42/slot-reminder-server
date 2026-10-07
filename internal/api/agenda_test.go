@@ -220,6 +220,68 @@ func TestEventsCRUDAndAllDayRule(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------- string limits
+
+// The spec's maxLength counts characters (Unicode code points, which is what
+// the apps count too), not UTF-8 bytes: 한글 is three bytes per character, so
+// 100 of them are 300 bytes and must still fit a 100-character limit.
+func TestStringLimitsCountCharacters(t *testing.T) {
+	h, _ := newDBServer(t)
+	_, tt := request(t, h, http.MethodPost, "/v1/me/timetables", goodToken, `{"name":"2026-2","valid_from":"2026-09-01","valid_to":"2026-12-20"}`)
+	items := fmt.Sprintf("/v1/me/timetables/%d/items", int64(tt["id"].(float64)))
+	ko := func(n int) string { return strings.Repeat("가", n) }
+	timetable := func(name string) string {
+		return `{"name":"` + name + `","valid_from":"2026-09-01","valid_to":"2026-12-20"}`
+	}
+	item := func(title, location, memo, cell string) string {
+		return `{"title":"` + title + `","location":"` + location + `","memo":"` + memo +
+			`","times":[{"weekday":1,"start_minute":540,"end_minute":630,"location":"` + cell + `"}]}`
+	}
+	event := func(title, location, memo string) string {
+		return `{"title":"` + title + `","starts_at":"2026-09-18T05:00:00Z","ends_at":"2026-09-18T06:00:00Z","location":"` + location + `","memo":"` + memo + `"}`
+	}
+	cases := []struct {
+		name, path, body string
+		want             int
+		field            string // the details key a 400 must name
+	}{
+		{"timetable name 100", "/v1/me/timetables", timetable(ko(100)), 201, ""},
+		{"timetable name 101", "/v1/me/timetables", timetable(ko(101)), 400, "name"},
+		{"item title 67 (201 bytes, refused while bytes were counted)", items, item(ko(67), "x", "x", "x"), 201, ""},
+		{"item title 200", items, item(ko(200), "x", "x", "x"), 201, ""},
+		{"item title 201", items, item(ko(201), "x", "x", "x"), 400, "title"},
+		{"item location 200", items, item("x", ko(200), "x", "x"), 201, ""},
+		{"item location 201", items, item("x", ko(201), "x", "x"), 400, "location"},
+		{"item memo 2000", items, item("x", "x", ko(2000), "x"), 201, ""},
+		{"item memo 2001", items, item("x", "x", ko(2001), "x"), 400, "memo"},
+		{"cell location 200", items, item("x", "x", "x", ko(200)), 201, ""},
+		{"cell location 201", items, item("x", "x", "x", ko(201)), 400, "times[0].location"},
+		{"event title 200", "/v1/me/events", event(ko(200), "x", "x"), 201, ""},
+		{"event title 201", "/v1/me/events", event(ko(201), "x", "x"), 400, "title"},
+		{"event location 200", "/v1/me/events", event("x", ko(200), "x"), 201, ""},
+		{"event location 201", "/v1/me/events", event("x", ko(201), "x"), 400, "location"},
+		{"event memo 2000", "/v1/me/events", event("x", "x", ko(2000)), 201, ""},
+		{"event memo 2001", "/v1/me/events", event("x", "x", ko(2001)), 400, "memo"},
+	}
+	for _, c := range cases {
+		rec, body := request(t, h, http.MethodPost, c.path, goodToken, c.body)
+		if rec.Code != c.want {
+			t.Errorf("%s: %d %s", c.name, rec.Code, rec.Body.String())
+			continue
+		}
+		if c.want == 400 {
+			if details, _ := body["details"].(map[string]any); details[c.field] == nil {
+				t.Errorf("%s: details must name %s: %v", c.name, c.field, body)
+			}
+			continue
+		}
+		// The item cases share one cell, so each accepted row goes before the next.
+		if rec, _ := request(t, h, http.MethodDelete, fmt.Sprintf("%s/%d", c.path, int64(body["id"].(float64))), goodToken, ""); rec.Code != 204 {
+			t.Errorf("%s: delete: %d", c.name, rec.Code)
+		}
+	}
+}
+
 // ---------------------------------------------------------------- agenda
 
 // seedAgenda: a timetable with 운영체제 on Wednesdays 14:00–15:30 KST, a

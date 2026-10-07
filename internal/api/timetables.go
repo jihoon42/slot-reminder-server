@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -146,7 +147,7 @@ func (h *handlers) DeleteTimetable(ctx context.Context, req apigen.DeleteTimetab
 func timetableInput(in apigen.TimetableInput) (name string, from, to time.Time, err error) {
 	details := map[string]any{}
 	name = strings.TrimSpace(in.Name)
-	if name == "" || len(name) > maxNameLen {
+	if name == "" || runeLen(name) > maxNameLen {
 		details["name"] = fmt.Sprintf("must be 1 to %d characters", maxNameLen)
 	}
 	from, to = in.ValidFrom.Time, in.ValidTo.Time
@@ -328,7 +329,7 @@ func itemInput(in apigen.TimetableItemInput) (itemFields, error) {
 	var f itemFields
 	details := map[string]any{}
 	f.title = strings.TrimSpace(in.Title)
-	if f.title == "" || len(f.title) > maxTitleLen {
+	if f.title == "" || runeLen(f.title) > maxTitleLen {
 		details["title"] = fmt.Sprintf("must be 1 to %d characters", maxTitleLen)
 	}
 	f.color = colorField(in.Color, details, "color")
@@ -387,12 +388,17 @@ func colorField(v *string, details map[string]any, name string) *string {
 // boundedField accepts null or a non-blank string up to max characters.
 func boundedField(v *string, max int, details map[string]any, name string) *string {
 	v = trimmed(v)
-	if v != nil && len(*v) > max {
+	if v != nil && runeLen(*v) > max {
 		details[name] = fmt.Sprintf("at most %d characters", max)
 		return nil
 	}
 	return v
 }
+
+// runeLen is the length every string limit is checked against: characters
+// (Unicode code points, as the spec's maxLength and the apps count), not
+// UTF-8 bytes. Counting bytes refused 한글 titles from 67 characters on.
+func runeLen(s string) int { return utf8.RuneCountInString(s) }
 
 // zone loads the principal's time zone (validated at login; UTC if it ever
 // fails to load).
