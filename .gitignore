@@ -1,5 +1,5 @@
 # probe output contains other people's intra logins and API responses
-probe-out/
+probe-out*/
 
 # local secrets
 .env

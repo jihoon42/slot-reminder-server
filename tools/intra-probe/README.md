@@ -30,6 +30,6 @@ go run ./tools/intra-probe -from probe-out   # 저장된 응답으로 판정만 
 
 리포트 1번에 `status 403`이 찍히면 토큰에 `projects` 스코프가 없는 것이다. 인트라 앱 설정에서 "Manage teams, slots and all projects related stuff"가 켜져 있는지 확인하고 다시 돌린다(앱 설정을 바꾸면 Authorize 화면이 다시 뜬다).
 
-`/v2/me/scale_teams` 계열은 예정된 평가만 돌려주는 것으로 보인다(지난 1년 범위로 물어도 0건). 지난 평가는 `/v2/users/:id/scale_teams` 계열이 준다(2026-09-14 확인, 42건). `/v2/scale_teams/:id` 단건 조회는 학생 토큰으로 403.
+**확인됨(2026-10-08, 예정 평가 2건이 있을 때 3차 실행)**: 두 계열은 완료 여부로 갈린다. `/v2/me/scale_teams`(파라미터 없음, `filter[future]=true` 모두)는 **예정(미완료) 평가만** 돌려준다(2건, 지난 1년 `range`로 물으면 0건). `/v2/users/:id/scale_teams?range[begin_at]=…`는 범위가 앞으로 30일을 덮어도 **완료된(filled) 평가만** 돌려준다(42건, 예정 2건은 빠짐). 예정 평가를 corrector 쪽에서 보면 `team` 키 자체가 없고 `correcteds`는 `"invisible"`, `flag.name`에는 기본값 "Ok"가 들어 있다(`filled_at`은 null). `scale.duration`에는 900(15분)도 있다. 그래서 서버 동기화는 `me/scale_teams`로 예정분을, `users/:id/scale_teams`로 완료분을 받는다(`docs/data-model.md` §5). `/v2/scale_teams/:id` 단건 조회는 학생 토큰으로 403.
 
 UNKNOWN이 나오면 대개 데이터가 없어서다: 슬롯을 하나 열어 두고, 가능하면 누가 예약한 상태에서(또는 내가 남의 슬롯을 예약한 상태에서) 다시 돌리면 2·3번 항목이 판정된다.

@@ -165,6 +165,38 @@ func TestClientScaleTeamsFromCapture(t *testing.T) {
 	}
 }
 
+func TestClientUpcomingScaleTeamsFromCapture(t *testing.T) {
+	f := newFakeIntra(t)
+	// The corrector's view, as the intra sent it on 2026-10-08: no team,
+	// correcteds hidden, a default flag on an unfilled evaluation.
+	var items []json.RawMessage
+	if err := json.Unmarshal(readTestdata(t, "scale_teams_future.json"), &items); err != nil {
+		t.Fatal(err)
+	}
+	f.routes["/v2/me/scale_teams"] = f.paged(items, true)
+	list, err := f.client().WithToken("tok-1").UpcomingScaleTeams(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 2 || list.Total != 2 || list.Truncated {
+		t.Fatalf("list: %d items, total %d, truncated %v", len(list.Items), list.Total, list.Truncated)
+	}
+	want := "GET /v2/me/scale_teams?filter%5Bfuture%5D=true&page%5Bnumber%5D=1&page%5Bsize%5D=100"
+	if len(f.calls) != 1 || f.calls[0] != want {
+		t.Errorf("calls:\n got %v\nwant %s", f.calls, want)
+	}
+	durations := map[int64]time.Duration{9000043: 15 * time.Minute, 9000044: 30 * time.Minute}
+	for _, s := range list.Items {
+		if s.Team.ID != 0 || !s.CorrectedsHidden || s.Corrector == nil || s.Corrector.ID != 100001 ||
+			s.FlagName != "" || s.FinalMark != nil || s.FilledAt != nil || s.Duration != durations[s.ID] {
+			t.Errorf("decoded: %+v", s)
+		}
+		if p := s.Participants(); len(p) != 1 || p[0].Role != RoleCorrector {
+			t.Errorf("participants: %+v", p)
+		}
+	}
+}
+
 func TestClientPagination(t *testing.T) {
 	cases := []struct {
 		name      string

@@ -473,7 +473,10 @@ type Evaluation struct {
 
 	// Status Derived from filled_at / cancelled_at
 	Status EvaluationStatus `json:"status"`
-	Team   struct {
+
+	// Team The evaluated team. While the intra hides it (an upcoming evaluation seen by its corrector, before it starts) `id` is 0 and `name` is null; the real team arrives once the evaluation is completed. 0 = not yet visible.
+	Team struct {
+		// Id 42 team id; 0 = not yet visible
 		Id   int64   `json:"id"`
 		Name *string `json:"name,omitempty"`
 	} `json:"team"`

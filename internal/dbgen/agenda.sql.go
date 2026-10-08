@@ -184,7 +184,9 @@ SELECT ue.id,
        ue.begin_at,
        ue.end_at,
        ue.duration_seconds,
-       ue.team_id,
+       -- 0 while the intra hides the team (an upcoming evaluation seen by its
+       -- corrector): the API spells it that way until the spec makes team nullable
+       COALESCE(ue.team_id, 0)::bigint AS team_id,
        ue.team_name,
        ue.filled_at,
        ue.final_mark,

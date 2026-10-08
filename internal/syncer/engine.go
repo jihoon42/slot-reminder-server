@@ -66,10 +66,11 @@ type Result struct {
 	// First is true when the user had never been synced successfully: the
 	// mirror is being bootstrapped, so nothing counts as "new".
 	First       bool
-	Evaluations []intra.ScaleTeam // everything the intra returned for the window
+	Evaluations []intra.ScaleTeam // the upcoming list, plus the recent completed ones when they were asked for
 	Slots       []intra.Slot
 	Events      []Event
-	Calls       int // intra calls made, for the budget log
+	Calls       int  // intra calls made, for the budget log
+	RecentCall  bool // /v2/users/{id}/scale_teams was asked (an unfilled evaluation had begun recently)
 	Truncated   bool
 	NextIn      time.Duration
 	Duration    time.Duration
@@ -82,8 +83,7 @@ var ErrTokenInvalid = errors.New("syncer: intra token invalid, login required")
 // Options tunes the engine. Zero values take the defaults below.
 type Options struct {
 	SlotHorizonDays int           // /v2/me/slots window: [now, now+days)
-	EvalLookBehind  time.Duration // /v2/users/{id}/scale_teams window start: now - this
-	EvalLookAhead   time.Duration // ... window end: now + this
+	EvalLookBehind  time.Duration // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
 	RefreshLeeway   time.Duration // refresh when the access token expires within this
 	VanishMargin    time.Duration // evaluations beginning within this after the sync started are never cancelled
 	Notifier        Notifier
@@ -93,7 +93,6 @@ type Options struct {
 const (
 	DefaultSlotHorizonDays = 30
 	DefaultEvalLookBehind  = 2 * time.Hour
-	DefaultEvalLookAhead   = 30 * 24 * time.Hour
 	DefaultRefreshLeeway   = 5 * time.Minute
 	DefaultVanishMargin    = 2 * time.Minute
 )
@@ -121,9 +120,6 @@ func New(pool *store.Pool, ic Intra, cipher Cipher, o Options) *Engine {
 	}
 	if o.EvalLookBehind <= 0 {
 		o.EvalLookBehind = DefaultEvalLookBehind
-	}
-	if o.EvalLookAhead <= 0 {
-		o.EvalLookAhead = DefaultEvalLookAhead
 	}
 	if o.RefreshLeeway <= 0 {
 		o.RefreshLeeway = DefaultRefreshLeeway
@@ -179,8 +175,8 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 		return r, fmt.Errorf("record success: %w", ferr)
 	}
 	e.log.Info("sync", "user_id", userID, "calls", r.Calls, "evaluations", len(r.Evaluations), "slots", len(r.Slots),
-		"events", len(r.Events), "first", r.First, "truncated", r.Truncated, "next_in", r.NextIn,
-		"duration_ms", r.Duration.Milliseconds())
+		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "truncated", r.Truncated,
+		"next_in", r.NextIn, "duration_ms", r.Duration.Milliseconds())
 	return r, nil
 }
 
@@ -203,21 +199,46 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 	}
 
 	now := e.now()
-	evalFrom, evalTo := now.Add(-e.o.EvalLookBehind), now.Add(e.o.EvalLookAhead)
 	slotFrom, slotTo := now, now.Add(time.Duration(e.o.SlotHorizonDays)*24*time.Hour)
 
-	teams, err := withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScaleTeam], error) {
-		return src.ScaleTeams(ctx, userID, evalFrom, evalTo)
+	// A. The upcoming evaluations, both roles, no horizon: the only list
+	// that has them (probe 2026-10-08). The vanished pass below judges by it.
+	upcoming, err := withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScaleTeam], error) {
+		return src.UpcomingScaleTeams(ctx)
 	})
 	if err != nil {
-		return fmt.Errorf("scale teams: %w", err)
+		return fmt.Errorf("upcoming scale teams: %w", err)
 	}
+	// B. The completed ones, only while the mirror holds an evaluation that
+	// began inside the look-behind and has no result yet: the completed
+	// object carries the team, the mark and the flag that the upcoming one
+	// lacks. Most syncs skip this call (data-model.md §5, budget).
+	recentFrom, recentTo := now.Add(-e.o.EvalLookBehind), now
+	var recent intra.List[intra.ScaleTeam]
+	unfilled, err := e.q.CountUnfilledEvaluations(ctx, dbgen.CountUnfilledEvaluationsParams{UserID: userID, FromTs: recentFrom, ToTs: recentTo})
+	if err != nil {
+		return fmt.Errorf("unfilled evaluations: %w", err)
+	}
+	if unfilled > 0 {
+		r.RecentCall = true
+		recent, err = withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScaleTeam], error) {
+			return src.ScaleTeams(ctx, userID, recentFrom, recentTo)
+		})
+		if err != nil {
+			return fmt.Errorf("recent scale teams: %w", err)
+		}
+	}
+	// C. The slots.
 	slots, err := withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.Slot], error) {
 		return src.Slots(ctx, slotFrom, slotTo)
 	})
 	if err != nil {
 		return fmt.Errorf("slots: %w", err)
 	}
+	// Upcoming first, completed last: an evaluation the intra filled between
+	// the two calls is written twice and the completed object wins.
+	teams := intra.List[intra.ScaleTeam]{Truncated: upcoming.Truncated}
+	teams.Items = append(append(make([]intra.ScaleTeam, 0, len(upcoming.Items)+len(recent.Items)), upcoming.Items...), recent.Items...)
 	r.Evaluations, r.Slots = teams.Items, slots.Items
 	r.Truncated = teams.Truncated || slots.Truncated
 	if r.Truncated {
@@ -229,7 +250,7 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 
 	if err := e.pool.Tx(ctx, func(tx pgx.Tx) error {
 		q := e.q.WithTx(tx)
-		if err := e.writeEvaluations(ctx, q, userID, r, teams, resolved, start, evalTo); err != nil {
+		if err := e.writeEvaluations(ctx, q, userID, r, teams, resolved, start); err != nil {
 			return err
 		}
 		if err := e.writeSlots(ctx, q, userID, r, slots, slotFrom, slotTo); err != nil {
@@ -240,16 +261,16 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 		return fmt.Errorf("write mirror: %w", err)
 	}
 
-	var upcoming []time.Time
+	var instants []time.Time
 	for _, t := range teams.Items {
-		upcoming = append(upcoming, t.BeginAt)
+		instants = append(instants, t.BeginAt)
 	}
 	for _, s := range slots.Items {
 		if s.Booking == intra.BookingFree {
-			upcoming = append(upcoming, s.BeginAt)
+			instants = append(instants, s.BeginAt)
 		}
 	}
-	r.NextIn = NextInterval(upcoming, e.now())
+	r.NextIn = NextInterval(instants, e.now())
 	return nil
 }
 
@@ -397,7 +418,7 @@ func (e *Engine) resolveProjects(ctx context.Context, src intra.Source, teams []
 // ---------------------------------------------------------------- mirror
 
 func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID int64, r *Result,
-	teams intra.List[intra.ScaleTeam], fetched map[int64]intra.Project, start, evalTo time.Time) error {
+	teams intra.List[intra.ScaleTeam], fetched map[int64]intra.Project, start time.Time) error {
 	for id, p := range fetched {
 		if err := q.UpsertProject(ctx, dbgen.UpsertProjectParams{ID: id, Name: p.Name, Slug: p.Slug}); err != nil {
 			return fmt.Errorf("project %d: %w", id, err)
@@ -445,7 +466,7 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 			finalMark = &m
 		}
 		if err := q.UpsertEvaluation(ctx, dbgen.UpsertEvaluationParams{
-			ID: t.ID, TeamID: t.Team.ID, TeamName: nonEmpty(t.Team.Name), ProjectID: projectID, ScaleID: nonZero(t.ScaleID),
+			ID: t.ID, TeamID: nonZero(t.Team.ID), TeamName: nonEmpty(t.Team.Name), ProjectID: projectID, ScaleID: nonZero(t.ScaleID),
 			BeginAt: t.BeginAt, DurationSeconds: int32(t.Duration / time.Second), EndAt: t.EndAt,
 			FilledAt: t.FilledAt, FinalMark: finalMark, FlagName: nonEmpty(t.FlagName),
 			IntraCreatedAt: nonZeroTime(t.CreatedAt), IntraUpdatedAt: nonZeroTime(t.UpdatedAt), Raw: t.Raw,
@@ -484,11 +505,14 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 		}
 	}
 
+	// Upcoming evaluations the list no longer has are cancelled: lower bound
+	// just after the sync started (one that began meanwhile is not gone),
+	// no upper bound (the list has none).
 	if teams.Truncated {
 		return nil
 	}
 	cancelled, err := q.CancelVanishedEvaluations(ctx, dbgen.CancelVanishedEvaluationsParams{
-		UserID: userID, NotBefore: start.Add(e.o.VanishMargin), NotAfter: evalTo, SeenIds: ids,
+		UserID: userID, NotBefore: start.Add(e.o.VanishMargin), SeenIds: ids,
 	})
 	if err != nil {
 		return fmt.Errorf("vanished evaluations: %w", err)

@@ -13,6 +13,12 @@ or replaced by decoys. Scale team, team and slot ids are renumbered too
 flags and durations are kept, since that is what the decoders and the sync
 engine are tested on.
 
+When the capture also has raw/scale_teams_future.json (the upcoming
+evaluations from /v2/me/scale_teams?filter[future]=true) it is written as
+scale_teams_future.json, numbered after the completed ones so the two files
+can be loaded together. An object the intra sent without a `team` key stays
+without one: that is the shape the decoders have to accept.
+
 The script prints the number of distinct people it replaced and refuses to
 write if any original login still appears in the output.
 """
@@ -89,6 +95,7 @@ def scrub_scale_team(st, people, full=True):
     }
     if not full:
         return out
+    out["feedbacks"] = []
     scale = st.get("scale") or {}
     out["scale"] = {
         "id": scale.get("id"),
@@ -107,6 +114,9 @@ def scrub_scale_team(st, people, full=True):
         "flags": (scale.get("flags") or [])[:3],
         "free": scale.get("free"),
     }
+    if "team" not in st:
+        # upcoming, seen by the corrector: the intra omits the team entirely
+        return out
     team = st.get("team") or {}
     users = []
     leader = None
@@ -140,7 +150,6 @@ def scrub_scale_team(st, people, full=True):
         "project_session_id": None,
         "project_gitlab_path": "",
     }
-    out["feedbacks"] = []
     return out
 
 
@@ -286,12 +295,17 @@ def main(src, dst):
         teams = json.load(f)
     with open(os.path.join(raw, "slots_plain.json")) as f:
         slots = json.load(f)
+    future = []
+    if os.path.exists(os.path.join(raw, "scale_teams_future.json")):
+        with open(os.path.join(raw, "scale_teams_future.json")) as f:
+            future = json.load(f)
 
     people = People()
     people.add(me["id"], me.get("login"))  # the fixture user is always user01
 
     out_me = scrub_me(me, people)
     out_teams = [scrub_scale_team(t, people) for t in teams]
+    out_future = [scrub_scale_team(t, people) for t in future]  # ids continue after out_teams
 
     booked = [s for s in slots if isinstance(s.get("scale_team"), dict)]
     free = sorted((s for s in slots if s.get("scale_team") is None), key=lambda s: s["begin_at"])[-60:]
@@ -309,22 +323,25 @@ def main(src, dst):
     out_projects = [known[k] for k in sorted(known)]
 
     originals = set()
-    for obj in (me, teams, slots):
+    for obj in (me, teams, slots, future):
         collect_logins(obj, originals)
     originals.discard("")
-    rendered = json.dumps([out_me, out_teams, out_slots, out_projects])
+    rendered = json.dumps([out_me, out_teams, out_slots, out_projects, out_future])
     leaked = sorted(l for l in originals if l in rendered)
     if leaked:
         sys.exit("refusing to write: original logins still present: %s" % ", ".join(leaked))
 
     os.makedirs(dst, exist_ok=True)
-    for name, obj in (("me.json", out_me), ("scale_teams.json", out_teams),
-                      ("slots.json", out_slots), ("projects.json", out_projects)):
+    files = [("me.json", out_me), ("scale_teams.json", out_teams),
+             ("slots.json", out_slots), ("projects.json", out_projects)]
+    if future:
+        files.append(("scale_teams_future.json", out_future))
+    for name, obj in files:
         with open(os.path.join(dst, name), "w") as f:
             json.dump(obj, f, indent=1, ensure_ascii=False)
             f.write("\n")
-    print("people replaced: %d; scale_teams: %d; slots: %d (%d booked); projects: %d"
-          % (len(people.by_id), len(out_teams), len(out_slots), len(booked), len(out_projects)))
+    print("people replaced: %d; scale_teams: %d (+%d upcoming); slots: %d (%d booked); projects: %d"
+          % (len(people.by_id), len(out_teams), len(out_future), len(out_slots), len(booked), len(out_projects)))
 
 
 if __name__ == "__main__":

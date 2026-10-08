@@ -18,15 +18,13 @@ WHERE p.evaluation_id = e.id
   AND p.intra_user_id = $1
   AND e.cancelled_at IS NULL
   AND e.begin_at > $2
-  AND e.begin_at < $3
-  AND e.id <> ALL ($4::bigint[])
+  AND e.id <> ALL ($3::bigint[])
 RETURNING e.id, p.role, e.begin_at
 `
 
 type CancelVanishedEvaluationsParams struct {
 	UserID    int64     `json:"user_id"`
 	NotBefore time.Time `json:"not_before"`
-	NotAfter  time.Time `json:"not_after"`
 	SeenIds   []int64   `json:"seen_ids"`
 }
 
@@ -36,19 +34,13 @@ type CancelVanishedEvaluationsRow struct {
 	BeginAt time.Time `json:"begin_at"`
 }
 
-// After a successful, complete sync for the user: evaluations they take part
-// in, inside the window the API was asked for [not_before, not_after), that
-// the API no longer returned are considered cancelled. not_before is the
-// sync's own start time (plus a margin) so evaluations that began during the
-// sync are spared; not_after is the end of the requested range, so nothing
-// beyond the horizon is touched.
+// After a successful, complete sync for the user: upcoming evaluations they
+// take part in that the upcoming list (/v2/me/scale_teams) no longer
+// returned are considered cancelled. not_before is the sync's own start time
+// (plus a margin) so evaluations that began during the sync are spared;
+// there is no upper bound because the list has none.
 func (q *Queries) CancelVanishedEvaluations(ctx context.Context, arg CancelVanishedEvaluationsParams) ([]CancelVanishedEvaluationsRow, error) {
-	rows, err := q.db.Query(ctx, cancelVanishedEvaluations,
-		arg.UserID,
-		arg.NotBefore,
-		arg.NotAfter,
-		arg.SeenIds,
-	)
+	rows, err := q.db.Query(ctx, cancelVanishedEvaluations, arg.UserID, arg.NotBefore, arg.SeenIds)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +85,9 @@ type ClaimDueSyncsParams struct {
 }
 
 // Queries used by the 42 sync worker. One sync = one user, two API calls
-// (/v2/users/{id}/scale_teams and /v2/me/slots, both with range[begin_at])
+// (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
+// plus, only while an evaluation that began recently has no result yet, a
+// third (/v2/users/{id}/scale_teams?range[begin_at]) — data-model.md §5 —
 // and the upserts below.
 // Leases up to max_users users whose sync is due. Safe with several workers
 // (FOR UPDATE SKIP LOCKED); an expired lease is claimable again.
@@ -115,6 +109,33 @@ func (q *Queries) ClaimDueSyncs(ctx context.Context, arg ClaimDueSyncsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const countUnfilledEvaluations = `-- name: CountUnfilledEvaluations :one
+SELECT count(*)::int
+FROM evaluation_participants p
+JOIN evaluations e ON e.id = p.evaluation_id
+WHERE p.intra_user_id = $1
+  AND e.filled_at IS NULL
+  AND e.cancelled_at IS NULL
+  AND e.begin_at >= $2
+  AND e.begin_at <  $3
+`
+
+type CountUnfilledEvaluationsParams struct {
+	UserID int64     `json:"user_id"`
+	FromTs time.Time `json:"from_ts"`
+	ToTs   time.Time `json:"to_ts"`
+}
+
+// Evaluations of the user that began inside [from_ts, to_ts) and have no
+// result yet. While there is one, the sync asks /v2/users/{id}/scale_teams
+// for the completed object (team, mark, flag); otherwise it saves the call.
+func (q *Queries) CountUnfilledEvaluations(ctx context.Context, arg CountUnfilledEvaluationsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countUnfilledEvaluations, arg.UserID, arg.FromTs, arg.ToTs)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const deleteEvaluationParticipants = `-- name: DeleteEvaluationParticipants :exec
@@ -411,15 +432,16 @@ VALUES ($1, $2, $3, $4, $5,
         $12, $13,
         now(), now(), NULL, $14)
 ON CONFLICT (id) DO UPDATE
-SET team_name = EXCLUDED.team_name,
+SET team_id = COALESCE(EXCLUDED.team_id, evaluations.team_id),
+    team_name = COALESCE(EXCLUDED.team_name, evaluations.team_name),
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
     scale_id = EXCLUDED.scale_id,
     begin_at = EXCLUDED.begin_at,
     duration_seconds = EXCLUDED.duration_seconds,
     end_at = EXCLUDED.end_at,
-    filled_at = EXCLUDED.filled_at,
-    final_mark = EXCLUDED.final_mark,
-    flag_name = EXCLUDED.flag_name,
+    filled_at = COALESCE(EXCLUDED.filled_at, evaluations.filled_at),
+    final_mark = COALESCE(EXCLUDED.final_mark, evaluations.final_mark),
+    flag_name = COALESCE(EXCLUDED.flag_name, evaluations.flag_name),
     intra_updated_at = EXCLUDED.intra_updated_at,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all
@@ -428,7 +450,7 @@ SET team_name = EXCLUDED.team_name,
 
 type UpsertEvaluationParams struct {
 	ID              int64      `json:"id"`
-	TeamID          int64      `json:"team_id"`
+	TeamID          *int64     `json:"team_id"`
 	TeamName        *string    `json:"team_name"`
 	ProjectID       *int64     `json:"project_id"`
 	ScaleID         *int64     `json:"scale_id"`
@@ -443,6 +465,12 @@ type UpsertEvaluationParams struct {
 	Raw             []byte     `json:"raw"`
 }
 
+// The intra shows one evaluation in two shapes (data-model.md §5): the
+// upcoming object from /v2/me/scale_teams has no team (NULL here) and is
+// unfilled, the completed object from /v2/users/:id/scale_teams has both.
+// Whatever one shape knows and the other does not is kept, so an unfilled
+// object arriving after the completed one never blanks the team, the
+// project or the result.
 func (q *Queries) UpsertEvaluation(ctx context.Context, arg UpsertEvaluationParams) error {
 	_, err := q.db.Exec(ctx, upsertEvaluation,
 		arg.ID,

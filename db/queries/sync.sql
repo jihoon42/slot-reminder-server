@@ -1,5 +1,7 @@
 -- Queries used by the 42 sync worker. One sync = one user, two API calls
--- (/v2/users/{id}/scale_teams and /v2/me/slots, both with range[begin_at])
+-- (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
+-- plus, only while an evaluation that began recently has no result yet, a
+-- third (/v2/users/{id}/scale_teams?range[begin_at]) — data-model.md §5 —
 -- and the upserts below.
 
 -- name: ClaimDueSyncs :many
@@ -85,24 +87,31 @@ FROM evaluations
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: UpsertEvaluation :exec
+-- The intra shows one evaluation in two shapes (data-model.md §5): the
+-- upcoming object from /v2/me/scale_teams has no team (NULL here) and is
+-- unfilled, the completed object from /v2/users/:id/scale_teams has both.
+-- Whatever one shape knows and the other does not is kept, so an unfilled
+-- object arriving after the completed one never blanks the team, the
+-- project or the result.
 INSERT INTO evaluations (id, team_id, team_name, project_id, scale_id, begin_at, duration_seconds, end_at,
                          filled_at, final_mark, flag_name, intra_created_at, intra_updated_at,
                          first_seen_at, last_seen_at, cancelled_at, raw)
-VALUES (sqlc.arg(id), sqlc.arg(team_id), sqlc.narg(team_name), sqlc.narg(project_id), sqlc.narg(scale_id),
+VALUES (sqlc.arg(id), sqlc.narg(team_id), sqlc.narg(team_name), sqlc.narg(project_id), sqlc.narg(scale_id),
         sqlc.arg(begin_at), sqlc.arg(duration_seconds), sqlc.arg(end_at),
         sqlc.narg(filled_at), sqlc.narg(final_mark), sqlc.narg(flag_name),
         sqlc.narg(intra_created_at), sqlc.narg(intra_updated_at),
         now(), now(), NULL, sqlc.narg(raw))
 ON CONFLICT (id) DO UPDATE
-SET team_name = EXCLUDED.team_name,
+SET team_id = COALESCE(EXCLUDED.team_id, evaluations.team_id),
+    team_name = COALESCE(EXCLUDED.team_name, evaluations.team_name),
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
     scale_id = EXCLUDED.scale_id,
     begin_at = EXCLUDED.begin_at,
     duration_seconds = EXCLUDED.duration_seconds,
     end_at = EXCLUDED.end_at,
-    filled_at = EXCLUDED.filled_at,
-    final_mark = EXCLUDED.final_mark,
-    flag_name = EXCLUDED.flag_name,
+    filled_at = COALESCE(EXCLUDED.filled_at, evaluations.filled_at),
+    final_mark = COALESCE(EXCLUDED.final_mark, evaluations.final_mark),
+    flag_name = COALESCE(EXCLUDED.flag_name, evaluations.flag_name),
     intra_updated_at = EXCLUDED.intra_updated_at,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all
@@ -120,13 +129,25 @@ DELETE FROM evaluation_participants WHERE evaluation_id = sqlc.arg(evaluation_id
 INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role)
 SELECT sqlc.arg(evaluation_id)::bigint, unnest(sqlc.arg(user_ids)::bigint[]), unnest(sqlc.arg(roles)::text[]);
 
+-- name: CountUnfilledEvaluations :one
+-- Evaluations of the user that began inside [from_ts, to_ts) and have no
+-- result yet. While there is one, the sync asks /v2/users/{id}/scale_teams
+-- for the completed object (team, mark, flag); otherwise it saves the call.
+SELECT count(*)::int
+FROM evaluation_participants p
+JOIN evaluations e ON e.id = p.evaluation_id
+WHERE p.intra_user_id = sqlc.arg(user_id)
+  AND e.filled_at IS NULL
+  AND e.cancelled_at IS NULL
+  AND e.begin_at >= sqlc.arg(from_ts)
+  AND e.begin_at <  sqlc.arg(to_ts);
+
 -- name: CancelVanishedEvaluations :many
--- After a successful, complete sync for the user: evaluations they take part
--- in, inside the window the API was asked for [not_before, not_after), that
--- the API no longer returned are considered cancelled. not_before is the
--- sync's own start time (plus a margin) so evaluations that began during the
--- sync are spared; not_after is the end of the requested range, so nothing
--- beyond the horizon is touched.
+-- After a successful, complete sync for the user: upcoming evaluations they
+-- take part in that the upcoming list (/v2/me/scale_teams) no longer
+-- returned are considered cancelled. not_before is the sync's own start time
+-- (plus a margin) so evaluations that began during the sync are spared;
+-- there is no upper bound because the list has none.
 UPDATE evaluations e
 SET cancelled_at = now()
 FROM evaluation_participants p
@@ -134,7 +155,6 @@ WHERE p.evaluation_id = e.id
   AND p.intra_user_id = sqlc.arg(user_id)
   AND e.cancelled_at IS NULL
   AND e.begin_at > sqlc.arg(not_before)
-  AND e.begin_at < sqlc.arg(not_after)
   AND e.id <> ALL (sqlc.arg(seen_ids)::bigint[])
 RETURNING e.id, p.role, e.begin_at;
 

@@ -393,6 +393,26 @@ func TestEvaluationAndWindowLists(t *testing.T) {
 	}
 }
 
+// An upcoming evaluation seen by its corrector has no team yet (the intra
+// hides it until the evaluation starts): the API keeps the Evaluation shape
+// and spells the hidden team as id 0 with a null name (api/openapi.yaml).
+func TestHiddenTeamIsSpelledAsZero(t *testing.T) {
+	h, pool := newDBServer(t)
+	begin := time.Date(2026, 9, 18, 2, 0, 0, 0, time.UTC)
+	mustExec(t, pool, `INSERT INTO evaluations (id, begin_at, duration_seconds, end_at) VALUES (9000003, $1, 900, $2)`, begin, begin.Add(15*time.Minute))
+	mustExec(t, pool, `INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role) VALUES (9000003, 100001, 'corrector')`)
+	rec, list := requestList(t, h, http.MethodGet, "/v1/me/evaluations?from=2026-09-13T15:00:00Z&to=2026-09-20T15:00:00Z", goodToken, "")
+	if rec.Code != 200 || len(list) != 1 {
+		t.Fatalf("evaluations: %d %v", rec.Code, list)
+	}
+	e := list[0]
+	team := e["team"].(map[string]any)
+	if team["id"].(float64) != 0 || team["name"] != nil || e["project"] != nil || e["role"] != "corrector" || e["status"] != "scheduled" ||
+		e["corrector_login"] != "user01" || len(e["corrected_logins"].([]any)) != 0 || e["duration_seconds"].(float64) != 900 {
+		t.Errorf("hidden-team evaluation: %v", e)
+	}
+}
+
 // All-day events are in the agenda but never in conflicts: an all-day
 // Wednesday under the evaluation and a three-day one under the window too
 // leave each with only its class or dentist.

@@ -136,7 +136,8 @@ intra ─▶ (표준 라이브러리만)
 ```go
 type Source interface {
     Me(ctx) (Me, error)
-    ScaleTeams(ctx, userID int64, from, to time.Time) (List[ScaleTeam], error) // /v2/users/{id}/scale_teams?range[begin_at]
+    UpcomingScaleTeams(ctx) (List[ScaleTeam], error)                            // /v2/me/scale_teams?filter[future]=true — 예정(미완료) 평가
+    ScaleTeams(ctx, userID int64, from, to time.Time) (List[ScaleTeam], error) // /v2/users/{id}/scale_teams?range[begin_at] — 완료 평가
     Slots(ctx, from, to time.Time) (List[Slot], error)                          // /v2/me/slots?range[begin_at]
     Project(ctx, id int64) (Project, error)
 }
@@ -189,11 +190,13 @@ sequenceDiagram
     S->>DB: ClaimDueSyncs(1명, lease 120s) — 워커마다 한 명씩, SKIP LOCKED
     S->>E: Sync(user)
     E->>DB: GetSyncState (첫 동기화인지), 토큰 로드·복호화 (만료 5분 전이면 refresh 후 즉시 저장)
-    E->>I: ScaleTeams(userID, now-2h, now+30d) — 페이지 ≤ 5, 401이면 refresh 한 번 후 재시도
-    E->>I: Slots(now, now+30d) — 같은 규칙
+    E->>I: A. UpcomingScaleTeams() — 예정 평가, 상한 없음, 페이지 ≤ 5, 401이면 refresh 한 번 후 재시도
+    E->>DB: CountUnfilledEvaluations(now-2h, now) — 시작했는데 결과 없는 평가가 있을 때만 B
+    E->>I: B. ScaleTeams(userID, now-2h, now) — 완료 객체(team·mark·flag), 조건부
+    E->>I: C. Slots(now, now+30d) — 같은 규칙
     E->>I: Project(id) — 모르는 프로젝트만 (프로세스 캐시)
-    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListEvaluationStates(이벤트 판정), UpsertEvaluation*, 참여자 재작성, UpsertSlot*
-    E->>DB: Tx: CancelVanishedEvaluations(start+2m ~ now+30d), MarkVanishedSlots — 잘리지 않았을 때만
+    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListEvaluationStates(이벤트 판정), UpsertEvaluation*(알려진 값은 COALESCE), 참여자 재작성, UpsertSlot*
+    E->>DB: Tx: CancelVanishedEvaluations(start+2m ~, 상한 없음), MarkVanishedSlots — 잘리지 않았을 때만
     E->>N: AfterSync(tx, Result{이벤트, 관찰 집합}) — 같은 트랜잭션 안
     E->>DB: commit, FinishSyncOK(next_sync_at = 적응형)
 ```
@@ -201,12 +204,12 @@ sequenceDiagram
 엔진의 단계와 규칙(`syncer.Engine.Sync`):
 
 1. **토큰.** `access_token_expires_at - now < 5m`이면 먼저 refresh. 42 호출이 401을 돌려주면 refresh 한 번 후 재시도(호출당 한 번). refresh가 `invalid_grant`면 `intra_tokens.invalid_since`, `sync_states.paused_reason = 'token_invalid'`(1시간 뒤가 아니라 **재로그인까지** 멈춤 — `paused_reason`이 있으면 `ClaimDueSyncs`가 집지 않는다), `TokenInvalid` 이벤트를 알림기에 넘긴 뒤 `ErrTokenInvalid`로 끝난다. 새 토큰(액세스·리프레시 둘 다 — 리프레시 토큰도 회전한다)은 **응답을 받은 즉시 저장**한다(DB 오류면 3회 재시도, 그래도 실패하면 토큰을 무효 처리한다 — 프로브로 확인한 대로 42는 refresh 순간 옛 액세스 토큰을 무효화하므로 저장 못 한 새 토큰은 잃어버린 토큰이다). refresh는 사용자당 직렬화한다(같은 사용자를 두 워커가 동시에 refresh하면 한쪽의 리프레시 토큰이 죽는다 — 리스가 그 보장이다).
-2. **수집.** 두 호출, 둘 다 `range[begin_at]`을 붙인다 — 슬롯은 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 평가는 `/v2/users/{id}/scale_teams`를 쓴다: `/v2/me/scale_teams`는 프로브에서 지난 평가를 전혀 주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 확인됐다. 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답이 페이지 상한(5)을 넘으면 `List.Truncated`가 서고 경고 로그가 남는다 — 그 목록으로는 4단계(사라진 것)를 건너뛴다. 500청크는 30일 안에 125시간을 여는 양이라 실제로는 닿지 않는다.
-3. **관찰 집합 → DB.** 모르는 프로젝트는 트랜잭션 **앞에서** `Project(id)`로 채운다(`ListKnownProjectIDs`로 거르고, 한 번 본 id는 프로세스 캐시; 조회 실패는 `project_id NULL`로 넘어가고 다음 동기화가 다시 시도한다). 트랜잭션 안에서 참여자 `intra_users` upsert(`COALESCE`로 더 풍부한 값을 유지), `UpsertProject`, 그다음 `ListEvaluationStates(seenIDs)`로 **쓰기 전 상태**(있었는지, `begin_at`, 취소됐었는지)를 한 번에 읽고 `UpsertEvaluation` + 참여자 삭제 후 재삽입, 슬롯은 `UpsertSlot`(`evaluation_id`는 그 scale_team을 이번에 관찰했을 때만 연결 — 남의 예약은 우리 평가 행이 없다).
-4. **사라진 것.** `CancelVanishedEvaluations(user, start + 2m, now + 30d, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 하한은 "동기화 시작 직후"라 진행 중이던 평가를 취소로 오해하지 않고, 상한은 조회 창이라 창 밖의 평가를 건드리지 않는다. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만, 잘리지 않았을 때만** 실행한다.
+2. **수집.** 호출 셋, 보통은 둘만 나간다(데이터 모델 5절). **A** `UpcomingScaleTeams()` = `/v2/me/scale_teams?filter[future]=true`: 예정(미완료) 평가 전부, 양쪽 역할, 상한 없음 — 2026-10-08 프로브로 **이 목록만 예정 평가를 준다**는 것이 확인됐다(`users/{id}` 쪽은 범위가 덮어도 완료분만 준다). corrector 쪽 객체에는 `team`이 없고 `correcteds`는 `"invisible"`이다. **B** `ScaleTeams(userID, now-2h, now)` = `/v2/users/{id}/scale_teams?range[begin_at]`: 완료(filled) 객체만 오는 목록이라 결과 관찰용이고, **DB에 그 창 안에 시작했는데 `filled_at`·`cancelled_at`이 모두 NULL인 평가가 있을 때만**(`CountUnfilledEvaluations`) 부른다 — 완료 객체가 team·project·mark·flag와 피평가자 참여자를 가져온다. **C** `Slots(now, now+30d)` = `/v2/me/slots?range[begin_at]`: 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 관찰 집합은 A∪B(A를 먼저, B를 뒤에 써서 두 호출 사이에 채워진 평가는 완료 객체가 이긴다). 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답이 페이지 상한(5)을 넘으면 `List.Truncated`가 서고 경고 로그가 남는다 — A가 잘렸으면 4단계(사라진 평가)를, C가 잘렸으면 사라진 청크 처리를 건너뛴다. 500청크는 30일 안에 125시간을 여는 양이라 실제로는 닿지 않는다.
+3. **관찰 집합 → DB.** 모르는 프로젝트는 트랜잭션 **앞에서** `Project(id)`로 채운다(`ListKnownProjectIDs`로 거르고, 한 번 본 id는 프로세스 캐시; 조회 실패는 `project_id NULL`로 넘어가고 다음 동기화가 다시 시도한다). 트랜잭션 안에서 참여자 `intra_users` upsert(`COALESCE`로 더 풍부한 값을 유지), `UpsertProject`, 그다음 `ListEvaluationStates(seenIDs)`로 **쓰기 전 상태**(있었는지, `begin_at`, 취소됐었는지)를 한 번에 읽고 `UpsertEvaluation` + 참여자 삭제 후 재삽입, 슬롯은 `UpsertSlot`(`evaluation_id`는 그 scale_team을 이번에 관찰했을 때만 연결 — 남의 예약은 우리 평가 행이 없다). `UpsertEvaluation`은 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`에 대해 **새 값이 NULL이면 기존 값을 유지**한다(COALESCE): 예정 객체(team 없음, 결과 없음)와 완료 객체(둘 다 있음)가 같은 줄을 번갈아 쓰기 때문이다. `team_id`는 그래서 NULL일 수 있다(마이그레이션 00006).
+4. **사라진 것.** `CancelVanishedEvaluations(user, start + 2m, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 평가의 하한은 "동기화 시작 직후"라 진행 중이던(곧 예정 목록에서 빠질) 평가를 취소로 오해하지 않고, 상한은 없다 — 예정 목록(A)에 상한이 없으니 그 밖이라는 것이 없다. 슬롯은 조회 창 안만. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만, 해당 목록이 잘리지 않았을 때만** 실행한다.
 5. **이벤트.** 엔진이 만드는 이벤트는 넷: `EvaluationCreated{eval, role}`, `EvaluationCancelled{eval, role}`, `EvaluationRescheduled{eval, role, previousBegin}`, `TokenInvalid`. 첫 동기화(`sync_states.last_success_at IS NULL`)에서는 생성·재조정 이벤트를 만들지 않는다(이력 40건이 "새 평가"로 울리면 안 된다). 이미 지난 평가도 마찬가지. 취소됐던 평가가 다시 보이면 생성 이벤트다. 슬롯에는 이벤트가 없다(창 리마인더는 상태로부터 계획된다).
 6. **계획과 적재.** `Notifier.AfterSync(ctx, txQueries, result)`를 **같은 트랜잭션 안에서** 부른다 — 알림기가 실패하면 미러도 롤백되어 "이벤트는 봤는데 알림은 없는" 상태가 남지 않는다. 지금은 `NopNotifier`, 5.3절이 붙는 자리다.
-7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first truncated next_in duration_ms`.
+7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first recent_call truncated next_in duration_ms`(`recent_call=true`는 B를 부른 동기화).
 
 에러 분류는 `intra` 패키지가 하고, 백오프는 `syncer.Backoff(err, consecutiveFailures)`가 정한다: `ErrUnauthorized`(401 → refresh 경로, 두 번째 401은 그대로 실패), `ErrRateLimited`(429 → 리미터가 쿨다운, 사용자는 `max(Retry-After, 60s)` 뒤), `ErrTransient`(네트워크, 5xx → `min(60s·2^n, 1h)`), `ErrPermanent`(그 밖의 4xx → 1h), `ErrTokenInvalid`(1h + 일시정지). 사용자 하나의 실패가 다른 사용자를 막지 않는다.
 
@@ -278,9 +281,9 @@ sequenceDiagram
 - 인터페이스는 4절의 `Source`. `intra.New(clientID, secret, opts...)`으로 프로세스에 하나 만들고, 사용자 토큰은 `client.WithToken(token)`으로 묶어 `Source`를 얻는다 — 토큰이 갱신되면 다시 묶는다. `WithBaseURL`은 `INTRA_BASE_URL`(기본 `https://api.intra.42.fr`)에서 오고, 바꾸는 경우는 `tools/fake-intra`를 향할 때뿐이다(서버가 시작 로그에 경고를 남긴다). 표준 라이브러리만 쓴다: OAuth는 `AuthorizeURL`·`Exchange`·`Refresh` 세 함수(리프레시 토큰 회전을 DB에 즉시 저장해야 하므로 `x/oauth2`의 자동 갱신은 오히려 방해다), 리미터는 응답 헤더로 보정해야 해서 직접 만들었다.
 - **에러 분류**: 모든 실패는 `*intra.Error{Kind, Op, Status, RetryAfter}`이고 `errors.Is(err, intra.ErrUnauthorized | ErrRateLimited | ErrTransient | ErrPermanent | ErrInvalidGrant)`로 분기한다. 401→Unauthorized, 429와 리미터 거부→RateLimited, 네트워크·5xx→Transient, 그 밖의 4xx와 디코딩 실패→Permanent, 토큰 엔드포인트의 `invalid_grant`→InvalidGrant. 에러 문자열에 토큰은 들어가지 않는다.
 - **레이트 리미터** (`intra.Limiter`): 초당 한도는 슬라이딩 윈도(1초 안에 시작 2회)로 예약제 — 호출자는 예약된 시각까지만 잔다. 시간당 한도는 로컬 계수기로 시작(1200)하고 응답의 `X-Hourly-Ratelimit-Remaining`으로 매번 덮어쓴다(재시작 뒤 첫 응답이면 정확). 계수기가 0이 되거나 429를 받으면 쿨다운(`Retry-After` > 시간당 잔여가 남았으면 1초(초당 한도) > 60초)에 들어가고, 그동안 `Acquire`는 자지 않고 `RetryAfter`를 담은 RateLimited 에러를 즉시 돌려준다 — 동기화는 빨리 실패하고 다음 틱에 재시도한다. 42는 리셋 시각을 알려주지 않으므로 쿨다운이 끝나면 **탐침 한 건**만 내보내고 그 응답 헤더로 시간이 넘어갔는지 안다. `Budget()`이 남은 예산이고, 스케줄러는 예산이 여유분(20)까지 내려가면 클레임을 멈춘다(7절).
-- **타입**: 42의 다형 필드는 경계에서 평평하게 만든다. `corrector`는 객체 또는 `"invisible"`·null → `Corrector *UserRef` + `CorrectorHidden bool`, `correcteds`도 같은 식, `truant: {}`는 없음. `scale.duration`(초, 프로브 확인) → `time.Duration`과 `EndAt`. `/v2/me`는 email·phone·wallet을 포함하지만 `Me`에는 옮기지 않는다. id·`begin_at`·양수 `scale.duration`이 없는 scale_team은 디코딩 에러(Permanent)다 — 조용한 0이 끝나지 않는 평가가 되는 것보다 낫다.
+- **타입**: 42의 다형 필드는 경계에서 평평하게 만든다. `corrector`는 객체 또는 `"invisible"`·null → `Corrector *UserRef` + `CorrectorHidden bool`, `correcteds`도 같은 식, `truant: {}`는 없음. `team` 키가 없으면(corrector 쪽 예정 평가) `Team`은 0값이고, `filled_at`이 없으면 `final_mark`·`flag`는 버린다 — 미완료 객체에도 기본 flag "Ok"가 실려 온다(2026-10-08 프로브). `scale.duration`(초, 프로브 확인; 900도 있다) → `time.Duration`과 `EndAt`. `/v2/me`는 email·phone·wallet을 포함하지만 `Me`에는 옮기지 않는다. id·`begin_at`·양수 `scale.duration`이 없는 scale_team은 디코딩 에러(Permanent)다 — 조용한 0이 끝나지 않는 평가가 되는 것보다 낫다.
 - **페이지네이션**: `page[size]=100`, `page[number]` 반복. `X-Total`이 있으면 그것으로 끝을 알고, 없으면 짧은 페이지로 안다. 상한은 5페이지(슬롯 500청크 = 30일 안에 125시간 열기)이고 넘치면 `Truncated`와 경고 로그. 프로브에서 본 헤더 `X-Page`/`X-Per-Page`/`X-Total`이 그대로 테스트 서버에도 있다.
-- **픽스처**: `scripts/anonymize_probe.py probe-out internal/intra/testdata`가 `intra-probe` 캡처(scale_team 42건, 슬롯 500청크 중 예약 30 + 빈 60)를 익명화한다: 사람은 id·로그인을 다시 매기고(user01…, 100001…) 이름·이메일·전화·이미지·코멘트·피드백·저장소 필드는 지우거나 가짜로, 사람에게 닿는 id(scale_team·team·slot)도 다시 매긴다. 원래 로그인이 하나라도 남으면 쓰기를 거부한다. `intra.LoadFixture`는 HTTP 클라이언트와 같은 디코더로 읽으므로 "픽스처가 읽히면 서버도 읽는다". 골든 테스트가 42건·15 corrector·27 corrected·30분 33건·60분 9건을 박아 두어 42가 응답 모양을 바꾸면 테스트가 먼저 안다.
+- **픽스처**: `scripts/anonymize_probe.py probe-out internal/intra/testdata`가 `intra-probe` 캡처(완료 scale_team 42건, 슬롯 500청크 중 예약 30 + 빈 60, 그리고 캡처에 `raw/scale_teams_future.json`이 있으면 예정 평가 → `scale_teams_future.json`)를 익명화한다: 사람은 id·로그인을 다시 매기고(user01…, 100001…) 이름·이메일·전화·이미지·코멘트·피드백·저장소 필드는 지우거나 가짜로, 사람에게 닿는 id(scale_team·team·slot)도 다시 매긴다(예정분은 완료분 뒤 번호를 받아 함께 읽힌다). `team` 키가 없던 객체는 없는 채로 둔다. 원래 로그인이 하나라도 남으면 쓰기를 거부한다. `intra.LoadFixture`는 HTTP 클라이언트와 같은 디코더로 읽으므로 "픽스처가 읽히면 서버도 읽는다"; `Fixture`는 42처럼 완료 여부로 목록을 가른다(`UpcomingScaleTeams` = 미완료, `ScaleTeams` = 완료). 골든 테스트가 완료 42건·15 corrector·27 corrected·30분 33건·60분 9건에 더해 예정 2건(2026-10-08 캡처: corrector, 15분·30분, team 없음·correcteds 숨김)을 박아 두어 42가 응답 모양을 바꾸면 테스트가 먼저 안다.
 
 ## 7. 스케줄러
 
@@ -343,7 +346,7 @@ sequenceDiagram
 |---|---|---|
 | 순수 단위 | `schedule`(펼치기·병합·충돌), `ics`(이스케이프·75옥텟 접기·UID·STATUS·종일 날짜·결정성), `notify.Plan`(역할별 문구, 토글, 리드·지평선, 충돌, 다이제스트, 방해금지, 결정성), `i18n`(카탈로그 완전성·자리표시자 일치, 상대 날짜·기간), `syncer.NextInterval`·`Backoff`, `intra` 디코딩, `auth` state/암호화 | 테이블 테스트. `intra`는 프로브 픽스처를 골든으로 |
 | DB 통합 | `dbgen` 쿼리, 제약조건, `auth` 흐름, `syncer.Scheduler`(한 번씩만 집는지, 리스가 남지 않는지, 예산 여유에서 멈추는지), `notify.Hook`(실제 시간표 펼치기로 충돌, 취소→되살림), `notify.Dispatcher`(기기별 기록·무효화·재시도 간격·최종 실패·어댑터 없음), `api`의 기기·설정·이력·피드 핸들러, `demo.Seed`(상대 시각·재실행·실사용자 행 무해), `cleanup.Once`(보존선 양쪽 행) | 실제 PostgreSQL(`TEST_DATABASE_URL`). `testdb.New(t)`가 테스트마다 전용 DB를 만들어 마이그레이션하고 끝나면 지우므로 패키지들이 병렬로 돌아도 서로 안 밟는다. `db/model_test.sql`은 여기에 흡수 |
-| 엔진 시나리오 | `syncer.Engine` | `intra.Fixture`를 감싼 가짜 `Intra`(토큰 검사, 각본대로 refresh)와 기록용 `Notifier`로 DB 상태·이벤트를 검사: 첫 동기화 미러(골든 개수), 신규·재예약·취소·재예약 이벤트, 선제 refresh·401 refresh·refresh 일시 실패·`invalid_grant` 일시정지, 백오프 표와 회복, 잘린 목록에서 사라짐 처리 생략, 알림기 실패 시 롤백, 모르는 프로젝트 NULL. 실제 HTTP 경로는 `tools/fake-intra` + 빌드된 바이너리로 손으로 한 번 돌린다(로그인 → 동기화 → 행 확인) |
+| 엔진 시나리오 | `syncer.Engine` | `intra.Fixture`를 감싼 가짜 `Intra`(토큰 검사, 각본대로 refresh)와 기록용 `Notifier`로 DB 상태·이벤트를 검사: 첫 동기화 미러(골든 개수), 팀이 숨겨진 예정 평가(corrector 한 줄, 청크 연결, 이벤트 없음 → 다음 동기화의 신규 이벤트), 캡처된 예정 객체 통과, 완료 목록(B)이 조건에 맞을 때만 호출되고 완료 객체가 team·project·결과를 채우며 예정 객체가 다시 와도 지우지 않음, 상한 밖(45일 뒤) 평가의 취소, 신규·재예약·취소·재예약 이벤트, 선제 refresh·401 refresh·refresh 일시 실패·`invalid_grant` 일시정지, 백오프 표와 회복, 잘린 목록에서 사라짐 처리 생략, 알림기 실패 시 롤백, 모르는 프로젝트 NULL. 실제 HTTP 경로는 `tools/fake-intra` + 빌드된 바이너리로 손으로 한 번 돌린다(로그인 → 동기화 → 행 확인) |
 | 계약 | `api` | 생성된 Go 클라이언트로 `httptest` 서버를 두드린다. 스펙과 구현이 어긋나면 컴파일이 안 된다 |
 | 제공자 어댑터 | `notify/apns`, `notify/fcm` | `httptest` 가짜 게이트웨이(APNs는 HTTP/2 + 공개키로 JWT 서명 검증, FCM은 토큰 엔드포인트 + 전송 엔드포인트)로 헤더·페이로드·에러 분류·토큰 캐시/갱신을 검사. 실물 전송은 앱이 붙을 때 한 번 |
 | 가혹 테스트 | 동기화·알림 불변식 | 무작위 응답 시퀀스 생성기(예약·취소·이동·슬롯 열기/닫기·API 실패를 뒤섞음)를 수천 회 돌리며 불변식 검사 |
@@ -369,14 +372,16 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 | 데모 데이터는 실행 시점 상대 + 재실행 가능 | 고정 날짜, 1회성 | 심사 때 "다가오는 평가"가 항상 보여야 하고, 다시 돌리면 오늘 기준으로 돌아온다. |
 | APNs·FCM 어댑터를 표준 라이브러리로 | `sideshow/apns2`, `firebase-admin-go` | 필요한 건 JWT 서명과 HTTP 요청 하나. 벤더 의존성 수십 개를 피하고, 가짜 게이트웨이로 끝까지 테스트한다. |
 | 취소된 알림 행은 같은 키로 되살린다 | 새 키 발급 | 사라졌다 돌아온 평가의 리마인더가 조용히 없어지는 것이 최악의 실패다. |
+| 예정 평가는 `me/scale_teams`, 완료 평가는 **조건부** `users/:id/scale_teams` | `users/:id` 한 번으로 둘 다 | 42가 둘을 완료 여부로 가른다(2026-10-08 프로브: `users/:id`는 범위가 덮어도 완료분만). 예정분만 보면 사용자당 2회 호출이 그대로이고, 방금 시작한 평가의 결과를 기다리는 동안만 3회다. |
+| 숨겨진 팀은 API에서 `team.id = 0` + `name null` | 스펙의 `team`을 nullable로 | 이미 깔린 앱(스펙 0.1.0)이 `team.id`를 필수 정수로 디코딩한다. `api/openapi.yaml`에 "0 = 아직 숨김"을 적어 두었고, **다음 스펙 범프 때 `team`을 nullable로 바꾼다**(Kotlin 클라이언트를 만들기 전, handover §6-9의 시각 형식과 함께). |
 
 ## 13. 다음 단계 (구현 순서)
 
-1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보. — 완료(두 항목은 예정된 평가가 생기면 재확인).
+1. **프로브 실행** → 9절 항목에 따라 `intra` 타입과 `duration` 정규화, 호출 횟수 확정. 픽스처 확보. — 완료. 3차 실행(2026-10-08, 예정 평가 2건)으로 **예정 평가의 출처가 `me/scale_teams`뿐**이고 corrector 쪽 객체에 `team`이 없다는 것을 확인해 5.2절의 호출 순서를 A·B·C로 고쳤다(데이터 모델 9절). 남은 것은 피평가자 쪽 corrector 가시성과 예약 이동.
 2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다. — 완료.
 3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스). — 완료(6절).
 4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게). — 완료(5.1절). 실제 42 앱으로 브라우저 왕복 확인.
-5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절). 남은 것: 실제 계정으로 동기화 한 번(`msg=sync` 로그와 `evaluations`·`slots` 행 확인).
+5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절), 실제 계정으로 확인(handover §3). 2026-10-08: 예정 평가가 미러에 한 줄도 안 들어오던 문제를 `me/scale_teams`(A) + 조건부 `users/:id`(B)로 고쳤다 — 배포 뒤 확인은 handover §6-12.
 6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
 7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
 8. `ics`, 데모 시드, 정리 작업. — 완료(5.6절, 5.7절, 10절). 남은 것: 실제 캘린더 앱(iOS 캘린더·Google Calendar)에 피드 URL을 구독해 한 번 확인.
