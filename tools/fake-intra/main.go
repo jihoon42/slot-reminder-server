@@ -8,9 +8,13 @@
 //
 // Timestamps are shifted so the capture's newest evaluation lands two days
 // from now (and the newest slot chunk one day from now), which makes the
-// mirror, the reminders and the agenda look alive. Every response also
-// carries X-Hourly-Ratelimit-Remaining so the server's limiter sees what it
-// would see in production.
+// mirror, the reminders and the agenda look alive. Evaluations are served
+// the way the intra splits them (probe 2026-10-08): /v2/me/scale_teams has
+// the unfilled ones (those shifted into the future, plus the captured
+// upcoming objects of scale_teams_future.json, which have no team),
+// /v2/users/{id}/scale_teams the completed ones. Every response also carries
+// X-Hourly-Ratelimit-Remaining so the server's limiter sees what it would
+// see in production.
 package main
 
 import (
@@ -49,6 +53,7 @@ func main() {
 	mux.HandleFunc("GET /oauth/authorize", f.authorize)
 	mux.HandleFunc("POST /oauth/token", f.token)
 	mux.HandleFunc("GET /v2/me", f.auth(f.me))
+	mux.HandleFunc("GET /v2/me/scale_teams", f.auth(f.upcomingScaleTeams))
 	mux.HandleFunc("GET /v2/users/{id}/scale_teams", f.auth(f.scaleTeams))
 	mux.HandleFunc("GET /v2/me/slots", f.auth(f.slots))
 	mux.HandleFunc("GET /v2/projects/{id}", f.auth(f.project))
@@ -136,31 +141,66 @@ func (f *fake) project(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, `{"error":"Not Found"}`)
 }
 
+// scaleTeams is /v2/users/{id}/scale_teams: the completed evaluations only,
+// whatever the range (that is what the intra does).
 func (f *fake) scaleTeams(w http.ResponseWriter, r *http.Request) {
-	f.list(w, r, "scale_teams.json", 48*time.Hour)
-}
-
-func (f *fake) slots(w http.ResponseWriter, r *http.Request) {
-	f.list(w, r, "slots.json", 24*time.Hour)
-}
-
-// list serves a fixture array shifted in time, filtered by range[begin_at]
-// and paginated the intra way.
-func (f *fake) list(w http.ResponseWriter, r *http.Request, name string, ahead time.Duration) {
-	var items []map[string]any
-	if err := readJSON(filepath.Join(f.dir, name), &items); err != nil {
+	items, err := f.evaluations()
+	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	shift := shiftFor(items, ahead)
+	var filled []map[string]any
+	for _, it := range items {
+		if it["filled_at"] != nil {
+			filled = append(filled, it)
+		}
+	}
+	f.serve(w, r, filled)
+}
+
+// upcomingScaleTeams is /v2/me/scale_teams: the booked, unfilled
+// evaluations. filter[future] and range[begin_at] change nothing, as on the
+// intra.
+func (f *fake) upcomingScaleTeams(w http.ResponseWriter, r *http.Request) {
+	items, err := f.evaluations()
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	var unfilled []map[string]any
+	for _, it := range items {
+		if it["filled_at"] == nil {
+			unfilled = append(unfilled, it)
+		}
+	}
+	r.URL.RawQuery = ""
+	f.serve(w, r, unfilled)
+}
+
+func (f *fake) slots(w http.ResponseWriter, r *http.Request) {
+	items, err := f.load("slots.json", 24*time.Hour)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	f.serve(w, r, items)
+}
+
+// evaluations is scale_teams.json shifted so its newest evaluation lands
+// two days from now — the ones that land in the future lose their result,
+// as the intra would show them (the default flag stays, as on the intra) —
+// plus scale_teams_future.json, when present, shifted so its newest lands
+// one day from now.
+func (f *fake) evaluations() ([]map[string]any, error) {
+	items, err := f.load("scale_teams.json", 48*time.Hour)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	for _, it := range items {
-		shiftTimes(it, shift)
-		// A capture of past evaluations carries their results; once shifted
-		// into the future they must look unfilled, as the intra would show them.
-		if b, ok := it["begin_at"].(string); ok && name == "scale_teams.json" {
+		if b, ok := it["begin_at"].(string); ok {
 			if t, err := time.Parse(time.RFC3339Nano, b); err == nil && t.After(now) {
-				for _, k := range []string{"filled_at", "final_mark", "flag", "comment", "feedback"} {
+				for _, k := range []string{"filled_at", "final_mark", "comment", "feedback"} {
 					if _, present := it[k]; present {
 						it[k] = nil
 					}
@@ -168,6 +208,33 @@ func (f *fake) list(w http.ResponseWriter, r *http.Request, name string, ahead t
 			}
 		}
 	}
+	if _, err := os.Stat(filepath.Join(f.dir, "scale_teams_future.json")); err == nil {
+		future, err := f.load("scale_teams_future.json", 24*time.Hour)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, future...)
+	}
+	return items, nil
+}
+
+// load reads a fixture array and shifts every *_at in it so that the newest
+// begin_at lands ahead from now.
+func (f *fake) load(name string, ahead time.Duration) ([]map[string]any, error) {
+	var items []map[string]any
+	if err := readJSON(filepath.Join(f.dir, name), &items); err != nil {
+		return nil, err
+	}
+	shift := shiftFor(items, ahead)
+	for _, it := range items {
+		shiftTimes(it, shift)
+	}
+	return items, nil
+}
+
+// serve filters items by range[begin_at] when the request has one and
+// paginates the intra way.
+func (f *fake) serve(w http.ResponseWriter, r *http.Request, items []map[string]any) {
 	var from, to time.Time
 	if rng := r.URL.Query().Get("range[begin_at]"); rng != "" {
 		parts := strings.SplitN(rng, ",", 2)

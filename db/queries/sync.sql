@@ -1,5 +1,7 @@
 -- Queries used by the 42 sync worker. One sync = one user, two API calls
--- (/v2/users/{id}/scale_teams and /v2/me/slots, both with range[begin_at])
+-- (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
+-- plus, only while an evaluation that began recently has no result yet, a
+-- third (/v2/users/{id}/scale_teams?range[begin_at]) — data-model.md §5 —
 -- and the upserts below.
 
 -- name: ClaimDueSyncs :many
@@ -127,13 +129,25 @@ DELETE FROM evaluation_participants WHERE evaluation_id = sqlc.arg(evaluation_id
 INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role)
 SELECT sqlc.arg(evaluation_id)::bigint, unnest(sqlc.arg(user_ids)::bigint[]), unnest(sqlc.arg(roles)::text[]);
 
+-- name: CountUnfilledEvaluations :one
+-- Evaluations of the user that began inside [from_ts, to_ts) and have no
+-- result yet. While there is one, the sync asks /v2/users/{id}/scale_teams
+-- for the completed object (team, mark, flag); otherwise it saves the call.
+SELECT count(*)::int
+FROM evaluation_participants p
+JOIN evaluations e ON e.id = p.evaluation_id
+WHERE p.intra_user_id = sqlc.arg(user_id)
+  AND e.filled_at IS NULL
+  AND e.cancelled_at IS NULL
+  AND e.begin_at >= sqlc.arg(from_ts)
+  AND e.begin_at <  sqlc.arg(to_ts);
+
 -- name: CancelVanishedEvaluations :many
--- After a successful, complete sync for the user: evaluations they take part
--- in, inside the window the API was asked for [not_before, not_after), that
--- the API no longer returned are considered cancelled. not_before is the
--- sync's own start time (plus a margin) so evaluations that began during the
--- sync are spared; not_after is the end of the requested range, so nothing
--- beyond the horizon is touched.
+-- After a successful, complete sync for the user: upcoming evaluations they
+-- take part in that the upcoming list (/v2/me/scale_teams) no longer
+-- returned are considered cancelled. not_before is the sync's own start time
+-- (plus a margin) so evaluations that began during the sync are spared;
+-- there is no upper bound because the list has none.
 UPDATE evaluations e
 SET cancelled_at = now()
 FROM evaluation_participants p
@@ -141,7 +155,6 @@ WHERE p.evaluation_id = e.id
   AND p.intra_user_id = sqlc.arg(user_id)
   AND e.cancelled_at IS NULL
   AND e.begin_at > sqlc.arg(not_before)
-  AND e.begin_at < sqlc.arg(not_after)
   AND e.id <> ALL (sqlc.arg(seen_ids)::bigint[])
 RETURNING e.id, p.role, e.begin_at;
 

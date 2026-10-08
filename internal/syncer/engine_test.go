@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -65,6 +66,9 @@ func (unauthorizedSource) err() error {
 	return &intra.Error{Kind: intra.KindUnauthorized, Op: "GET", Status: 401}
 }
 func (u unauthorizedSource) Me(context.Context) (intra.Me, error) { return intra.Me{}, u.err() }
+func (u unauthorizedSource) UpcomingScaleTeams(context.Context) (intra.List[intra.ScaleTeam], error) {
+	return intra.List[intra.ScaleTeam]{}, u.err()
+}
 func (u unauthorizedSource) ScaleTeams(context.Context, int64, time.Time, time.Time) (intra.List[intra.ScaleTeam], error) {
 	return intra.List[intra.ScaleTeam]{}, u.err()
 }
@@ -117,8 +121,11 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, pool: pool, q: dbgen.New(pool), cipher: cipher, now: time.Now().Truncate(time.Second),
 		fake: &fakeIntra{fixture: fx, validAccess: "at-0", validRefresh: "rt-0"}, notifier: &recordingNotifier{}}
 
-	// Three evaluations the user takes part in: one in 90 minutes, one in two
-	// days, one that ended an hour ago (still inside the look-behind).
+	// Three evaluations the user takes part in: one in 90 minutes and one in
+	// two days (unfilled, so the upcoming list has them) and one that ended
+	// an hour ago (filled: only /v2/users/{id}/scale_teams returns it, and
+	// the engine asks for that list only while it holds an unfilled
+	// evaluation that began recently — never on these first syncs).
 	base := fx.Teams
 	h.teams = []intra.ScaleTeam{base[0], base[1], base[2]}
 	h.setBegin(0, h.now.Add(90*time.Minute))
@@ -141,6 +148,21 @@ func newHarness(t *testing.T) *harness {
 	h.seedUser(h.now.Add(90 * time.Minute))
 	h.engine = New(pool, h.fake, cipher, Options{Notifier: h.notifier})
 	return h
+}
+
+// hiddenTeam is h.teams[i] the way /v2/me/scale_teams shows an upcoming
+// evaluation to its corrector: the user corrects, the correcteds are
+// "invisible", there is no team and no result (data-model.md §9).
+func (h *harness) hiddenTeam(i int) intra.ScaleTeam {
+	s := h.teams[i]
+	s.Corrector = &intra.UserRef{ID: userID, Login: "user01"}
+	s.CorrectorHidden = false
+	s.Correcteds, s.CorrectedsHidden = nil, true
+	s.Team = intra.Team{}
+	s.FilledAt, s.FinalMark, s.FlagName = nil, nil, ""
+	s.Duration = 15 * time.Minute
+	s.EndAt = s.BeginAt.Add(s.Duration)
+	return s
 }
 
 func (h *harness) setBegin(i int, at time.Time) {
@@ -226,22 +248,28 @@ func TestFirstSyncBootstrapsTheMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.First || len(r.Events) != 0 || len(r.Evaluations) != 3 || len(r.Slots) != 6 || r.Truncated {
-		t.Errorf("result: first=%v events=%v evals=%d slots=%d", r.First, r.Events, len(r.Evaluations), len(r.Slots))
+	if !r.First || len(r.Events) != 0 || len(r.Evaluations) != 2 || len(r.Slots) != 6 || r.Truncated || r.RecentCall {
+		t.Errorf("result: first=%v events=%v evals=%d slots=%d recent=%v", r.First, r.Events, len(r.Evaluations), len(r.Slots), r.RecentCall)
 	}
 	if r.NextIn != IntervalSoon {
 		t.Errorf("next interval %v, want %v (evaluation in 90 minutes)", r.NextIn, IntervalSoon)
 	}
-	// Two list calls plus one project lookup per distinct project.
+	// Two list calls (upcoming evaluations, slots) plus one project lookup
+	// per distinct project of the upcoming ones.
 	projects := map[int64]bool{}
-	for _, tm := range h.teams {
+	for _, tm := range h.teams[:2] {
 		projects[tm.Team.ProjectID] = true
 	}
 	if r.Calls != 2+len(projects) {
 		t.Errorf("calls %d, want %d", r.Calls, 2+len(projects))
 	}
+	if calls := h.fake.fixture.Calls; len(calls) < 2 || calls[0] != "UpcomingScaleTeams()" || !strings.HasPrefix(calls[1], "Slots(") {
+		t.Errorf("intra calls: %v", calls)
+	}
 
-	if n := h.count(`SELECT count(*) FROM evaluations`); n != 3 {
+	// The past, completed evaluation is not fetched: the mirror holds only
+	// what the upcoming list had.
+	if n := h.count(`SELECT count(*) FROM evaluations`); n != 2 {
 		t.Errorf("evaluations: %d", n)
 	}
 	if n := h.count(`SELECT count(*) FROM evaluations WHERE project_id IS NULL`); n != 0 {
@@ -250,10 +278,10 @@ func TestFirstSyncBootstrapsTheMirror(t *testing.T) {
 	if n := h.count(`SELECT count(*) FROM projects`); n != len(projects) {
 		t.Errorf("projects: %d", n)
 	}
-	if n := h.count(`SELECT count(*) FROM evaluation_participants WHERE intra_user_id = $1`, int64(userID)); n != 3 {
+	if n := h.count(`SELECT count(*) FROM evaluation_participants WHERE intra_user_id = $1`, int64(userID)); n != 2 {
 		t.Errorf("participant rows for the user: %d", n)
 	}
-	if n := h.count(`SELECT count(*) FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id`); n < 6 {
+	if n := h.count(`SELECT count(*) FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id`); n < 4 {
 		t.Errorf("participants must reference intra_users rows: %d", n)
 	}
 	if n := h.count(`SELECT count(*) FROM slots WHERE deleted_at IS NULL`); n != 6 {
@@ -285,8 +313,192 @@ func TestFirstSyncBootstrapsTheMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.First || len(r.Events) != 0 || r.Calls != 2 {
-		t.Errorf("second sync: first=%v events=%v calls=%d", r.First, r.Events, r.Calls)
+	if r.First || len(r.Events) != 0 || r.Calls != 2 || r.RecentCall {
+		t.Errorf("second sync: first=%v events=%v calls=%d recent=%v", r.First, r.Events, r.Calls, r.RecentCall)
+	}
+}
+
+// An upcoming evaluation seen by its corrector has no team and hidden
+// correcteds (the intra's shape, probe 2026-10-08): the row is mirrored
+// without team, project or result, the user is its only participant, the
+// booked chunk is linked, and the bootstrap sync raises no event.
+func TestUpcomingEvaluationWithHiddenTeam(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	hidden := h.hiddenTeam(0)
+	fx.Teams = []intra.ScaleTeam{hidden, h.teams[1]}
+
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Events) != 0 || len(r.Evaluations) != 2 || r.RecentCall {
+		t.Errorf("result: events=%v evals=%d recent=%v", r.Events, len(r.Evaluations), r.RecentCall)
+	}
+	// Only the visible evaluation's project is looked up.
+	if r.Calls != 3 {
+		t.Errorf("calls %d, want 3 (upcoming, slots, one project)", r.Calls)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id IS NULL AND team_name IS NULL AND project_id IS NULL
+		AND filled_at IS NULL AND final_mark IS NULL AND flag_name IS NULL AND cancelled_at IS NULL AND duration_seconds = 900`, hidden.ID); n != 1 {
+		t.Error("hidden-team evaluation should be mirrored without team, project or result")
+	}
+	if n := h.count(`SELECT count(*) FROM evaluation_participants WHERE evaluation_id = $1`, hidden.ID); n != 1 {
+		t.Errorf("participants of the hidden-team evaluation: %d, want the corrector only", n)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluation_participants WHERE evaluation_id = $1 AND intra_user_id = $2 AND role = 'corrector'`, hidden.ID, int64(userID)); n != 1 {
+		t.Error("the user should be the corrector")
+	}
+	if n := h.count(`SELECT count(*) FROM slots WHERE booking = 'booked' AND evaluation_id = $1`, hidden.ID); n != 2 {
+		t.Errorf("booked chunks linked to the hidden-team evaluation: %d", n)
+	}
+	if n := h.count(`SELECT count(*) FROM user_evaluations WHERE user_id = $1 AND id = $2 AND role = 'corrector'`, int64(userID), hidden.ID); n != 1 {
+		t.Error("the evaluation should be in the user's agenda view")
+	}
+
+	// A second sync with a new booking raises exactly one created event.
+	extra := h.hiddenTeam(1)
+	extra.ID = 9900002
+	extra.BeginAt = h.now.Add(72 * time.Hour)
+	extra.EndAt = extra.BeginAt.Add(extra.Duration)
+	fx.Teams = []intra.ScaleTeam{hidden, h.teams[1], extra}
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(r.Events); got[EvaluationCreated] != 1 || len(r.Events) != 1 || r.Events[0].EvaluationID != extra.ID || r.Events[0].Role != intra.RoleCorrector {
+		t.Errorf("events: %+v", r.Events)
+	}
+	if r.Calls != 2 {
+		t.Errorf("calls %d, want 2 (nothing to look up for a hidden team)", r.Calls)
+	}
+}
+
+// /v2/users/{id}/scale_teams is asked only while an unfilled evaluation
+// began inside the look-behind; its completed object fills in the team, the
+// project and the result, and an unfilled object seen later does not blank
+// them again.
+func TestCompletedObjectFillsInWhatTheUpcomingOneLacks(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	// The clock will move two hours ahead below; keep the token out of the
+	// refresh leeway so the call counts stay those of the lists.
+	h.storeTokens("at-0", "rt-0", h.now.Add(48*time.Hour))
+	hidden := h.hiddenTeam(0) // in 90 minutes
+	fx.Teams = []intra.ScaleTeam{hidden, h.teams[1]}
+	if _, err := h.engine.Sync(ctx, userID); err != nil {
+		t.Fatal(err)
+	}
+	noRecent := func(step string) {
+		t.Helper()
+		seen := len(fx.Calls)
+		r, err := h.engine.Sync(ctx, userID)
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if r.RecentCall || r.Calls != 2 {
+			t.Errorf("%s: recent=%v calls=%d, want no recent call", step, r.RecentCall, r.Calls)
+		}
+		for _, c := range fx.Calls[seen:] {
+			if strings.HasPrefix(c, "ScaleTeams(") {
+				t.Errorf("%s: /v2/users/{id}/scale_teams was asked: %v", step, fx.Calls[seen:])
+			}
+		}
+	}
+	noRecent("nothing has begun yet")
+
+	// Two hours later the evaluation has begun and has no result: the
+	// completed list is asked for the look-behind window, and holds nothing
+	// yet (the fixture's copy is still unfilled).
+	later := h.now.Add(2 * time.Hour)
+	h.engine.now = func() time.Time { return later }
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.RecentCall || r.Calls != 3 {
+		t.Errorf("recent=%v calls=%d, want the completed list asked", r.RecentCall, r.Calls)
+	}
+	want := fmt.Sprintf("ScaleTeams(%d, %s, %s)", userID, h.now.UTC().Format(time.RFC3339), later.UTC().Format(time.RFC3339))
+	if n := len(fx.Calls); n < 2 || fx.Calls[n-2] != want {
+		t.Errorf("completed-list call: %v, want %q second to last", fx.Calls, want)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND filled_at IS NULL AND team_id IS NULL`, hidden.ID); n != 1 {
+		t.Error("still unfilled and team-less")
+	}
+
+	// The corrector fills the form: the completed object (team, project,
+	// mark, flag, visible correcteds) arrives through that list.
+	completed := h.teams[0]
+	filledAt := completed.BeginAt.Add(40 * time.Minute)
+	mark := 100
+	completed.FilledAt, completed.FinalMark, completed.FlagName = &filledAt, &mark, "Outstanding project"
+	fx.Teams = []intra.ScaleTeam{completed, h.teams[1]}
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.RecentCall || len(r.Events) != 0 {
+		t.Errorf("recent=%v events=%v", r.RecentCall, r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id = $2 AND team_name = $3 AND project_id = $4
+		AND filled_at = $5 AND final_mark = 100 AND flag_name = 'Outstanding project'`,
+		completed.ID, completed.Team.ID, completed.Team.Name, completed.Team.ProjectID, filledAt); n != 1 {
+		t.Error("completed object should fill in team, project and result")
+	}
+	if n := h.count(`SELECT count(*) FROM evaluation_participants WHERE evaluation_id = $1`, completed.ID); n != len(completed.Participants()) {
+		t.Errorf("participants after completion: %d, want %d", n, len(completed.Participants()))
+	}
+
+	// Filled now: the completed list is not asked any more.
+	noRecent("completed")
+
+	// An unfilled copy showing up again (hidden team, no result) keeps what
+	// the completed object brought.
+	fx.Teams = []intra.ScaleTeam{hidden, h.teams[1]}
+	if _, err := h.engine.Sync(ctx, userID); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id = $2 AND project_id = $3
+		AND filled_at = $4 AND final_mark = 100 AND flag_name = 'Outstanding project'`,
+		completed.ID, completed.Team.ID, completed.Team.ProjectID, filledAt); n != 1 {
+		t.Error("an unfilled object must not blank the team, the project or the result")
+	}
+
+	// A cancelled evaluation that began recently does not trigger the call either.
+	if _, err := h.pool.Exec(ctx, `UPDATE evaluations SET filled_at = NULL, cancelled_at = now() WHERE id = $1`, completed.ID); err != nil {
+		t.Fatal(err)
+	}
+	fx.Teams = []intra.ScaleTeam{h.teams[1]}
+	noRecent("cancelled")
+}
+
+// The upcoming list has no horizon, so neither has the vanished pass: an
+// evaluation 45 days out that disappears is cancelled too.
+func TestVanishedEvaluationBeyondTheSlotHorizonIsCancelled(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	far := h.teams[1]
+	far.ID, far.Team.ID = 9900045, 8800045
+	far.BeginAt = h.now.Add(45 * 24 * time.Hour)
+	far.EndAt = far.BeginAt.Add(far.Duration)
+	fx.Teams = []intra.ScaleTeam{h.teams[0], h.teams[1], far}
+	if r, err := h.engine.Sync(ctx, userID); err != nil || len(r.Evaluations) != 3 {
+		t.Fatalf("first sync: %v %+v", err, r)
+	}
+	fx.Teams = []intra.ScaleTeam{h.teams[0], h.teams[1]}
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(r.Events); got[EvaluationCancelled] != 1 || len(r.Events) != 1 || r.Events[0].EvaluationID != far.ID {
+		t.Errorf("events: %+v", r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND cancelled_at IS NOT NULL`, far.ID); n != 1 {
+		t.Error("the far evaluation should be cancelled")
 	}
 }
 
@@ -399,7 +611,7 @@ func TestTokenRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.fake.refreshCalls != 2 || h.storedAccessToken() != "at-2" || len(r.Evaluations) != 3 {
+	if h.fake.refreshCalls != 2 || h.storedAccessToken() != "at-2" || len(r.Evaluations) != 2 {
 		t.Errorf("401 path: refreshes=%d stored=%q evals=%d", h.fake.refreshCalls, h.storedAccessToken(), len(r.Evaluations))
 	}
 
@@ -545,7 +757,7 @@ func TestUnknownProjectLeavesTheColumnNull(t *testing.T) {
 	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND project_id IS NULL`, fx.Teams[0].ID); n != 1 {
 		t.Error("evaluation should be stored without a project")
 	}
-	if n := h.count(`SELECT count(*) FROM evaluations`); n != 3 {
+	if n := h.count(`SELECT count(*) FROM evaluations`); n != 2 {
 		t.Errorf("evaluations: %d", n)
 	}
 	if r.Calls < 3 {

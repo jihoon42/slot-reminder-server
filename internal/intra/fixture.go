@@ -19,7 +19,7 @@ import (
 // asked. All methods are safe for concurrent use.
 type Fixture struct {
 	User     Me
-	Teams    []ScaleTeam // any time span; filtered by begin_at on request
+	Teams    []ScaleTeam // any time span; split by FilledAt the way the intra does (see UpcomingScaleTeams)
 	Chunks   []Slot      // slot chunks, likewise
 	Projects map[int64]Project
 
@@ -35,10 +35,11 @@ type Fixture struct {
 
 // Fixture files, each a JSON document in the intra's own format.
 const (
-	FixtureMe         = "me.json"          // object: GET /v2/me
-	FixtureScaleTeams = "scale_teams.json" // array: GET /v2/users/{id}/scale_teams
-	FixtureSlots      = "slots.json"       // array: GET /v2/me/slots
-	FixtureProjects   = "projects.json"    // array of {id, name, slug}; optional
+	FixtureMe         = "me.json"                 // object: GET /v2/me
+	FixtureScaleTeams = "scale_teams.json"        // array: GET /v2/users/{id}/scale_teams (completed)
+	FixtureUpcoming   = "scale_teams_future.json" // array: GET /v2/me/scale_teams?filter[future]=true; optional
+	FixtureSlots      = "slots.json"              // array: GET /v2/me/slots
+	FixtureProjects   = "projects.json"           // array of {id, name, slug}; optional
 )
 
 // LoadFixture reads a fixture directory through the same decoders the HTTP
@@ -64,6 +65,16 @@ func LoadFixture(dir string) (*Fixture, error) {
 	if f.Teams, err = decodeScaleTeams(items); err != nil {
 		return nil, fmt.Errorf("%s: %w", FixtureScaleTeams, err)
 	}
+
+	items = nil
+	if err := readJSON(filepath.Join(dir, FixtureUpcoming), &items); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	upcoming, err := decodeScaleTeams(items)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", FixtureUpcoming, err)
+	}
+	f.Teams = append(f.Teams, upcoming...)
 
 	items = nil
 	if err := readJSON(filepath.Join(dir, FixtureSlots), &items); err != nil {
@@ -132,17 +143,35 @@ func (f *Fixture) Me(ctx context.Context) (Me, error) {
 	return f.User, nil
 }
 
-// ScaleTeams returns the fixture's scale teams with from <= begin_at < to,
-// sorted by begin_at. userID is checked against the fixture user only when
-// the participants are visible; hidden ones are always included, as the
-// intra would include them for the user they concern.
+// UpcomingScaleTeams returns the fixture's unfilled scale teams, sorted by
+// begin_at, the way /v2/me/scale_teams?filter[future]=true answers for the
+// fixture user: no time window, hidden participants included.
+func (f *Fixture) UpcomingScaleTeams(ctx context.Context) (List[ScaleTeam], error) {
+	if err := f.record("UpcomingScaleTeams"); err != nil {
+		return List[ScaleTeam]{}, err
+	}
+	var out []ScaleTeam
+	for _, s := range f.Teams {
+		if s.FilledAt == nil {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
+	return List[ScaleTeam]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
+}
+
+// ScaleTeams returns the fixture's filled scale teams with from <= begin_at
+// < to, sorted by begin_at — like /v2/users/{id}/scale_teams, which leaves
+// unfilled evaluations out whatever the range. userID is checked against the
+// fixture user only when the participants are visible; hidden ones are
+// always included, as the intra would include them for the user they concern.
 func (f *Fixture) ScaleTeams(ctx context.Context, userID int64, from, to time.Time) (List[ScaleTeam], error) {
 	if err := f.record("ScaleTeams", userID, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339)); err != nil {
 		return List[ScaleTeam]{}, err
 	}
 	var out []ScaleTeam
 	for _, s := range f.Teams {
-		if s.BeginAt.Before(from) || !s.BeginAt.Before(to) {
+		if s.FilledAt == nil || s.BeginAt.Before(from) || !s.BeginAt.Before(to) {
 			continue
 		}
 		if !s.CorrectorHidden && !s.CorrectedsHidden && !s.Involves(userID) {

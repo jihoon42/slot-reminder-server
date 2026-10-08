@@ -58,6 +58,67 @@ func TestDecodeScaleTeamUpcoming(t *testing.T) {
 	}
 }
 
+// The corrector's view of an upcoming evaluation (probe 2026-10-08): no
+// team key at all, correcteds "invisible", a default flag and no result.
+func TestDecodeScaleTeamUpcomingAsCorrector(t *testing.T) {
+	const js = `{
+	  "id": 9000043, "scale_id": 67240, "comment": null, "created_at": "2026-10-08T06:08:11.017Z",
+	  "updated_at": "2026-10-08T06:08:11.017Z", "feedback": null, "final_mark": null,
+	  "flag": {"id": 1, "name": "Ok", "positive": true, "icon": "check-4"},
+	  "begin_at": "2026-10-09T05:00:00.000Z", "correcteds": "invisible",
+	  "corrector": {"id": 100001, "login": "user01", "url": "https://api.intra.42.fr/v2/users/user01"},
+	  "truant": {}, "filled_at": null, "questions_with_answers": [], "feedbacks": [],
+	  "scale": {"id": 67240, "evaluation_id": 9559, "name": "scale 6.3", "is_primary": true, "correction_number": 3, "duration": 900}
+	}`
+	s, err := decodeScaleTeam(json.RawMessage(js))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ID != 9000043 || s.Duration != 15*time.Minute || !s.EndAt.Equal(s.BeginAt.Add(15*time.Minute)) {
+		t.Errorf("basics: %+v", s)
+	}
+	if s.Team.ID != 0 || s.Team.Name != "" || s.Team.ProjectID != 0 || s.Team.Status != "" || len(s.Team.Users) != 0 {
+		t.Errorf("no team key must decode as the zero team: %+v", s.Team)
+	}
+	if s.Corrector == nil || s.Corrector.ID != 100001 || s.CorrectorHidden {
+		t.Errorf("corrector: %+v hidden=%v", s.Corrector, s.CorrectorHidden)
+	}
+	if !s.CorrectedsHidden || len(s.Correcteds) != 0 {
+		t.Errorf("correcteds should be hidden: %+v", s.Correcteds)
+	}
+	if s.FilledAt != nil || s.FinalMark != nil || s.FlagName != "" {
+		t.Errorf("the default flag of an unfilled evaluation is not a result: filled=%v mark=%v flag=%q", s.FilledAt, s.FinalMark, s.FlagName)
+	}
+	if p := s.Participants(); len(p) != 1 || p[0].Role != RoleCorrector || p[0].User.Login != "user01" {
+		t.Errorf("participants: %+v", p)
+	}
+	if !s.Involves(100001) {
+		t.Error("the corrector takes part")
+	}
+}
+
+// A mark and a flag count only once filled_at is set.
+func TestDecodeScaleTeamResultNeedsFilledAt(t *testing.T) {
+	js := strings.NewReplacer(
+		`"final_mark": null`, `"final_mark": 108`,
+		`"flag": null`, `"flag": {"id": 9, "name": "Outstanding project", "positive": true}`,
+	).Replace(scaleTeamJSON)
+	s, err := decodeScaleTeam(json.RawMessage(js))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.FinalMark != nil || s.FlagName != "" {
+		t.Errorf("unfilled: mark=%v flag=%q", s.FinalMark, s.FlagName)
+	}
+	js = strings.Replace(js, `"filled_at": null`, `"filled_at": "2026-09-20T05:00:00.000Z"`, 1)
+	if s, err = decodeScaleTeam(json.RawMessage(js)); err != nil {
+		t.Fatal(err)
+	}
+	if s.FinalMark == nil || *s.FinalMark != 108 || s.FlagName != "Outstanding project" {
+		t.Errorf("filled: mark=%v flag=%q", s.FinalMark, s.FlagName)
+	}
+}
+
 func TestDecodeScaleTeamFilled(t *testing.T) {
 	js := strings.NewReplacer(
 		`"final_mark": null`, `"final_mark": 108`,

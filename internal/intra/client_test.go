@@ -165,6 +165,32 @@ func TestClientScaleTeamsFromCapture(t *testing.T) {
 	}
 }
 
+func TestClientUpcomingScaleTeams(t *testing.T) {
+	f := newFakeIntra(t)
+	// The corrector's view, as the intra sends it: no team, correcteds hidden.
+	f.routes["/v2/me/scale_teams"] = f.paged([]json.RawMessage{json.RawMessage(`{
+	  "id": 9000044, "scale_id": 65851, "created_at": "2026-10-08T09:58:35.071Z", "updated_at": "2026-10-08T09:58:35.071Z",
+	  "final_mark": null, "flag": {"id": 1, "name": "Ok", "positive": true}, "begin_at": "2026-10-08T13:00:00.000Z",
+	  "correcteds": "invisible", "corrector": {"id": 100001, "login": "user01"}, "truant": {}, "filled_at": null,
+	  "scale": {"id": 65851, "name": "scale 19.2", "is_primary": true, "correction_number": 3, "duration": 1800}}`)}, true)
+	list, err := f.client().WithToken("tok-1").UpcomingScaleTeams(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Total != 1 || list.Truncated {
+		t.Fatalf("list: %d items, total %d, truncated %v", len(list.Items), list.Total, list.Truncated)
+	}
+	want := "GET /v2/me/scale_teams?filter%5Bfuture%5D=true&page%5Bnumber%5D=1&page%5Bsize%5D=100"
+	if len(f.calls) != 1 || f.calls[0] != want {
+		t.Errorf("calls:\n got %v\nwant %s", f.calls, want)
+	}
+	s := list.Items[0]
+	if s.ID != 9000044 || s.Team.ID != 0 || !s.CorrectedsHidden || s.Corrector == nil || s.Corrector.ID != 100001 ||
+		s.FlagName != "" || s.FinalMark != nil || s.Duration != 30*time.Minute {
+		t.Errorf("decoded: %+v", s)
+	}
+}
+
 func TestClientPagination(t *testing.T) {
 	cases := []struct {
 		name      string

@@ -44,9 +44,17 @@ var (
 type Source interface {
 	// Me is GET /v2/me.
 	Me(ctx context.Context) (Me, error)
+	// UpcomingScaleTeams is GET /v2/me/scale_teams?filter[future]=true: the
+	// user's booked, not yet completed evaluations in both roles, with no
+	// horizon. Probe-verified (2026-10-08): this is the only list that has
+	// them — the users/{id} list below leaves them out even when its range
+	// covers them. Seen from the corrector the object has no team at all and
+	// the correcteds are "invisible" until the evaluation starts.
+	UpcomingScaleTeams(ctx context.Context) (List[ScaleTeam], error)
 	// ScaleTeams is GET /v2/users/{userID}/scale_teams?range[begin_at]=from,to:
-	// the user's evaluations in both roles, past and future (probe-verified;
-	// /v2/me/scale_teams only returns upcoming ones).
+	// the user's completed (filled) evaluations in both roles. Probe-verified
+	// (2026-10-08): only filled ones come back, so the sync uses it to watch
+	// an evaluation it already knows turn into a result (team, mark, flag).
 	ScaleTeams(ctx context.Context, userID int64, from, to time.Time) (List[ScaleTeam], error)
 	// Slots is GET /v2/me/slots?range[begin_at]=from,to. Always ranged: without
 	// parameters the intra returns the user's whole history (860 chunks in the
@@ -131,6 +139,19 @@ func (u *userSource) Me(ctx context.Context) (Me, error) {
 		return Me{}, &Error{Kind: KindPermanent, Op: "GET /v2/me", Status: r.status, Err: err}
 	}
 	return m, nil
+}
+
+func (u *userSource) UpcomingScaleTeams(ctx context.Context) (List[ScaleTeam], error) {
+	const path = "/v2/me/scale_teams"
+	items, total, truncated, err := u.c.getPages(ctx, u.token, path, url.Values{"filter[future]": {"true"}})
+	if err != nil {
+		return List[ScaleTeam]{}, err
+	}
+	teams, err := decodeScaleTeams(items)
+	if err != nil {
+		return List[ScaleTeam]{}, &Error{Kind: KindPermanent, Op: "GET " + path, Err: err}
+	}
+	return List[ScaleTeam]{Items: teams, Total: total, Truncated: truncated}, nil
 }
 
 func (u *userSource) ScaleTeams(ctx context.Context, userID int64, from, to time.Time) (List[ScaleTeam], error) {

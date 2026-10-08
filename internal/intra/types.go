@@ -67,15 +67,22 @@ type Project struct {
 // Corrector is nil when the intra returned "invisible" (CorrectorHidden) or
 // null; Correcteds is empty when hidden (CorrectedsHidden). Truant is the
 // participant who did not show up, if any.
+//
+// The intra shows an evaluation in two shapes. Upcoming (from
+// /v2/me/scale_teams) it is unfilled and, seen from the corrector, has no
+// team at all — Team is then the zero value (Team.ID 0) and Correcteds is
+// hidden. Completed (from /v2/users/{id}/scale_teams) it carries the team,
+// the mark and the flag. FinalMark and FlagName are only taken from a filled
+// object: the intra puts a default flag ("Ok") on unfilled ones too.
 type ScaleTeam struct {
 	ID        int64
 	ScaleID   int64
 	BeginAt   time.Time
-	Duration  time.Duration // scale.duration, seconds on the wire (probe: 1800 or 3600)
+	Duration  time.Duration // scale.duration, seconds on the wire (probe: 900, 1800 or 3600)
 	EndAt     time.Time     // BeginAt + Duration
 	FilledAt  *time.Time    // the corrector submitted the form
-	FinalMark *int
-	FlagName  string // "Ok", "Outstanding project", "Empty work"... empty until filled
+	FinalMark *int          // nil until filled
+	FlagName  string        // "Ok", "Outstanding project", "Empty work"... empty until filled
 
 	Corrector        *UserRef
 	CorrectorHidden  bool
@@ -83,7 +90,7 @@ type ScaleTeam struct {
 	CorrectedsHidden bool
 	Truant           *UserRef
 
-	Team  Team
+	Team  Team // zero when the intra omits it (upcoming, seen by the corrector)
 	Scale Scale
 
 	CreatedAt time.Time
@@ -364,13 +371,18 @@ func decodeScaleTeam(raw json.RawMessage) (ScaleTeam, error) {
 		Duration:  dur,
 		EndAt:     w.BeginAt.Add(dur),
 		FilledAt:  w.FilledAt,
-		FinalMark: w.FinalMark,
 		CreatedAt: w.CreatedAt,
 		UpdatedAt: w.UpdatedAt,
 		Raw:       append(json.RawMessage(nil), raw...),
 	}
-	if w.Flag != nil {
-		s.FlagName = w.Flag.Name
+	// The result exists only once the form is filled: an unfilled object
+	// carries flag {"name": "Ok"} by default (probe 2026-10-08), which must
+	// not be mistaken for a mark.
+	if w.FilledAt != nil {
+		s.FinalMark = w.FinalMark
+		if w.Flag != nil {
+			s.FlagName = w.Flag.Name
+		}
 	}
 	if w.Corrector.visible && w.Corrector.value.ID != 0 {
 		u := w.Corrector.value.ref()

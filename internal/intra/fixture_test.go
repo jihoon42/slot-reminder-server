@@ -148,6 +148,43 @@ func TestFixtureRangeAndScripting(t *testing.T) {
 	}
 }
 
+// The fixture splits its scale teams the way the intra does: unfilled ones
+// come from UpcomingScaleTeams, filled ones from ScaleTeams.
+func TestFixtureSplitsByFilled(t *testing.T) {
+	f, err := LoadFixture("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	all := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+	before, _ := f.ScaleTeams(ctx, f.User.ID, time.Time{}, all)
+	up, _ := f.UpcomingScaleTeams(ctx)
+	for _, s := range up.Items {
+		if s.FilledAt != nil {
+			t.Errorf("upcoming list holds a filled scale team %d", s.ID)
+		}
+	}
+	for _, s := range before.Items {
+		if s.FilledAt == nil {
+			t.Errorf("completed list holds an unfilled scale team %d", s.ID)
+		}
+	}
+	if len(before.Items)+len(up.Items) != len(f.Teams) {
+		t.Errorf("filled %d + unfilled %d != %d", len(before.Items), len(up.Items), len(f.Teams))
+	}
+
+	// Unfilling one moves it from one list to the other.
+	f.Teams[0].FilledAt, f.Teams[0].FinalMark, f.Teams[0].FlagName = nil, nil, ""
+	after, _ := f.ScaleTeams(ctx, f.User.ID, time.Time{}, all)
+	up2, _ := f.UpcomingScaleTeams(ctx)
+	if len(after.Items) != len(before.Items)-1 || len(up2.Items) != len(up.Items)+1 {
+		t.Errorf("after unfilling: completed %d→%d, upcoming %d→%d", len(before.Items), len(after.Items), len(up.Items), len(up2.Items))
+	}
+	if f.Calls[len(f.Calls)-1] != "UpcomingScaleTeams()" {
+		t.Errorf("calls recorded: %v", f.Calls)
+	}
+}
+
 func TestFixtureShift(t *testing.T) {
 	f, err := LoadFixture("testdata")
 	if err != nil {
