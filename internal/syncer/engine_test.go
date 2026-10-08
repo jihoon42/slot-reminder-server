@@ -375,6 +375,60 @@ func TestUpcomingEvaluationWithHiddenTeam(t *testing.T) {
 	}
 }
 
+// The captured upcoming objects (internal/intra/testdata/scale_teams_future.json,
+// probe 2026-10-08) go through the decoder, the engine and the mirror as is.
+func TestCapturedUpcomingEvaluationsAreMirrored(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	captured, err := intra.LoadFixture("../intra/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var upcoming []intra.ScaleTeam
+	for _, s := range captured.Teams {
+		if s.FilledAt == nil {
+			upcoming = append(upcoming, s)
+		}
+	}
+	if len(upcoming) != 2 {
+		t.Fatalf("captured upcoming evaluations: %d", len(upcoming))
+	}
+	// Played as "in 3 hours" and "tomorrow", with the user's chunks booked by the first.
+	for i := range upcoming {
+		upcoming[i].BeginAt = h.now.Add(time.Duration(3+17*i) * time.Hour)
+		upcoming[i].EndAt = upcoming[i].BeginAt.Add(upcoming[i].Duration)
+	}
+	fx.Teams = upcoming
+	fx.Chunks = nil
+	b := upcoming[0].BeginAt
+	fx.Chunks = append(fx.Chunks, intra.Slot{ID: 7000201, UserID: userID, BeginAt: b, EndAt: b.Add(15 * time.Minute),
+		Booking: intra.BookingBooked, ScaleTeamID: upcoming[0].ID})
+
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Evaluations) != 2 || len(r.Events) != 0 || r.Calls != 2 || r.RecentCall || r.NextIn != IntervalToday {
+		t.Errorf("result: evals=%d events=%v calls=%d recent=%v next=%v", len(r.Evaluations), r.Events, r.Calls, r.RecentCall, r.NextIn)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE team_id IS NULL AND project_id IS NULL AND flag_name IS NULL AND final_mark IS NULL AND filled_at IS NULL`); n != 2 {
+		t.Errorf("team-less upcoming rows: %d", n)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluation_participants`); n != 2 {
+		t.Errorf("participant rows: %d, want one corrector per evaluation", n)
+	}
+	if n := h.count(`SELECT count(*) FROM user_evaluations WHERE user_id = $1 AND role = 'corrector' AND cancelled_at IS NULL`, int64(userID)); n != 2 {
+		t.Errorf("user's upcoming evaluations as corrector: %d", n)
+	}
+	if n := h.count(`SELECT count(*) FROM slots WHERE booking = 'booked' AND evaluation_id = $1`, upcoming[0].ID); n != 1 {
+		t.Error("the booked chunk should be linked to the captured evaluation")
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE raw->>'id' = id::text AND NOT (raw ? 'team')`); n != 2 {
+		t.Errorf("raw should keep the captured object without a team key: %d", n)
+	}
+}
+
 // /v2/users/{id}/scale_teams is asked only while an unfilled evaluation
 // began inside the look-behind; its completed object fills in the team, the
 // project and the result, and an unfilled object seen later does not blank

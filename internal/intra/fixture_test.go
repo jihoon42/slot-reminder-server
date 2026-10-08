@@ -21,10 +21,11 @@ func TestFixtureGolden(t *testing.T) {
 	if c, ok := f.User.PrimaryCampus(); !ok || c.TimeZone != "Asia/Seoul" || c.Language != "ko" {
 		t.Errorf("campus: %+v", c)
 	}
-	if len(f.Teams) != 42 {
+	// 42 completed (scale_teams.json) + 2 upcoming (scale_teams_future.json).
+	if len(f.Teams) != 44 {
 		t.Fatalf("scale teams: %d", len(f.Teams))
 	}
-	var asCorrector, asCorrected, filled, halfHour, hour int
+	var asCorrector, asCorrected, filled, quarterHour, halfHour, hour int
 	for _, s := range f.Teams {
 		if s.Corrector != nil && s.Corrector.ID == f.User.ID {
 			asCorrector++
@@ -34,15 +35,24 @@ func TestFixtureGolden(t *testing.T) {
 				asCorrected++
 			}
 		}
-		if s.FilledAt != nil {
-			filled++
-		}
 		switch s.Duration {
+		case 15 * time.Minute:
+			quarterHour++
 		case 30 * time.Minute:
 			halfHour++
 		case time.Hour:
 			hour++
 		}
+		if s.FilledAt == nil {
+			// Upcoming, seen by the corrector (probe 2026-10-08): no team,
+			// correcteds hidden, the default flag ignored.
+			if s.Corrector == nil || s.Corrector.ID != f.User.ID || !s.CorrectedsHidden || s.Team.ID != 0 ||
+				s.FlagName != "" || s.FinalMark != nil {
+				t.Errorf("upcoming scale team %d: %+v", s.ID, s)
+			}
+			continue
+		}
+		filled++
 		if s.CorrectorHidden || s.CorrectedsHidden {
 			t.Errorf("scale team %d: hidden participants in a past evaluation", s.ID)
 		}
@@ -53,9 +63,10 @@ func TestFixtureGolden(t *testing.T) {
 			t.Errorf("scale team %d: project %d missing from projects.json", s.ID, s.Team.ProjectID)
 		}
 	}
-	// 15 given + 27 received, all filled, 33 × 30 min + 9 × 60 min (probe report).
-	if asCorrector != 15 || asCorrected != 27 || filled != 42 || halfHour != 33 || hour != 9 {
-		t.Errorf("corrector=%d corrected=%d filled=%d 30m=%d 60m=%d", asCorrector, asCorrected, filled, halfHour, hour)
+	// Completed: 15 given + 27 received, 33 × 30 min + 9 × 60 min (probe
+	// report). Upcoming: 2 given, 15 + 30 min.
+	if asCorrector != 17 || asCorrected != 27 || filled != 42 || quarterHour != 1 || halfHour != 34 || hour != 9 {
+		t.Errorf("corrector=%d corrected=%d filled=%d 15m=%d 30m=%d 60m=%d", asCorrector, asCorrected, filled, quarterHour, halfHour, hour)
 	}
 
 	if len(f.Chunks) != 90 {

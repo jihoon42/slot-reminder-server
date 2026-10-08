@@ -1,0 +1,158 @@
+[
+ {
+  "id": 9000043,
+  "scale_id": 67240,
+  "comment": null,
+  "created_at": "2026-10-08T06:08:11.017Z",
+  "updated_at": "2026-10-08T06:08:11.017Z",
+  "feedback": null,
+  "final_mark": null,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-10-09T05:00:00.000Z",
+  "correcteds": "invisible",
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": null,
+  "questions_with_answers": [],
+  "feedbacks": [],
+  "scale": {
+   "id": 67240,
+   "evaluation_id": 9559,
+   "name": "scale 6.3",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-06-30T17:56:24.480Z",
+   "correction_number": 3,
+   "duration": 900,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-10-07T08:16:47.317Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  }
+ },
+ {
+  "id": 9000044,
+  "scale_id": 65851,
+  "comment": null,
+  "created_at": "2026-10-08T09:58:35.071Z",
+  "updated_at": "2026-10-08T09:58:35.071Z",
+  "feedback": null,
+  "final_mark": null,
+  "flag": {
+   "id": 1,
+   "name": "Ok",
+   "positive": true,
+   "icon": "check-4",
+   "created_at": "2015-09-14T23:06:52.000Z",
+   "updated_at": "2015-09-14T23:06:52.000Z"
+  },
+  "begin_at": "2026-10-08T13:00:00.000Z",
+  "correcteds": "invisible",
+  "corrector": {
+   "id": 100001,
+   "login": "user01",
+   "url": "https://api.intra.42.fr/v2/users/user01"
+  },
+  "truant": {},
+  "filled_at": null,
+  "questions_with_answers": [],
+  "feedbacks": [],
+  "scale": {
+   "id": 65851,
+   "evaluation_id": 9518,
+   "name": "scale 19.2",
+   "is_primary": true,
+   "comment": "",
+   "introduction_md": "",
+   "disclaimer_md": "",
+   "guidelines_md": "",
+   "created_at": "2026-06-30T17:14:24.314Z",
+   "correction_number": 3,
+   "duration": 1800,
+   "manual_subscription": true,
+   "languages": [
+    {
+     "id": 2,
+     "name": "English",
+     "identifier": "en",
+     "created_at": "2015-04-14T16:07:38.122Z",
+     "updated_at": "2026-10-05T08:12:32.641Z"
+    }
+   ],
+   "flags": [
+    {
+     "id": 1,
+     "name": "Ok",
+     "positive": true,
+     "icon": "check-4",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 2,
+     "name": "Empty work",
+     "positive": false,
+     "icon": "iconf-folder-1",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    },
+    {
+     "id": 3,
+     "name": "Incomplete work",
+     "positive": false,
+     "icon": "file-attention",
+     "created_at": "2015-09-14T23:06:52.000Z",
+     "updated_at": "2015-09-14T23:06:52.000Z"
+    }
+   ],
+   "free": false
+  }
+ }
+]
