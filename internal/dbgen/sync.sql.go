@@ -109,8 +109,9 @@ type ClaimDueSyncsParams struct {
 // Queries used by the 42 sync worker. One sync = one user, two API calls
 // (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
 // plus, only while an evaluation that began recently has no result yet, a
-// third (/v2/users/{id}/scale_teams?range[begin_at]) — data-model.md §5 —
-// and the upserts below.
+// third (/v2/users/{id}/scale_teams?range[begin_at]), plus, once per user,
+// the history read for scale → project pairs — data-model.md §5 — and the
+// upserts below.
 // Leases up to max_users users whose sync is due. Safe with several workers
 // (FOR UPDATE SKIP LOCKED); an expired lease is claimable again.
 func (q *Queries) ClaimDueSyncs(ctx context.Context, arg ClaimDueSyncsParams) ([]int64, error) {
@@ -131,6 +132,33 @@ func (q *Queries) ClaimDueSyncs(ctx context.Context, arg ClaimDueSyncsParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const claimScalesHarvest = `-- name: ClaimScalesHarvest :execrows
+UPDATE sync_states
+SET scales_harvest_attempted_at = now()
+WHERE user_id = $1
+  AND scales_harvested_at IS NULL
+  AND (scales_harvest_attempted_at IS NULL
+       OR scales_harvest_attempted_at <= now() - ($2::int * interval '1 second'))
+`
+
+type ClaimScalesHarvestParams struct {
+	UserID       int64 `json:"user_id"`
+	RetrySeconds int32 `json:"retry_seconds"`
+}
+
+// Asked right before the history read (D): records the attempt and says, by
+// the row count, whether to read now — not once a read has succeeded, and
+// not again within retry_seconds of the previous attempt, so a history the
+// intra keeps failing on costs one read a day instead of one per sync
+// (migration 00008). The attempt is recorded whatever comes of the read.
+func (q *Queries) ClaimScalesHarvest(ctx context.Context, arg ClaimScalesHarvestParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimScalesHarvest, arg.UserID, arg.RetrySeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countUnfilledEvaluations = `-- name: CountUnfilledEvaluations :one
@@ -221,7 +249,7 @@ func (q *Queries) FinishSyncOK(ctx context.Context, arg FinishSyncOKParams) erro
 }
 
 const getSyncState = `-- name: GetSyncState :one
-SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at, scales_harvested_at FROM sync_states WHERE user_id = $1
+SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at, scales_harvested_at, scales_harvest_attempted_at FROM sync_states WHERE user_id = $1
 `
 
 func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, error) {
@@ -238,6 +266,7 @@ func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, er
 		&i.PausedReason,
 		&i.UpdatedAt,
 		&i.ScalesHarvestedAt,
+		&i.ScalesHarvestAttemptedAt,
 	)
 	return i, err
 }
@@ -407,6 +436,7 @@ const markScalesHarvested = `-- name: MarkScalesHarvested :exec
 UPDATE sync_states SET scales_harvested_at = now() WHERE user_id = $1
 `
 
+// Only a history read that succeeded, in the transaction that wrote its pairs.
 func (q *Queries) MarkScalesHarvested(ctx context.Context, userID int64) error {
 	_, err := q.db.Exec(ctx, markScalesHarvested, userID)
 	return err
@@ -451,21 +481,22 @@ SET next_sync_at = CASE
     END
 FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = $1) prev
 WHERE s.user_id = prev.prev_user_id
-RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, s.scales_harvested_at, (s.next_sync_at < prev.previous)::boolean AS requested
+RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, s.scales_harvested_at, s.scales_harvest_attempted_at, (s.next_sync_at < prev.previous)::boolean AS requested
 `
 
 type RequestSyncNowRow struct {
-	UserID              int64      `json:"user_id"`
-	NextSyncAt          time.Time  `json:"next_sync_at"`
-	LeaseUntil          *time.Time `json:"lease_until"`
-	LastStartedAt       *time.Time `json:"last_started_at"`
-	LastSuccessAt       *time.Time `json:"last_success_at"`
-	LastError           *string    `json:"last_error"`
-	ConsecutiveFailures int32      `json:"consecutive_failures"`
-	PausedReason        *string    `json:"paused_reason"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ScalesHarvestedAt   *time.Time `json:"scales_harvested_at"`
-	Requested           bool       `json:"requested"`
+	UserID                   int64      `json:"user_id"`
+	NextSyncAt               time.Time  `json:"next_sync_at"`
+	LeaseUntil               *time.Time `json:"lease_until"`
+	LastStartedAt            *time.Time `json:"last_started_at"`
+	LastSuccessAt            *time.Time `json:"last_success_at"`
+	LastError                *string    `json:"last_error"`
+	ConsecutiveFailures      int32      `json:"consecutive_failures"`
+	PausedReason             *string    `json:"paused_reason"`
+	UpdatedAt                time.Time  `json:"updated_at"`
+	ScalesHarvestedAt        *time.Time `json:"scales_harvested_at"`
+	ScalesHarvestAttemptedAt *time.Time `json:"scales_harvest_attempted_at"`
+	Requested                bool       `json:"requested"`
 }
 
 // App foreground: pull next_sync_at forward unless a sync ran in the last
@@ -484,6 +515,7 @@ func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (RequestSync
 		&i.PausedReason,
 		&i.UpdatedAt,
 		&i.ScalesHarvestedAt,
+		&i.ScalesHarvestAttemptedAt,
 		&i.Requested,
 	)
 	return i, err

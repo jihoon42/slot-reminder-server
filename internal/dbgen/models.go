@@ -196,16 +196,17 @@ type Slot struct {
 }
 
 type SyncState struct {
-	UserID              int64      `json:"user_id"`
-	NextSyncAt          time.Time  `json:"next_sync_at"`
-	LeaseUntil          *time.Time `json:"lease_until"`
-	LastStartedAt       *time.Time `json:"last_started_at"`
-	LastSuccessAt       *time.Time `json:"last_success_at"`
-	LastError           *string    `json:"last_error"`
-	ConsecutiveFailures int32      `json:"consecutive_failures"`
-	PausedReason        *string    `json:"paused_reason"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	ScalesHarvestedAt   *time.Time `json:"scales_harvested_at"`
+	UserID                   int64      `json:"user_id"`
+	NextSyncAt               time.Time  `json:"next_sync_at"`
+	LeaseUntil               *time.Time `json:"lease_until"`
+	LastStartedAt            *time.Time `json:"last_started_at"`
+	LastSuccessAt            *time.Time `json:"last_success_at"`
+	LastError                *string    `json:"last_error"`
+	ConsecutiveFailures      int32      `json:"consecutive_failures"`
+	PausedReason             *string    `json:"paused_reason"`
+	UpdatedAt                time.Time  `json:"updated_at"`
+	ScalesHarvestedAt        *time.Time `json:"scales_harvested_at"`
+	ScalesHarvestAttemptedAt *time.Time `json:"scales_harvest_attempted_at"`
 }
 
 type Timetable struct {
