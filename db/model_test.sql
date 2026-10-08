@@ -62,9 +62,21 @@ INSERT INTO evaluation_participants VALUES (502, 100001, 'corrector'), (502, 100
 -- eval 503: someone booked jihoon's slot for Fri 11:00 KST; until it starts the
 -- intra hides the team (and the correcteds), so the row has no team at all
 -- (migration 00006) and jihoon is its only participant
-INSERT INTO evaluations (id, begin_at, duration_seconds, end_at)
-    VALUES (503, '2026-09-18 02:00Z', 900, '2026-09-18 02:15Z');
+INSERT INTO evaluations (id, scale_id, begin_at, duration_seconds, end_at)
+    VALUES (503, 67240, '2026-09-18 02:00Z', 900, '2026-09-18 02:15Z');
 INSERT INTO evaluation_participants VALUES (503, 100001, 'corrector');
+
+-- scale -> project pairs (migration 00007): a pair needs a projects row, and a
+-- newly learned pair fills project_id on every row of that scale that has none
+SELECT pg_temp.expect_fail($q$INSERT INTO scale_projects (scale_id, project_id) VALUES (1, 424242)$q$, '23503');   -- unknown project
+INSERT INTO scale_projects (scale_id, project_id) VALUES (67240, 1314);
+UPDATE evaluations SET project_id = 1314 WHERE scale_id = 67240 AND project_id IS NULL;
+DO $$
+BEGIN
+    ASSERT (SELECT project_id = 1314 FROM evaluations WHERE id = 503), '503 should get its project from the pair';
+    ASSERT (SELECT project_id = 1334 FROM evaluations WHERE id = 501), '501 must keep its own project';
+    RAISE NOTICE 'ok   scale -> project backfill';
+END $$;
 
 -- jihoon opened Thu 14:00-16:00 KST = 05:00-07:00Z => 8 chunks; 05:30-06:00Z booked by eval 502
 INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id)
