@@ -58,10 +58,12 @@ type Source interface {
 	ScaleTeams(ctx context.Context, userID int64, from, to time.Time) (List[ScaleTeam], error)
 	// ScaleTeamHistory is GET /v2/users/{userID}/scale_teams with no range:
 	// the user's whole completed history, oldest page first, up to the page
-	// cap (Truncated beyond it). The sync reads it once per user to harvest
-	// (scale.id, team.project_id) pairs (data-model.md §5 step D); nothing
-	// in it is mirrored.
-	ScaleTeamHistory(ctx context.Context, userID int64) (List[ScaleTeam], error)
+	// cap (Truncated beyond it), reduced to its (scale.id, team.project_id)
+	// pairs by a lenient decoder that leaves out (Skipped) every object
+	// without a usable pair instead of failing. The sync reads it once per
+	// user for the scale → project harvest (data-model.md §5 step D);
+	// nothing in it is mirrored.
+	ScaleTeamHistory(ctx context.Context, userID int64) (List[ScalePair], error)
 	// Slots is GET /v2/me/slots?range[begin_at]=from,to. Always ranged: without
 	// parameters the intra returns the user's whole history (860 chunks in the
 	// probe).
@@ -173,17 +175,14 @@ func (u *userSource) ScaleTeams(ctx context.Context, userID int64, from, to time
 	return List[ScaleTeam]{Items: teams, Total: total, Truncated: truncated}, nil
 }
 
-func (u *userSource) ScaleTeamHistory(ctx context.Context, userID int64) (List[ScaleTeam], error) {
+func (u *userSource) ScaleTeamHistory(ctx context.Context, userID int64) (List[ScalePair], error) {
 	path := "/v2/users/" + strconv.FormatInt(userID, 10) + "/scale_teams"
 	items, total, truncated, err := u.c.getPages(ctx, u.token, path, nil)
 	if err != nil {
-		return List[ScaleTeam]{}, err
+		return List[ScalePair]{}, err
 	}
-	teams, err := decodeScaleTeams(items)
-	if err != nil {
-		return List[ScaleTeam]{}, &Error{Kind: KindPermanent, Op: "GET " + path, Err: err}
-	}
-	return List[ScaleTeam]{Items: teams, Total: total, Truncated: truncated}, nil
+	pairs, skipped := decodeScalePairs(items)
+	return List[ScalePair]{Items: pairs, Total: total, Truncated: truncated, Skipped: skipped}, nil
 }
 
 func (u *userSource) Slots(ctx context.Context, from, to time.Time) (List[Slot], error) {

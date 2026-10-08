@@ -1,8 +1,9 @@
 -- Queries used by the 42 sync worker. One sync = one user, two API calls
 -- (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
 -- plus, only while an evaluation that began recently has no result yet, a
--- third (/v2/users/{id}/scale_teams?range[begin_at]) — data-model.md §5 —
--- and the upserts below.
+-- third (/v2/users/{id}/scale_teams?range[begin_at]), plus, once per user,
+-- the history read for scale → project pairs — data-model.md §5 — and the
+-- upserts below.
 
 -- name: ClaimDueSyncs :many
 -- Leases up to max_users users whose sync is due. Safe with several workers
@@ -212,5 +213,19 @@ SET project_id = sqlc.arg(project_id)::bigint
 WHERE scale_id = sqlc.arg(scale_id)::bigint
   AND project_id IS NULL;
 
+-- name: ClaimScalesHarvest :execrows
+-- Asked right before the history read (D): records the attempt and says, by
+-- the row count, whether to read now — not once a read has succeeded, and
+-- not again within retry_seconds of the previous attempt, so a history the
+-- intra keeps failing on costs one read a day instead of one per sync
+-- (migration 00008). The attempt is recorded whatever comes of the read.
+UPDATE sync_states
+SET scales_harvest_attempted_at = now()
+WHERE user_id = sqlc.arg(user_id)
+  AND scales_harvested_at IS NULL
+  AND (scales_harvest_attempted_at IS NULL
+       OR scales_harvest_attempted_at <= now() - (sqlc.arg(retry_seconds)::int * interval '1 second'));
+
 -- name: MarkScalesHarvested :exec
+-- Only a history read that succeeded, in the transaction that wrote its pairs.
 UPDATE sync_states SET scales_harvested_at = now() WHERE user_id = sqlc.arg(user_id);

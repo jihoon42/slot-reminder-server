@@ -166,7 +166,8 @@ func TestClientScaleTeamsFromCapture(t *testing.T) {
 }
 
 // The range-less history read pages through the whole list (150 objects
-// here: the capture repeated with fresh ids) and sends no range parameter.
+// here: the capture repeated with fresh ids), sends no range parameter and
+// comes back as pairs.
 func TestClientScaleTeamHistoryPaginates(t *testing.T) {
 	f := newFakeIntra(t)
 	var captured []map[string]any
@@ -188,8 +189,8 @@ func TestClientScaleTeamHistoryPaginates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 150 || list.Total != 150 || list.Truncated {
-		t.Fatalf("list: %d items, total %d, truncated %v", len(list.Items), list.Total, list.Truncated)
+	if len(list.Items) != 150 || list.Total != 150 || list.Truncated || list.Skipped != 0 {
+		t.Fatalf("list: %d pairs, total %d, truncated %v, skipped %d", len(list.Items), list.Total, list.Truncated, list.Skipped)
 	}
 	want := []string{
 		"GET /v2/users/100001/scale_teams?page%5Bnumber%5D=1&page%5Bsize%5D=100",
@@ -199,10 +200,11 @@ func TestClientScaleTeamHistoryPaginates(t *testing.T) {
 		t.Errorf("calls:\n got %v\nwant %v", f.calls, want)
 	}
 	pairs := map[int64]int64{}
-	for _, s := range list.Items {
-		if s.ScaleID != 0 && s.Team.ProjectID != 0 {
-			pairs[s.ScaleID] = s.Team.ProjectID
+	for _, p := range list.Items {
+		if p.ScaleID == 0 || p.ProjectID == 0 {
+			t.Errorf("pair with a zero id served: %+v", p)
 		}
+		pairs[p.ScaleID] = p.ProjectID
 	}
 	if len(pairs) != 13 {
 		t.Errorf("distinct scale → project pairs: %d, want 13", len(pairs))
@@ -214,7 +216,44 @@ func TestClientScaleTeamHistoryPaginates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(list.Items) != 100 || !list.Truncated || len(f.calls) != 1 {
-		t.Errorf("capped: %d items, truncated %v, calls %d", len(list.Items), list.Truncated, len(f.calls))
+		t.Errorf("capped: %d pairs, truncated %v, calls %d", len(list.Items), list.Truncated, len(f.calls))
+	}
+}
+
+// Old objects the harvest cannot use — a hidden team, no team, no scale,
+// a shape the mirror's decoder would reject — are skipped one by one; the
+// pairs around them come through and the read succeeds.
+func TestClientScaleTeamHistorySkipsOddObjects(t *testing.T) {
+	f := newFakeIntra(t)
+	var captured []json.RawMessage
+	if err := json.Unmarshal(readTestdata(t, "scale_teams.json"), &captured); err != nil {
+		t.Fatal(err)
+	}
+	odd := []json.RawMessage{
+		json.RawMessage(`{"id": 1, "begin_at": "2020-01-01T00:00:00.000Z", "scale": {"id": 5, "duration": 1800}, "team": "invisible"}`),
+		json.RawMessage(`{"id": 2, "begin_at": "2020-01-01T00:00:00.000Z", "scale": {"id": 5, "duration": 1800}}`),
+		json.RawMessage(`{"id": 3, "begin_at": "2020-01-01T00:00:00.000Z", "team": {"id": 9, "project_id": 1334}}`),
+		json.RawMessage(`{"id": 4, "begin_at": null, "scale": null, "team": null}`),
+	}
+	items := append(append(append([]json.RawMessage{}, captured[:2]...), odd...), captured[2:]...)
+	f.routes["/v2/users/100001/scale_teams"] = f.paged(items, true)
+	list, err := f.client().WithToken("tok-1").ScaleTeamHistory(context.Background(), 100001)
+	if err != nil {
+		t.Fatalf("odd objects must not fail the read: %v", err)
+	}
+	if len(list.Items) != len(captured) || list.Skipped != len(odd) || list.Total != len(items) || list.Truncated {
+		t.Errorf("list: %d pairs (want %d), skipped %d (want %d), total %d, truncated %v",
+			len(list.Items), len(captured), list.Skipped, len(odd), list.Total, list.Truncated)
+	}
+	for _, p := range list.Items {
+		if p.ScaleID == 5 || p.ProjectID == 0 || p.ScaleID == 0 {
+			t.Errorf("an odd object's pair came through: %+v", p)
+		}
+	}
+	// The same objects through the mirror's decoder are an error: that one
+	// has to know begin_at and the duration.
+	if _, err := f.client().WithToken("tok-1").ScaleTeams(context.Background(), 100001, time.Time{}, time.Now()); !errors.Is(err, ErrPermanent) {
+		t.Errorf("the strict decoder should reject them: %v", err)
 	}
 }
 
@@ -385,6 +424,17 @@ func TestClientDecodeFailureIsPermanent(t *testing.T) {
 	_, err := f.client().WithToken("tok-1").ScaleTeams(context.Background(), 1, time.Now(), time.Now().Add(time.Hour))
 	if !errors.Is(err, ErrPermanent) {
 		t.Fatalf("got %v", err)
+	}
+	// The history read does not need the duration, only a pair — and this
+	// team has no project, so the object is skipped, not fatal.
+	list, err := f.client().WithToken("tok-1").ScaleTeamHistory(context.Background(), 1)
+	if err != nil || len(list.Items) != 0 || list.Skipped != 1 {
+		t.Errorf("history: %+v %v", list, err)
+	}
+	// A page that is not a JSON array is still an error for both.
+	f.routes["/v2/users/1/scale_teams"] = f.static(200, `{"error": "surprise"}`)
+	if _, err := f.client().WithToken("tok-1").ScaleTeamHistory(context.Background(), 1); !errors.Is(err, ErrPermanent) {
+		t.Errorf("non-array page: %v", err)
 	}
 }
 

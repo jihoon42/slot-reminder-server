@@ -14,7 +14,7 @@
 | 2 | 골격: config, store, migrate, /healthz, CI | 완료 |
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
-| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7) — **배포·확인 대기**(§6-13) |
+| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
@@ -49,7 +49,7 @@ set -a; source .env; set +a
 make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 ```
 
-확인 루틴: `curl localhost:8080/healthz` → 브라우저로 `http://localhost:8080/v1/auth/login?platform=ios` → `slotreminder://auth?code=…`의 code를 `POST /v1/auth/exchange {"code":…}` → 응답의 `session_token`으로 `GET /v1/me`, `GET /v1/me/agenda?from=…&to=…`, `GET /v1/me/notifications`. 워커 로그의 `msg=sync` 줄이 동기화 결과다(토큰은 절대 안 찍힌다).
+확인 루틴: `curl localhost:8080/healthz` → 브라우저로 `http://localhost:8080/v1/auth/login?platform=ios` → `slotreminder://auth?code=…`의 code를 `POST /v1/auth/exchange {"code":…}` → 응답의 `session_token`으로 `GET /v1/me`, `GET /v1/me/agenda?from=…&to=…`, `GET /v1/me/notifications`. 워커 로그의 `msg=sync` 줄이 동기화 결과다(토큰은 절대 안 찍힌다; 운영은 `LOG_FORMAT=json`이라 `"msg":"sync"`로 찾는다).
 
 42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001).
 
@@ -92,7 +92,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 11. **42 이벤트·시험이 앱에 안 보인다**(2026-10-07 발견): 서버는 평가·슬롯만 미러링해서, 사용자가 구독한 인트라 이벤트(예: 42 Central 온라인 밋업)와 시험이 아젠다·ICS에 없다. 계획은 `docs/roadmap.md` §2 — 먼저 `tools/intra-probe`로 `/v2/users/:id/events`(와 시험 리소스)가 앱 scope로 열리는지, 시험이 events에 포함되는지 확인한다.
 12. **예정 평가가 미러에 없었다**(2026-10-08 발견, 브랜치 `fix-upcoming-evals`): 동기화가 `/v2/users/:id/scale_teams`만 불렀는데 그 목록은 **완료된 평가만** 준다(범위가 앞으로 30일을 덮어도). 운영 DB의 `evaluations`에 예정 평가가 0줄 → 앱·알림·피드에 예약된 평가가 안 보였다(슬롯 미러는 정상: 예약 청크 `booked`, 완충 청크 `deleted`). 고침: 호출을 **A** `/v2/me/scale_teams?filter[future]=true`(예정분, 취소 판정 기준, 상한 없음) → **B** `/v2/users/:id/scale_teams?range[begin_at]=now-2h,now`(**조건부**: 그 창에 시작했는데 결과 없는 평가가 DB에 있을 때만, 완료 객체로 team·mark·flag 채움) → **C** 슬롯으로 바꿨다(data-model §5). corrector 쪽 예정 객체에는 `team`이 없어 `evaluations.team_id`를 NULL 허용으로(마이그레이션 00006), `UpsertEvaluation`은 알려진 값을 COALESCE로 지키고, API는 숨겨진 팀을 `team.id 0 + name null`로 낸다(스펙 설명에 명시, 다음 범프 때 nullable — architecture §12). **머지 뒤 이미지 재배포**(`docker compose pull && docker compose up -d`; `migrate` 서비스가 00006을 적용한다) 후 §7의 "fix-upcoming-evals 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
-13. **평가자 쪽 예정 평가의 과제가 비어 있다**(2026-10-08 프로브 4차, 브랜치 `scale-projects`): corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 `/v2/scales/:id`·`/v2/evaluations/:id`·`/v2/projects/:id/scales`가 전부 403이라 과제를 물을 수 없다(data-model §9-12). 고침: `team`이 보이는 객체의 `(scale.id, team.project_id)` 쌍(1:1)을 공유 표 `scale_projects`(마이그레이션 00007)에 수확하고, 팀 없는 예정 평가는 업서트 때 거기서 `project_id`를 채우며, 새 쌍이 들어오면 같은 scale의 NULL 줄을 소급한다(누구의 줄이든, 알림 없음). 쌍의 원천은 매 동기화의 A·B 객체와 **사용자당 한 번** 읽는 완료 이력 D(`sync_states.scales_harvested_at IS NULL`이면 호출, 최대 5페이지, 옛 평가는 미러에 안 넣음 — data-model §5). **한계: 처음 보는 scale 버전은 누군가 그 scale로 평가를 끝낼 때까지 모른다**(앱은 `scale.name` "scale 6.3"만 보여 준다). 머지 뒤 재배포(`migrate`가 00007 적용) 후 §7의 "scale-projects 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+13. **평가자 쪽 예정 평가의 과제가 비어 있다**(2026-10-08 프로브 4차, 브랜치 `scale-projects`, PR #11 머지·미배포) **+ 이력 읽기 D가 실패하면 동기화 전체가 실패했다**(2026-10-09, 브랜치 `fix-harvest-nonfatal`): corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 `/v2/scales/:id`·`/v2/evaluations/:id`·`/v2/projects/:id/scales`가 전부 403이라 과제를 물을 수 없다(data-model §9-12). 고침: `team`이 보이는 객체의 `(scale.id, team.project_id)` 쌍(1:1)을 공유 표 `scale_projects`(마이그레이션 00007)에 수확하고, 팀 없는 예정 평가는 업서트 때 거기서 `project_id`를 채우며, 새 쌍이 들어오면 같은 scale의 NULL 줄을 소급한다(누구의 줄이든, 알림 없음). 쌍의 원천은 매 동기화의 A·B 객체와 **사용자당 한 번** 읽는 완료 이력 D(최대 5페이지, 옛 평가는 미러에 안 넣음 — data-model §5). 처음 구현(PR #11)은 D가 실패하면 — 5xx, 429, 또는 옛 객체 하나가 엄격한 디코더(`begin_at`·`scale.duration` 필수)에 걸려도 — `run()`이 "scale team history" 오류로 끝나 A·B·C 결과(예정 평가·슬롯)까지 버리고, `scales_harvested_at`이 NULL이라 다음 동기화도 D를 다시 불러 **그 사용자의 동기화가 영영 멈출 수 있었다**(신규 가입자의 첫 동기화도 같다). `fix-harvest-nonfatal`(마이그레이션 00008 `sync_states.scales_harvest_attempted_at`): D 실패는 경고 로그(`sync: scale team history failed, harvest postponed`, `user_id`·`err`)만 남기고 A·B·C로 정상 마감하며 `scales_harvested_at`은 성공했을 때만 적는다; D를 부르기 전에 시도 시각을 적고(`ClaimScalesHarvest`) 24시간 안에는 다시 부르지 않는다(매 동기화마다 최대 5페이지를 태우지 않게); 이력 디코더는 수확 전용으로 느슨해서 `scale.id`·`team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면 그 객체만 건너뛴다(건너뛴 수는 로그 `skipped`). **한계: 처음 보는 scale 버전은 누군가 그 scale로 평가를 끝낼 때까지 모른다**(앱은 `scale.name` "scale 6.3"만 보여 준다). 머지 뒤 재배포(`migrate`가 00007·00008 적용) 후 §7의 "scale-projects · fix-harvest-nonfatal 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
@@ -123,7 +123,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 ### fix-upcoming-evals 배포 뒤 확인 (2026-10-08, §6-12)
 
 - [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`, `app: healthy`.
-- [ ] `docker compose logs --since 10m app | grep msg=sync`: 재로그인 없이 다음 동기화부터 `calls=2 evaluations=<예정 수> recent_call=false`(예정 평가가 있으면 `evaluations`가 0이 아니어야 한다). 평가가 막 끝난 뒤의 동기화 한 번만 `calls=3 recent_call=true`.
+- [ ] `docker compose logs --since 10m app | grep '"msg":"sync"'`(운영 로그는 JSON): 재로그인 없이 다음 동기화부터 `"calls":2`, `"evaluations":<예정 수>`, `"recent_call":false`(예정 평가가 있으면 `evaluations`가 0이 아니어야 한다). 평가가 막 끝난 뒤의 동기화 한 번만 `"calls":3`, `"recent_call":true`.
 - [ ] DB 한 줄(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
 
 ```sh
@@ -133,17 +133,37 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
   기대: `upcoming` = 인트라 "Upcoming evaluations" 수, corrector 쪽 예정분은 `hidden_team`에 세어지고 `participants`는 그 평가당 1(corrector)·피평가자 쪽은 팀 인원+1. 끝난 평가는 2시간 안에 `filled_at`·`team_id`가 채워진다(`SELECT id, begin_at, filled_at, team_id, flag_name FROM evaluations ORDER BY begin_at DESC LIMIT 5`).
 - [ ] 앱 아젠다·`GET /v1/me/agenda`에 예정 평가가 보이고(숨겨진 팀은 `team.id` 0, `project` null), 알림 이력에 `eval_reminder`가 계획됐는지(`GET /v1/me/notifications`), ICS 피드에 `UID:eval-…`가 있는지.
 
-### scale-projects 배포 뒤 확인 (2026-10-09, §6-13)
+### scale-projects · fix-harvest-nonfatal 배포 뒤 확인 (2026-10-09, §6-13)
 
-- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`(버전 7), `app: healthy`.
-- [ ] `docker compose logs --since 30m app | grep -E 'msg=sync|learned scale'`: 기존 사용자의 첫 동기화 한 번만 `harvest_call=true`(호출 수 +1, 수확한 쌍의 프로젝트가 표에 없으면 조회만큼 더), `msg="sync: learned scale project"`가 쌍 수만큼. 그다음부터 `harvest_call=false calls=2`.
+운영 로그는 JSON(`LOG_FORMAT=json`)이라 grep은 `'"msg":"sync'` 꼴로 한다(텍스트 로그의 `msg=sync`는 로컬용).
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`, `app: healthy`; `docker compose logs migrate | tail -3`에 `current version: 8`.
+- [ ] 동기화 줄(사용자마다 다음 동기화부터):
+
+```sh
+docker compose logs --since 30m app | grep '"msg":"sync"'
+```
+
+  기존 사용자의 첫 동기화 한 번만 `"harvest_call":true`(호출 수 +1, 수확한 쌍의 프로젝트가 표에 없으면 조회만큼 더), 그다음부터 `"harvest_call":false`·`"calls":2`. 실패 줄은 없어야 한다 — D가 실패해도 이제 `"msg":"sync failed"`로 나오지 않는다:
+
+```sh
+docker compose logs --since 30m app | grep '"msg":"sync failed"'
+```
+
+- [ ] 수확 쪽 로그:
+
+```sh
+docker compose logs --since 30m app | grep -E '"msg":"sync: (learned scale project|scale team history failed|history objects|history truncated)'
+```
+
+  `learned scale project`가 쌍 수만큼(프로브 기준 한 계정에 14). `scale team history failed, harvest postponed`가 있으면 D가 실패한 것이다 — 그래도 같은 `user_id`의 `"msg":"sync"` 줄은 정상이어야 하고, 24시간 뒤 동기화에 `"harvest_call":true`가 한 번 더 나온다(그 사이는 `false`). `history objects without a usable scale/project pair skipped`는 옛 객체를 건너뛴 것(`skipped` 수)이고 수확 자체는 된 것이다.
 - [ ] DB(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
 
 ```sh
-docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT (SELECT count(*) FROM scale_projects) AS pairs, (SELECT count(*) FROM sync_states WHERE scales_harvested_at IS NOT NULL) AS harvested_users, count(*) AS upcoming, count(*) FILTER (WHERE team_id IS NULL) AS hidden_team, count(*) FILTER (WHERE team_id IS NULL AND project_id IS NOT NULL) AS hidden_with_project FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL"
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT (SELECT count(*) FROM scale_projects) AS pairs, (SELECT count(*) FROM sync_states WHERE scales_harvested_at IS NOT NULL) AS harvested_users, (SELECT count(*) FROM sync_states WHERE scales_harvested_at IS NULL AND scales_harvest_attempted_at IS NOT NULL) AS postponed_users, count(*) AS upcoming, count(*) FILTER (WHERE team_id IS NULL) AS hidden_team, count(*) FILTER (WHERE team_id IS NULL AND project_id IS NOT NULL) AS hidden_with_project FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL"
 ```
 
-  기대: `pairs` ≈ 사용자들의 완료 이력에 나온 scale 수(프로브 기준 한 계정에 14), `harvested_users` = 동기화된 사용자 수, `hidden_with_project`는 그 scale이 표에 있는 예정 평가 수(처음 보는 scale 버전이면 0이 정상). 어느 줄이 비었는지: `SELECT id, scale_id, begin_at, project_id FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL ORDER BY begin_at`.
+  기대: `pairs` ≈ 사용자들의 완료 이력에 나온 scale 수(프로브 기준 한 계정에 14), `harvested_users` = 동기화된 사용자 수, `postponed_users` 0(D가 실패한 사용자 수 — 하루 뒤 다시 시도되므로 다음 날에는 0이어야 한다), `hidden_with_project`는 그 scale이 표에 있는 예정 평가 수(처음 보는 scale 버전이면 0이 정상). 어느 줄이 비었는지: `SELECT id, scale_id, begin_at, project_id FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL ORDER BY begin_at`. 어느 사용자가 미뤄졌는지: `SELECT user_id, scales_harvest_attempted_at, last_success_at, last_error FROM sync_states WHERE scales_harvested_at IS NULL`(`last_error`는 NULL이어야 한다 — D 실패는 거기 적히지 않는다).
 - [ ] 앱 아젠다·`GET /v1/me/agenda`에서 숨겨진 팀의 예정 평가에 `project`가 채워졌는지(표에 있는 scale일 때).
 
 ### 앱이 붙을 때
