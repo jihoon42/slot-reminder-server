@@ -138,12 +138,13 @@ type Source interface {
     Me(ctx) (Me, error)
     UpcomingScaleTeams(ctx) (List[ScaleTeam], error)                            // /v2/me/scale_teams?filter[future]=true — 예정(미완료) 평가
     ScaleTeams(ctx, userID int64, from, to time.Time) (List[ScaleTeam], error) // /v2/users/{id}/scale_teams?range[begin_at] — 완료 평가
+    ScaleTeamHistory(ctx, userID int64) (List[ScalePair], error)               // /v2/users/{id}/scale_teams (range 없음) — 완료 이력의 (scale, project) 쌍만, 느슨한 디코더
     Slots(ctx, from, to time.Time) (List[Slot], error)                          // /v2/me/slots?range[begin_at]
     Project(ctx, id int64) (Project, error)
 }
 ```
 
-`List[T]`는 항목과 `X-Total`, 그리고 페이지 상한에 잘렸는지(`Truncated`)를 함께 돌려준다 — 잘린 목록으로는 "사라진 것" 처리를 하면 안 되기 때문이다(5.2절 4단계). 실제 구현은 `Client.WithToken(token)`이 돌려주는 HTTP 클라이언트, 테스트 구현은 `intra-probe` 캡처를 익명화한 `testdata/`를 읽는 `intra.Fixture`다(호출 기록, 예약된 실패, `Shift`로 시각 이동). 엔진 테스트는 네트워크 없이 돈다(11절).
+`List[T]`는 항목과 `X-Total`, 그리고 페이지 상한에 잘렸는지(`Truncated`)를 함께 돌려준다 — 잘린 목록으로는 "사라진 것" 처리를 하면 안 되기 때문이다(5.2절 4단계). `Skipped`는 느슨한 수확 디코더가 건너뛴 객체 수다(`ScaleTeamHistory`만; 다른 디코더는 첫 이상한 객체에서 실패한다). 실제 구현은 `Client.WithToken(token)`이 돌려주는 HTTP 클라이언트, 테스트 구현은 `intra-probe` 캡처를 익명화한 `testdata/`를 읽는 `intra.Fixture`다(호출 기록, 예약된 실패, `Shift`로 시각 이동). 엔진 테스트는 네트워크 없이 돈다(11절).
 
 ## 5. 핵심 흐름
 
@@ -194,9 +195,10 @@ sequenceDiagram
     E->>DB: CountUnfilledEvaluations(now-2h, now) — 시작했는데 결과 없는 평가가 있을 때만 B
     E->>I: B. ScaleTeams(userID, now-2h, now) — 완료 객체(team·mark·flag), 조건부
     E->>I: C. Slots(now, now+30d) — 같은 규칙
-    E->>I: D. ScaleTeamHistory(userID) — scales_harvested_at IS NULL 인 사용자만, 평생 한 번: 완료 이력에서 (scale, project) 쌍만
+    E->>DB: ClaimScalesHarvest — scales_harvested_at IS NULL 이고 마지막 시도가 24h 전이면 시도 시각을 적고 D
+    E->>I: D. ScaleTeamHistory(userID) — 완료 이력에서 (scale, project) 쌍만, 느슨한 디코더; 실패해도 경고만 남기고 계속
     E->>I: Project(id) — 모르는 프로젝트만 (프로세스 캐시; 수확한 쌍의 프로젝트 포함)
-    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListScaleProjects → UpsertScaleProject*(새 쌍이면 BackfillEvaluationProjects), MarkScalesHarvested(D 때), ListEvaluationStates(이벤트 판정), UpsertEvaluation*(알려진 값은 COALESCE, 팀 없으면 scale_projects 에서 project), 참여자 재작성, UpsertSlot*
+    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListScaleProjects → UpsertScaleProject*(새 쌍이면 BackfillEvaluationProjects), MarkScalesHarvested(D가 성공했을 때), ListEvaluationStates(이벤트 판정), UpsertEvaluation*(알려진 값은 COALESCE, 팀 없으면 scale_projects 에서 project), 참여자 재작성, UpsertSlot*
     E->>DB: Tx: CancelVanishedEvaluations(start+2m ~, 상한 없음), MarkVanishedSlots — 잘리지 않았을 때만
     E->>N: AfterSync(tx, Result{이벤트, 관찰 집합}) — 같은 트랜잭션 안
     E->>DB: commit, FinishSyncOK(next_sync_at = 적응형)
@@ -206,12 +208,12 @@ sequenceDiagram
 
 1. **토큰.** `access_token_expires_at - now < 5m`이면 먼저 refresh. 42 호출이 401을 돌려주면 refresh 한 번 후 재시도(호출당 한 번). refresh가 `invalid_grant`면 `intra_tokens.invalid_since`, `sync_states.paused_reason = 'token_invalid'`(1시간 뒤가 아니라 **재로그인까지** 멈춤 — `paused_reason`이 있으면 `ClaimDueSyncs`가 집지 않는다), `TokenInvalid` 이벤트를 알림기에 넘긴 뒤 `ErrTokenInvalid`로 끝난다. 새 토큰(액세스·리프레시 둘 다 — 리프레시 토큰도 회전한다)은 **응답을 받은 즉시 저장**한다(DB 오류면 3회 재시도, 그래도 실패하면 토큰을 무효 처리한다 — 프로브로 확인한 대로 42는 refresh 순간 옛 액세스 토큰을 무효화하므로 저장 못 한 새 토큰은 잃어버린 토큰이다). refresh는 사용자당 직렬화한다(같은 사용자를 두 워커가 동시에 refresh하면 한쪽의 리프레시 토큰이 죽는다 — 리스가 그 보장이다).
 2. **수집.** 호출 셋, 보통은 둘만 나간다(데이터 모델 5절). **A** `UpcomingScaleTeams()` = `/v2/me/scale_teams?filter[future]=true`: 예정(미완료) 평가 전부, 양쪽 역할, 상한 없음 — 2026-10-08 프로브로 **이 목록만 예정 평가를 준다**는 것이 확인됐다(`users/{id}` 쪽은 범위가 덮어도 완료분만 준다). corrector 쪽 객체에는 `team`이 없고 `correcteds`는 `"invisible"`이다. **B** `ScaleTeams(userID, now-2h, now)` = `/v2/users/{id}/scale_teams?range[begin_at]`: 완료(filled) 객체만 오는 목록이라 결과 관찰용이고, **DB에 그 창 안에 시작했는데 `filled_at`·`cancelled_at`이 모두 NULL인 평가가 있을 때만**(`CountUnfilledEvaluations`) 부른다 — 완료 객체가 team·project·mark·flag와 피평가자 참여자를 가져온다. **C** `Slots(now, now+30d)` = `/v2/me/slots?range[begin_at]`: 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 관찰 집합은 A∪B(A를 먼저, B를 뒤에 써서 두 호출 사이에 채워진 평가는 완료 객체가 이긴다). 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답이 페이지 상한(5)을 넘으면 `List.Truncated`가 서고 경고 로그가 남는다 — A가 잘렸으면 4단계(사라진 평가)를, C가 잘렸으면 사라진 청크 처리를 건너뛴다. 500청크는 30일 안에 125시간을 여는 양이라 실제로는 닿지 않는다.
-2-D. **scale → 과제 수확(D).** corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 scale의 과제를 물을 수 없다(data-model §9-12, 전부 403). 그래서 `team`이 보이는 객체마다 `(scale.id, team.project_id)` 쌍을 `scale_projects`에 적는다(`learnScaleProjects`: `ListScaleProjects`로 아는 쌍을 읽고 `UpsertScaleProject`; **처음 보는 쌍**이면 `BackfillEvaluationProjects`로 같은 scale의 `project_id IS NULL` 줄을 — 누구의 줄이든 — 소급해 채운다, 이벤트 없음). 팀 없는 객체는 업서트 때 이 표에서 과제를 찾는다. 쌍의 원천은 A·B의 객체와, **사용자당 평생 한 번** 읽는 완료 이력 **D** `ScaleTeamHistory(userID)` = `/v2/users/{id}/scale_teams`(range 없음, 최대 5페이지): `sync_states.scales_harvested_at IS NULL`일 때만 C 뒤에 부르고, 쌍만 수확한 뒤 같은 트랜잭션에서 `MarkScalesHarvested`. 이력의 옛 평가는 미러에 넣지 않는다. 실패하면 동기화가 실패로 끝나 표시가 남지 않으므로 다음에 다시 시도한다. 한계: 처음 보는 scale 버전은 누군가 완료할 때까지 과제를 모른다(`project_id NULL`, 앱은 `scale.name`).
+2-D. **scale → 과제 수확(D).** corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 scale의 과제를 물을 수 없다(data-model §9-12, 전부 403). 그래서 `team`이 보이는 객체마다 `(scale.id, team.project_id)` 쌍을 `scale_projects`에 적는다(`learnScaleProjects`: `ListScaleProjects`로 아는 쌍을 읽고 `UpsertScaleProject`; **처음 보는 쌍**이면 `BackfillEvaluationProjects`로 같은 scale의 `project_id IS NULL` 줄을 — 누구의 줄이든 — 소급해 채운다, 이벤트 없음). 팀 없는 객체는 업서트 때 이 표에서 과제를 찾는다. 쌍의 원천은 A·B의 객체와, **사용자당 평생 한 번** 읽는 완료 이력 **D** `ScaleTeamHistory(userID)` = `/v2/users/{id}/scale_teams`(range 없음, 최대 5페이지): `sync_states.scales_harvested_at IS NULL`이고 마지막 시도로부터 24시간(`Options.HarvestRetry`)이 지났을 때만 C 뒤에 부른다(`ClaimScalesHarvest`가 `scales_harvest_attempted_at`을 적으면서 판정, 마이그레이션 00008). 쌍만 수확한 뒤 같은 트랜잭션에서 `MarkScalesHarvested`(성공한 읽기만). 이력의 옛 평가는 미러에 넣지 않는다. **D의 실패는 동기화의 실패가 아니다**(`harvestHistory`): 경고 로그 `sync: scale team history failed, harvest postponed`(`user_id`, `err`)만 남기고 A·B·C 결과로 정상 마감하며, 하루 뒤 다시 시도한다 — 예외는 D 도중 토큰이 죽은 경우(`ErrTokenInvalid`, 일시정지). 디코더도 수확 전용으로 느슨하다(`intra.decodeScalePairs`): `scale.id`·`team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면 그 객체만 건너뛴다(`List.Skipped`, 경고 로그 `skipped`); `begin_at`·`duration`은 보지 않는다. 엄격한 디코더(`decodeScaleTeams`)로 이력 전체를 읽던 처음 구현은 옛 객체 하나만 이상해도 매번 실패해 그 사용자의 동기화를 영영 멈출 수 있었다(2026-10-09 `fix-harvest-nonfatal`). 한계: 처음 보는 scale 버전은 누군가 완료할 때까지 과제를 모른다(`project_id NULL`, 앱은 `scale.name`).
 3. **관찰 집합 → DB.** 모르는 프로젝트(평가의 것과 수확한 쌍의 것)는 트랜잭션 **앞에서** `Project(id)`로 채운다(`ListKnownProjectIDs`로 거르고, 한 번 본 id는 프로세스 캐시; 조회 실패는 `project_id NULL`로 넘어가고 다음 동기화가 다시 시도한다). 트랜잭션 안에서 참여자 `intra_users` upsert(`COALESCE`로 더 풍부한 값을 유지), `UpsertProject`, 그다음 `ListEvaluationStates(seenIDs)`로 **쓰기 전 상태**(있었는지, `begin_at`, 취소됐었는지)를 한 번에 읽고 `UpsertEvaluation` + 참여자 삭제 후 재삽입, 슬롯은 `UpsertSlot`(`evaluation_id`는 그 scale_team을 이번에 관찰했을 때만 연결 — 남의 예약은 우리 평가 행이 없다). `UpsertEvaluation`은 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`에 대해 **새 값이 NULL이면 기존 값을 유지**한다(COALESCE): 예정 객체(team 없음, 결과 없음)와 완료 객체(둘 다 있음)가 같은 줄을 번갈아 쓰기 때문이다. `team_id`는 그래서 NULL일 수 있다(마이그레이션 00006).
 4. **사라진 것.** `CancelVanishedEvaluations(user, start + 2m, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 평가의 하한은 "동기화 시작 직후"라 진행 중이던(곧 예정 목록에서 빠질) 평가를 취소로 오해하지 않고, 상한은 없다 — 예정 목록(A)에 상한이 없으니 그 밖이라는 것이 없다. 슬롯은 조회 창 안만. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만, 해당 목록이 잘리지 않았을 때만** 실행한다.
 5. **이벤트.** 엔진이 만드는 이벤트는 넷: `EvaluationCreated{eval, role}`, `EvaluationCancelled{eval, role}`, `EvaluationRescheduled{eval, role, previousBegin}`, `TokenInvalid`. 첫 동기화(`sync_states.last_success_at IS NULL`)에서는 생성·재조정 이벤트를 만들지 않는다(이력 40건이 "새 평가"로 울리면 안 된다). 이미 지난 평가도 마찬가지. 취소됐던 평가가 다시 보이면 생성 이벤트다. 슬롯에는 이벤트가 없다(창 리마인더는 상태로부터 계획된다).
 6. **계획과 적재.** `Notifier.AfterSync(ctx, txQueries, result)`를 **같은 트랜잭션 안에서** 부른다 — 알림기가 실패하면 미러도 롤백되어 "이벤트는 봤는데 알림은 없는" 상태가 남지 않는다. 지금은 `NopNotifier`, 5.3절이 붙는 자리다.
-7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first recent_call harvest_call truncated next_in duration_ms`(`recent_call=true`는 B를, `harvest_call=true`는 D를 부른 동기화).
+7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first recent_call harvest_call truncated next_in duration_ms`(`recent_call=true`는 B를, `harvest_call=true`는 D를 부른 동기화 — D는 성패 무관).
 
 에러 분류는 `intra` 패키지가 하고, 백오프는 `syncer.Backoff(err, consecutiveFailures)`가 정한다: `ErrUnauthorized`(401 → refresh 경로, 두 번째 401은 그대로 실패), `ErrRateLimited`(429 → 리미터가 쿨다운, 사용자는 `max(Retry-After, 60s)` 뒤), `ErrTransient`(네트워크, 5xx → `min(60s·2^n, 1h)`), `ErrPermanent`(그 밖의 4xx → 1h), `ErrTokenInvalid`(1h + 일시정지). 사용자 하나의 실패가 다른 사용자를 막지 않는다.
 
@@ -383,7 +385,7 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 2. 골격: `go.mod` 의존성, `config`, `store`, `migrate` 커맨드, `/healthz`, 로깅·복구 미들웨어. 여기서 CI를 먼저 붙인다. — 완료.
 3. `intra` 클라이언트(리미터·페이지네이션·디코딩·픽스처 소스). — 완료(6절).
 4. `auth`: 로그인 흐름 끝까지(실기기 없이도 `curl`로 세션까지 받을 수 있게). — 완료(5.1절). 실제 42 앱으로 브라우저 왕복 확인.
-5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절), 실제 계정으로 확인(handover §3). 2026-10-08: 예정 평가가 미러에 한 줄도 안 들어오던 문제를 `me/scale_teams`(A) + 조건부 `users/:id`(B)로 고쳤다 — 배포 뒤 확인은 handover §6-12.
+5. `syncer` 엔진 + 스케줄러, 시나리오 테스트, `tools/fake-intra`. — 완료(5.2절, 7절), 실제 계정으로 확인(handover §3). 2026-10-08: 예정 평가가 미러에 한 줄도 안 들어오던 문제를 `me/scale_teams`(A) + 조건부 `users/:id`(B)로 고쳤다 — 배포 뒤 확인은 handover §6-12. 2026-10-09: 팀 없는 예정 평가의 과제를 scale → 과제 수확(D)으로 채우고, D의 실패가 동기화를 막지 않게(경고만, 하루 한 번 재시도, 느슨한 수확 디코더) 고쳤다 — handover §6-13.
 6. `notify.Plan` → `Hook` → `Dispatcher` + APNs·FCM 어댑터, 기기·설정·알림 이력 API. — 완료(5.3절, 5.4절). 남은 것: iOS 앱이 생기면 `.p8` 키로 실물 전송 한 번(`APNS_*` 설정 → `PUT /me/devices` → 슬롯 하나 열고 30분 전 리마인더 확인).
 7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
 8. `ics`, 데모 시드, 정리 작업. — 완료(5.6절, 5.7절, 10절). 남은 것: 실제 캘린더 앱(iOS 캘린더·Google Calendar)에 피드 URL을 구독해 한 번 확인.

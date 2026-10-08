@@ -118,7 +118,7 @@ erDiagram
 
 ### 3.5 동기화·피드
 
-**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`, `scales_harvested_at`(완료 이력에서 scale→과제 쌍을 한 번 수확한 시각; NULL이면 다음 동기화가 수확한다 — 신규 사용자도, 마이그레이션 00007 이전부터 있던 사용자도 한 번씩). 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
+**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`, `scales_harvested_at`(완료 이력에서 scale→과제 쌍을 **수확한** 시각 — 성공한 읽기만 적는다; NULL이면 수확이 남은 것 — 신규 사용자도, 마이그레이션 00007 이전부터 있던 사용자도 한 번씩), `scales_harvest_attempted_at`(이력 읽기 D를 마지막으로 **시도한** 시각, 성패 무관, 마이그레이션 00008; 그로부터 24시간 안에는 D를 다시 부르지 않는다 — 5절 D). 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
 
 **`calendar_feeds`** — 비밀 URL ICS 피드. URL의 랜덤 토큰은 **해시만 저장**하고, 회전은 폐기+신규. 어떤 소스를 포함할지 불리언 넷.
 
@@ -140,14 +140,14 @@ erDiagram
 
 ## 5. 동기화 규칙
 
-한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**, 사용자당 평생 한 번은 이력 수확 **D**가 한 번 더 붙는다. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
+한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**, 사용자당 한 번은 이력 수확 **D**가 한 번 더 붙는다(실패하면 하루에 한 번씩 다시). 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
 
 | 단계 | 호출 | 하는 일 |
 |---|---|---|
 | A | `GET /v2/me/scale_teams?filter[future]=true&page[size]=100` | **예정(미완료) 평가**, 양쪽 역할, 상한 없음(목록 자체에 상한이 없다). 각 scale_team을 `evaluations`에 업서트(`UpsertEvaluation`), 참여자 목록은 삭제 후 재삽입(`DeleteEvaluationParticipants` → `InsertEvaluationParticipants`). corrector 쪽에서 보는 객체에는 `team`이 없어 `team_id`·`team_name`·`project_id`가 NULL로 들어가고, `correcteds`가 `"invisible"`이라 참여자는 corrector 한 줄이다. 모르는 project_id(피평가자 쪽 객체)는 `projects` 조회 후 채움. 취소 판정(3단계)은 이 목록이 기준. |
 | B | `GET /v2/users/{id}/scale_teams?range[begin_at]=now-2h,now&page[size]=100` — **조건부** | **완료(filled) 평가**만 돌려주는 목록이라 결과 관찰용으로만 쓴다: DB에 이 사용자의 평가 중 `begin_at`이 그 창 안이고 `filled_at IS NULL`·`cancelled_at IS NULL`인 줄이 있을 때만 부른다(`CountUnfilledEvaluations`). 완료 객체가 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`과 피평가자 참여자를 가져오고, 그 뒤 예정 객체가 다시 와도 `UpsertEvaluation`의 COALESCE가 그 값을 지킨다. 2시간 안에 결과가 안 나오면(채점이 늦으면) 줄은 마지막 상태(scheduled)로 남는다. |
 | C | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 A∪B에서 관찰한 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
-| D | `GET /v2/users/{id}/scale_teams?page[size]=100`(range 없음, 최대 5페이지) — **사용자당 한 번** | `sync_states.scales_harvested_at IS NULL`일 때만. 완료 이력 전체에서 `(scale.id, team.project_id)` 쌍만 `scale_projects`에 수확하고(`UpsertScaleProject`) 시각을 적는다(`MarkScalesHarvested`, 같은 트랜잭션). **옛 평가는 `evaluations`에 넣지 않는다.** 5페이지를 넘는 이력은 읽은 만큼만 수확한다. 쌍 수확은 D뿐 아니라 A·B의 `team`이 있는 객체에서도 매번 한다: 처음 보는 쌍이면 같은 scale의 `project_id IS NULL`인 `evaluations` 줄을 소급해 채우고(`BackfillEvaluationProjects`, 누구의 줄이든, 알림 없음), A의 팀 없는 객체는 업서트 때 `scale_projects`에서 과제를 찾아 넣는다. 로그 `harvest_call=true`. |
+| D | `GET /v2/users/{id}/scale_teams?page[size]=100`(range 없음, 최대 5페이지) — **사용자당 한 번**, 실패하면 하루 한 번 재시도 | `sync_states.scales_harvested_at IS NULL`이고 마지막 시도(`scales_harvest_attempted_at`)로부터 24시간이 지났을 때만(`ClaimScalesHarvest`가 시도 시각을 적으면서 판정, C 다음에). 완료 이력 전체에서 `(scale.id, team.project_id)` 쌍만 `scale_projects`에 수확하고(`UpsertScaleProject`) **성공한 읽기만** 시각을 적는다(`MarkScalesHarvested`, 같은 트랜잭션). **옛 평가는 `evaluations`에 넣지 않는다.** 5페이지를 넘는 이력은 읽은 만큼만 수확한다. **D의 실패는 동기화의 실패가 아니다**: 5xx·429·디코드할 수 없는 페이지면 경고 로그(`msg="sync: scale team history failed, harvest postponed"`, `user_id`·`err`)만 남기고 A·B·C 결과로 동기화를 정상 마감한다 — `scales_harvested_at`은 NULL로 남고 24시간 뒤 동기화가 다시 시도하며, 그 사이 호출 수는 평소대로 2다. 유일한 예외는 D 도중 토큰이 죽은 경우(재로그인 필요 → 동기화 실패·일시정지). 디코더는 수확 전용으로 느슨하다(`intra.decodeScalePairs`): 객체마다 `scale.id`와 `team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면(`team`이 `"invisible"` 문자열 등) **그 객체만 건너뛴다**(`begin_at`·`scale.duration`은 보지 않는다) — 옛 객체 하나가 이상해도 나머지는 수확되고 `harvested_at`이 적히며, 건너뛴 수는 경고 로그(`skipped`)에 남는다. 쌍 수확은 D뿐 아니라 A·B의 `team`이 있는 객체에서도 매번 한다: 처음 보는 쌍이면 같은 scale의 `project_id IS NULL`인 `evaluations` 줄을 소급해 채우고(`BackfillEvaluationProjects`, 누구의 줄이든, 알림 없음), A의 팀 없는 객체는 업서트 때 `scale_projects`에서 과제를 찾아 넣는다. 로그 `harvest_call=true`(D를 부른 동기화, 성패 무관). |
 | 3 | — | 이번 A에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`: `begin_at > 동기화 시작 + 2분`, **상한 없음** — A에 상한이 없으므로), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
 | 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산(A∪B의 `begin_at`과 빈 청크 기준). 로그 `msg=sync`의 `recent_call=true`가 B를 부른 동기화다. |
 
@@ -167,7 +167,7 @@ erDiagram
 
 ### 레이트 리밋 예산
 
-애플리케이션당 1,200 req/h, 사용자당 동기화 보통 2회 호출(A·C; 결과를 기다리는 동기화만 3회, 이력 수확 D는 사용자당 평생 1회라 예산에 들지 않는다) → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
+애플리케이션당 1,200 req/h, 사용자당 동기화 보통 2회 호출(A·C; 결과를 기다리는 동기화만 3회, 이력 수확 D는 사용자당 1회 — 실패해도 하루 1회 — 라 예산에 들지 않는다) → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
 
 | 상황 | 다음 동기화 |
 |---|---|
@@ -266,7 +266,7 @@ erDiagram
 4차 실행(2026-10-08, 탐색 12~14, `probe-out-1009/`; 번호는 `tools/intra-probe/README.md`의 보고서 번호)에서 알게 된 것:
 
 - **scale → 프로젝트는 학생 토큰으로 못 푼다.** `/v2/scales/:id`, `/v2/evaluations/:evaluation_id`, `/v2/projects/:id/scales` 모두 403(첫 프로젝트에서 거부돼 나머지 34개는 호출하지 않음). 예정 평가 객체에는 `scale.evaluation_id`(9559)와 `scale.name`("scale 6.3")만 있다.
-- 유일한 경로는 **완료 객체 수확**이다: 완료 평가의 `scale.id`와 `team.project_id`는 1:1이고(14쌍, scale마다 프로젝트 하나), 어느 사용자든 그 scale로 평가를 한 번 끝내면 대응을 알 수 있다. 다만 새 scale 버전(여기서는 67240)은 누군가 완료하기 전까지 모른다. 구현(브랜치 `scale-projects`, 2026-10-09): 공유 미러 `scale_projects`(3.2절)와 5절 D — 사용자당 한 번 완료 이력 전체에서 쌍을 수확하고, 이후 매 동기화의 `team` 있는 객체에서도 수확하며, 팀 없는 예정 평가는 업서트 때 표에서 과제를 찾고, 새 쌍은 NULL 줄을 소급한다.
+- 유일한 경로는 **완료 객체 수확**이다: 완료 평가의 `scale.id`와 `team.project_id`는 1:1이고(14쌍, scale마다 프로젝트 하나), 어느 사용자든 그 scale로 평가를 한 번 끝내면 대응을 알 수 있다. 다만 새 scale 버전(여기서는 67240)은 누군가 완료하기 전까지 모른다. 구현(브랜치 `scale-projects`, 2026-10-09): 공유 미러 `scale_projects`(3.2절)와 5절 D — 사용자당 한 번 완료 이력 전체에서 쌍을 수확하고, 이후 매 동기화의 `team` 있는 객체에서도 수확하며, 팀 없는 예정 평가는 업서트 때 표에서 과제를 찾고, 새 쌍은 NULL 줄을 소급한다. 이력 읽기의 실패는 동기화를 막지 않고 하루 뒤 다시 시도하며, 이력 디코더는 쌍만 느슨하게 읽는다(`fix-harvest-nonfatal`, 마이그레이션 00008).
 - **이벤트는 받을 수 있다.** `/v2/users/:id/events?range[begin_at]=…`가 구독 이벤트만 돌려주고 `begin_at`/`end_at`/`location`/`kind`가 있어 시간표 옆에 놓기에 충분하다. `/v2/me/events`는 없는 경로(404 HTML). 이벤트 객체에는 사용자 정보가 없다.
 - **시험은 못 받는다.** `/v2/users/:id/exams`, `/v2/exams` 모두 403. 시험이 `kind=exam` 이벤트로 이벤트 목록에 섞여 오는지는 시험을 등록한 상태에서 다시 돌려 봐야 안다.
 
@@ -287,6 +287,8 @@ erDiagram
 sqlc 바이너리는 샌드박스 네트워크 정책으로 받지 못해 `sqlc generate`는 돌리지 못했다. 쿼리는 sqlc가 요구하는 형태(`-- name:` 주석, 파라미터 명시 캐스트)로 써 두었으니 로컬에서 한 번 돌려 볼 것.
 
 2026-10-08(`fix-upcoming-evals`, 로컬 postgres:16): 마이그레이션 6개 **up → reset → up**, `db/model_test.sql`에 팀이 숨겨진 예정 평가(503, `team_id NULL`, corrector 한 줄)를 넣어 뷰·취소 판정·캐스케이드까지 22개 NOTICE ok, CI와 같은 sqlc 1.31.1로 생성물 일치.
+
+2026-10-09(`fix-harvest-nonfatal`, 로컬 postgres:16): 마이그레이션 8개 **up → reset → up**, `db/model_test.sql` 24개 NOTICE ok, sqlc 1.31.1 생성물 일치. 동기화 시나리오에 D 실패(502·403 → 동기화 성공, 시도 시각 기록, 24시간 안 재호출 없음, 하루 뒤 재시도 성공)와 이상한 이력 객체 건너뛰기 테스트를 추가했다(`internal/syncer/engine_test.go`, `internal/intra`의 디코더 표·클라이언트 테스트).
 
 ## 11. 다음 단계
 
