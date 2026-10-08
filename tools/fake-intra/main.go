@@ -12,7 +12,9 @@
 // the way the intra splits them (probe 2026-10-08): /v2/me/scale_teams has
 // the unfilled ones (those shifted into the future, plus the captured
 // upcoming objects of scale_teams_future.json, which have no team),
-// /v2/users/{id}/scale_teams the completed ones. Every response also carries
+// /v2/users/{id}/scale_teams the completed ones — with range[begin_at] the
+// ones inside it, without a range the whole history, paged, which is what
+// the sync's one-time scale → project harvest reads. Every response also carries
 // X-Hourly-Ratelimit-Remaining so the server's limiter sees what it would
 // see in production.
 package main
