@@ -14,7 +14,7 @@
 | `db/model_test.sql` | 스키마 동작 검증 스크립트 (`make schema-test`) |
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` / `healthcheck` |
 | `Dockerfile`, `deploy/` | 배포 이미지(distroless, nonroot)와 VM용 Compose 스택(Caddy·PostgreSQL·백업·경보 스크립트). 절차는 `docs/deploy.md` |
-| `docs/deploy.md` | 배포 런북 — VM 준비, 첫 배포, 업데이트·롤백, 백업·복구, 경보, 문제 해결 |
+| `docs/deploy.md` | 배포 런북 — VM 준비, 첫 배포, 업데이트·롤백, 백업·복구, 경보, APNs 키, 문제 해결 |
 | `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정·ICS 피드), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `ics` (ICS 피드 렌더링, RFC 5545, 순수 함수), `demo` (심사용 데모 계정 시드), `cleanup` (하루 1회 정리 작업), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림·ICS 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB) |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |

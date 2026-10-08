@@ -15,7 +15,7 @@
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
 | 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
-| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
+| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때 |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
 | 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
@@ -28,7 +28,7 @@ API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다
 - **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
 - **배포 파일**(2026-09-15, 로컬 Docker로): 이미지 빌드(6 MB, nonroot) → `deploy/docker-compose.yml`을 로컬 이미지로 기동(postgres → migrate → app healthy → backup) → `backup.sh once` → 새 DB에 `pg_restore` → 앱 정지 후 `--clean --if-exists` 복원 → 앱 healthy. Caddyfile은 `caddy validate`, 워크플로는 actionlint.
 - **운영 VM**(2026-09-15): `docker compose pull && up -d` → migrate 버전 5 → app healthy → Let's Encrypt 인증서(`api.slotremind.com`, 12월 만료·자동 갱신) → 밖에서 `/healthz` 200(HTTP/2, HTTP→HTTPS 308) → `/v1/auth/login`이 42로 302(콜백 URI 정확) → **실제 42 로그인 왕복과 첫 동기화**(슬롯 16청크 미러, 재로그인마다 즉시 재동기화) → `check-sync.sh` 통과 → 첫 `pg_dump`, 맥으로 복사. 컨테이너 메모리 합계 약 80 MB. 로그인 시도 중 한 번은 브라우저가 콜백을 끊어 `login: code exchange failed … context canceled`가 남았다 — 해로울 것 없는 정상 경로(사용자는 `?error=intra_unavailable`로 돌아가고 다시 시도).
-- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음 — 2026-10-08에 2건이 생겼지만 당시 동기화가 예정분을 못 받았다, §6-12), 부하.
+- **아직 안 한 것**: 실제 APNs/FCM 전송(APNs 키는 2026-10-09 운영에 설정 — 앱 빌드가 생기면 확인; FCM 키는 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음 — 2026-10-08에 2건이 생겼지만 당시 동기화가 예정분을 못 받았다, §6-12), 부하.
 
 ## 4. 실행법
 
@@ -71,7 +71,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
 | `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN=api.slotremind.com`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `slotremind.com`, A 레코드 `api` → `52.231.68.106`(2026-09-15) |
 | `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
-| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8), 앱 번들 id | **없음**(iOS 앱 만들 때) |
+| `APNS_KEY_P8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` | Apple Developer → Keys(APNs 키 .p8, Sandbox & Production, Topic Specific `com.slotremind.app`), 번들 id `com.slotremind.app`. 절차·확인·되돌리기·교체는 `docs/deploy.md` §9 | **설정됨(2026-10-09)** — VM `.env`(base64 한 줄)와 맥 `~/Secrets`·비밀번호 관리자에만; Key ID·Team ID는 문서에 안 적는다. 실물 전송 확인은 iOS 개발 빌드가 생기면(§6-2) |
 | `FCM_SERVICE_ACCOUNT_JSON` | Firebase 콘솔 → 서비스 계정 | **없음**(Android 앱 만들 때) |
 | `DEMO_ENABLED`, `DEMO_CODE` | 심사용. `seed-demo`로 데이터를 넣은 뒤 켠다(코드 8자 이상) | 심사 제출 때 결정 |
 
