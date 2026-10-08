@@ -114,7 +114,7 @@ docker compose logs -f app    # "http server listening", "worker started" 가 �
 curl -s https://api.<도메인>/healthz   # {"status":"ok","version":"sha-…"}
 ```
 
-인증서는 caddy가 첫 시작에서 받는다(DNS가 아직이면 `docker compose logs caddy`에 ACME 실패가 찍히고 재시도한다). 마지막으로 브라우저에서 `https://api.<도메인>/v1/auth/login?platform=ios` → 42 로그인 → `slotreminder://auth?code=…`로 돌아오면 왕복이 된 것이다(`docker compose logs app`의 `msg=login`, 잠시 뒤 `msg=sync`).
+인증서는 caddy가 첫 시작에서 받는다(DNS가 아직이면 `docker compose logs caddy`에 ACME 실패가 찍히고 재시도한다). 마지막으로 브라우저에서 `https://api.<도메인>/v1/auth/login?platform=ios` → 42 로그인 → `slotreminder://auth?code=…`로 돌아오면 왕복이 된 것이다(`docker compose logs app`의 `"msg":"login"`, 잠시 뒤 `"msg":"sync"` — 운영 로그는 JSON이다).
 
 ## 5. 업데이트와 롤백
 
@@ -164,13 +164,74 @@ docker compose up -d app
 curl -s https://api.<도메인>/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
 ```
 
-## 9. 문제 해결
+## 9. APNs 키 (iOS 푸시)
+
+iOS 푸시는 APNs **토큰 인증**(.p8 키 + Key ID + Team ID)으로 보낸다(architecture §5.4). 키 하나로 sandbox·production 게이트웨이를 다 쓰고, 기기마다 `devices.push_env`가 어느 쪽인지 정한다. `APNS_*` 네 값은 **함께 있거나 함께 비어** 있어야 한다 — 일부만 있으면 앱이 시작하지 않는다(아래 "되돌리기"). 운영 `.env`에는 2026-10-09에 넣었다. **Key ID·Team ID 값은 문서·채팅에 적지 않는다** — VM의 `.env`와 맥의 비밀번호 관리자에만 있다.
+
+### 만들기 (Apple Developer, 한 번)
+
+1. **Certificates, Identifiers & Profiles → Identifiers** → App ID `com.slotremind.app` → Capabilities에서 **Push Notifications**를 켜고 저장한다(Xcode 타깃에도 같은 capability가 있어야 한다).
+2. **Keys → +** → 이름(예: `slotreminder-apns`) → **Apple Push Notifications service (APNs)** 체크 → **Configure**: Environment **Sandbox & Production**, Key Restriction **Topic Specific** → `com.slotremind.app` → Continue → Register.
+3. **Download** → `AuthKey_<KEY_ID>.p8`. **한 번만 받을 수 있다.** 같은 화면의 **Key ID**와 Membership details의 **Team ID**를 비밀번호 관리자에 같이 적는다.
+
+### .p8 보관
+
+- 다시 내려받을 수 없다. 잃어버리면 새 키를 만들고 옛 키를 폐기한다(아래 "교체").
+- 두 곳에만: 맥의 `~/Secrets/`(`chmod 600`)와 비밀번호 관리자(파일 첨부 + Key ID·Team ID). **저장소·채팅·Claude Code 세션에 올리지 않는다** — `.gitignore`와 무관하게 내용을 붙여 넣는 순간 유출이다.
+- VM에는 파일이 아니라 `.env`의 base64 한 줄로만 있다.
+
+### .env 네 줄
+
+맥에서 base64 **한 줄**을 만든다(macOS `base64`는 줄바꿈 없이 낸다; GNU면 `base64 -w0`). 화면에 찍지 말고 클립보드로:
+
+```sh
+base64 < ~/Secrets/AuthKey_<KEY_ID>.p8 | pbcopy
+```
+
+VM의 `~/slotreminder/.env`에서(`nano .env`, 값은 따옴표 없이):
+
+```
+APNS_KEY_P8=<base64 한 줄>
+APNS_KEY_ID=<포털의 Key ID, 10자>
+APNS_TEAM_ID=<Membership의 Team ID, 10자>
+APNS_BUNDLE_ID=com.slotremind.app
+```
+
+`APNS_KEY_P8`은 파일 경로도 받지만(`internal/config`) 컨테이너에는 파일이 없으므로 운영에서는 항상 base64다. PEM 머리 `-----BEGIN PRIVATE KEY-----`의 base64가 `LS0tLS1CRUdJTi`로 시작하므로, 붙여 넣기가 제대로 됐는지는 이것으로 본다:
+
+```sh
+grep -c '^APNS_KEY_P8=LS0tLS1CRUdJTi' .env    # 1
+chmod 600 .env
+```
+
+### 적용·확인
+
+```sh
+docker compose up -d                       # app 재생성, 수 초 중단
+docker compose ps                          # app: healthy
+docker compose logs --since 2m app | grep -E '"msg":"(APNs configured|notification dispatcher started)"'
+```
+
+기대: `"msg":"APNs configured"` 한 줄(`bundle_id`·`key_id`가 같이 찍힌다 — 어디에 붙여 넣을 때는 `key_id` 값을 지운다)과 `"msg":"notification dispatcher started"` 줄의 `"apns":true`. 대신 `"APNs not configured"` 경고가 보이면 `.env`가 안 읽힌 것이다(`docker compose config | grep -c 'APNS_'` → 8: app·migrate 두 서비스 × 4줄 — `config`는 값을 그대로 찍으니 `-c` 없이 돌리지 않는다). 실물 전송은 iOS 개발 빌드가 기기 토큰을 `PUT /v1/me/devices/{install_id}`로 등록한 뒤 리마인더 한 건으로 본다(`push_env=sandbox`면 sandbox 게이트웨이, handover §6-2): `notification_deliveries`에 `provider='apns', status='sent'`.
+
+### 되돌리기 (푸시 끄기)
+
+네 줄을 **모두** 비우고(`APNS_KEY_P8=`처럼 값만 지운다) `docker compose up -d`. 로그에 `"APNs not configured; iOS pushes are skipped"` 경고가 한 줄 남고 iOS 기기는 건너뛴다(알림 행은 그대로 `sent`로 마감된다, README). **일부만 비우면 앱이 시작하지 않는다**: 워커가 `APNs: APNS_KEY_P8, APNS_KEY_ID, APNS_TEAM_ID and APNS_BUNDLE_ID must be set together`로 실패하면 프로세스가 통째로 내려가므로 `ROLE=all`인 운영에서는 **API도 같이 내려간다**(컨테이너 재시작 반복, `/healthz` 불통 → `check-sync.sh` 경보). base64가 깨진 경우(`APNS_KEY_P8: neither an existing file path nor base64`)와 .p8이 아닌 파일을 넣은 경우(`apns: key must be an ECDSA P-256 key`)도 같다. `docker compose logs app | tail`에서 원인을 보고 `.env`를 고친 뒤 다시 `up -d`.
+
+### 교체 (유출·분실·정기 교체)
+
+1. 포털에서 새 키를 만든다("만들기" 2–3, 같은 설정). 옛 키는 아직 둔다 — 키 둘이 동시에 유효해도 된다.
+2. `.env`의 `APNS_KEY_P8`·`APNS_KEY_ID`를 새 값으로(Team ID·Bundle ID는 그대로) → `docker compose up -d` → "적용·확인".
+3. 새 키로 전송되는 것을 본 뒤 포털 **Keys**에서 옛 키를 **Revoke**한다(폐기하면 그 키로 서명한 전송은 403으로 거절되므로 순서를 지킨다). 맥의 옛 `.p8`과 비밀번호 관리자 항목도 정리한다.
+
+## 10. 문제 해결
 
 | 증상 | 확인 |
 |---|---|
 | 로그인이 `?error=intra_denied`로 돌아옴 | 42 클라이언트 시크릿 만료(`handover` §5). 인트라에서 새 시크릿 → `.env` → `docker compose up -d app` |
 | 인증서가 안 나옴 / 443 응답 없음 | DNS가 VM IP를 가리키는지, 80·443이 열렸는지, `docker compose logs caddy` |
 | `app`이 안 뜸 | `docker compose logs migrate`(마이그레이션 실패면 app은 시작하지 않는다), `docker compose logs app`(설정 오류는 시작 시 한꺼번에 나열된다) |
-| `sync` 경보 | `docker compose logs --since 30m app | grep sync`; 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상 |
+| `app`이 재시작을 반복, 로그에 `APNs: … must be set together` / `APNS_KEY_P8: neither an existing file path nor base64` / `apns: key must be an ECDSA P-256 key` | `APNS_*` 네 줄이 일부만 있거나 base64가 깨졌다 — §9 "되돌리기" |
+| `sync` 경보 | `docker compose logs --since 30m app \| grep '"msg":"sync'`(운영 로그는 JSON); 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상 |
 | 메모리 부족 | `docker stats`; 상한은 compose에 있다. 스왑이 잡혀 있는지 `free -m` |
 | 이미지 pull 실패 | `docker login ghcr.io` 다시(토큰 만료), 패키지가 private인지 |
