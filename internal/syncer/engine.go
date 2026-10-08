@@ -445,7 +445,7 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 			finalMark = &m
 		}
 		if err := q.UpsertEvaluation(ctx, dbgen.UpsertEvaluationParams{
-			ID: t.ID, TeamID: t.Team.ID, TeamName: nonEmpty(t.Team.Name), ProjectID: projectID, ScaleID: nonZero(t.ScaleID),
+			ID: t.ID, TeamID: nonZero(t.Team.ID), TeamName: nonEmpty(t.Team.Name), ProjectID: projectID, ScaleID: nonZero(t.ScaleID),
 			BeginAt: t.BeginAt, DurationSeconds: int32(t.Duration / time.Second), EndAt: t.EndAt,
 			FilledAt: t.FilledAt, FinalMark: finalMark, FlagName: nonEmpty(t.FlagName),
 			IntraCreatedAt: nonZeroTime(t.CreatedAt), IntraUpdatedAt: nonZeroTime(t.UpdatedAt), Raw: t.Raw,

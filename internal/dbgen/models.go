@@ -40,7 +40,7 @@ type Device struct {
 
 type Evaluation struct {
 	ID              int64      `json:"id"`
-	TeamID          int64      `json:"team_id"`
+	TeamID          *int64     `json:"team_id"`
 	TeamName        *string    `json:"team_name"`
 	ProjectID       *int64     `json:"project_id"`
 	ScaleID         *int64     `json:"scale_id"`

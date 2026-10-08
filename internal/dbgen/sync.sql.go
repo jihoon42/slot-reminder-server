@@ -411,15 +411,16 @@ VALUES ($1, $2, $3, $4, $5,
         $12, $13,
         now(), now(), NULL, $14)
 ON CONFLICT (id) DO UPDATE
-SET team_name = EXCLUDED.team_name,
+SET team_id = COALESCE(EXCLUDED.team_id, evaluations.team_id),
+    team_name = COALESCE(EXCLUDED.team_name, evaluations.team_name),
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
     scale_id = EXCLUDED.scale_id,
     begin_at = EXCLUDED.begin_at,
     duration_seconds = EXCLUDED.duration_seconds,
     end_at = EXCLUDED.end_at,
-    filled_at = EXCLUDED.filled_at,
-    final_mark = EXCLUDED.final_mark,
-    flag_name = EXCLUDED.flag_name,
+    filled_at = COALESCE(EXCLUDED.filled_at, evaluations.filled_at),
+    final_mark = COALESCE(EXCLUDED.final_mark, evaluations.final_mark),
+    flag_name = COALESCE(EXCLUDED.flag_name, evaluations.flag_name),
     intra_updated_at = EXCLUDED.intra_updated_at,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all
@@ -428,7 +429,7 @@ SET team_name = EXCLUDED.team_name,
 
 type UpsertEvaluationParams struct {
 	ID              int64      `json:"id"`
-	TeamID          int64      `json:"team_id"`
+	TeamID          *int64     `json:"team_id"`
 	TeamName        *string    `json:"team_name"`
 	ProjectID       *int64     `json:"project_id"`
 	ScaleID         *int64     `json:"scale_id"`
@@ -443,6 +444,12 @@ type UpsertEvaluationParams struct {
 	Raw             []byte     `json:"raw"`
 }
 
+// The intra shows one evaluation in two shapes (data-model.md §5): the
+// upcoming object from /v2/me/scale_teams has no team (NULL here) and is
+// unfilled, the completed object from /v2/users/:id/scale_teams has both.
+// Whatever one shape knows and the other does not is kept, so an unfilled
+// object arriving after the completed one never blanks the team, the
+// project or the result.
 func (q *Queries) UpsertEvaluation(ctx context.Context, arg UpsertEvaluationParams) error {
 	_, err := q.db.Exec(ctx, upsertEvaluation,
 		arg.ID,

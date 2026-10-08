@@ -59,6 +59,13 @@ INSERT INTO evaluations (id, team_id, team_name, project_id, begin_at, duration_
     VALUES (502, 9002, 'alice''s group', 1314, '2026-09-17 05:30Z', 1800, '2026-09-17 06:00Z');
 INSERT INTO evaluation_participants VALUES (502, 100001, 'corrector'), (502, 100002, 'corrected');
 
+-- eval 503: someone booked jihoon's slot for Fri 11:00 KST; until it starts the
+-- intra hides the team (and the correcteds), so the row has no team at all
+-- (migration 00006) and jihoon is its only participant
+INSERT INTO evaluations (id, begin_at, duration_seconds, end_at)
+    VALUES (503, '2026-09-18 02:00Z', 900, '2026-09-18 02:15Z');
+INSERT INTO evaluation_participants VALUES (503, 100001, 'corrector');
+
 -- jihoon opened Thu 14:00-16:00 KST = 05:00-07:00Z => 8 chunks; 05:30-06:00Z booked by eval 502
 INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id)
 SELECT 7000 + i, 100001,
@@ -90,7 +97,9 @@ BEGIN
     SELECT count(*) INTO n FROM user_evaluations WHERE user_id = 100001 AND role = 'corrected';
     ASSERT n = 1, 'jihoon should be corrected once';
     SELECT count(*) INTO n FROM user_evaluations WHERE user_id = 100001 AND role = 'corrector';
-    ASSERT n = 1, 'jihoon should be corrector once';
+    ASSERT n = 2, 'jihoon should be corrector twice (one with a hidden team)';
+    SELECT count(*) INTO n FROM user_evaluations WHERE user_id = 100001 AND team_id IS NULL;
+    ASSERT n = 1, 'the hidden-team evaluation should be visible to its corrector';
     RAISE NOTICE 'ok   open_slot_windows / user_evaluations';
 END $$;
 
@@ -221,16 +230,17 @@ UPDATE sync_states s SET lease_until = now() + (120 * interval '1 second'), last
 FROM due WHERE s.user_id = due.user_id
 RETURNING s.user_id;
 
--- cancellation detection: eval 501 not returned by jihoon's sync (ids seen = {502}) => cancelled
+-- cancellation detection: eval 501 not returned by jihoon's sync (ids seen = {502, 503}) => cancelled
 UPDATE evaluations e SET cancelled_at = now()
 FROM evaluation_participants p
 WHERE p.evaluation_id = e.id AND p.intra_user_id = 100001
   AND e.cancelled_at IS NULL AND e.begin_at > '2026-09-14 00:00Z'
-  AND e.id <> ALL ('{502}'::bigint[]);
+  AND e.id <> ALL ('{502,503}'::bigint[]);
 DO $$
 BEGIN
     ASSERT (SELECT cancelled_at IS NOT NULL FROM evaluations WHERE id = 501), '501 should be cancelled';
     ASSERT (SELECT cancelled_at IS NULL FROM evaluations WHERE id = 502), '502 must stay';
+    ASSERT (SELECT cancelled_at IS NULL FROM evaluations WHERE id = 503), '503 must stay';
     RAISE NOTICE 'ok   vanished-evaluation detection';
 END $$;
 
@@ -245,8 +255,8 @@ BEGIN
     SELECT count(*) INTO n FROM notifications WHERE user_id = 100001;      ASSERT n = 0, 'notifications not cascaded';
     SELECT count(*) INTO n FROM devices WHERE user_id = 100001;            ASSERT n = 0, 'devices not cascaded';
     SELECT count(*) INTO n FROM sync_states WHERE user_id = 100001;        ASSERT n = 0, 'sync_states not cascaded';
-    SELECT count(*) INTO n FROM evaluations;                               ASSERT n = 2, 'shared evaluations must survive';
-    SELECT count(*) INTO n FROM evaluation_participants;                   ASSERT n = 5, 'participants must survive';
+    SELECT count(*) INTO n FROM evaluations;                               ASSERT n = 3, 'shared evaluations must survive';
+    SELECT count(*) INTO n FROM evaluation_participants;                   ASSERT n = 6, 'participants must survive';
     SELECT count(*) INTO n FROM intra_users WHERE id = 100001;             ASSERT n = 1, 'intra_users row must survive';
     RAISE NOTICE 'ok   cascade on account deletion';
 END $$;

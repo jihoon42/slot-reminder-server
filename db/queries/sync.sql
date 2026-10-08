@@ -85,24 +85,31 @@ FROM evaluations
 WHERE id = ANY(sqlc.arg(ids)::bigint[]);
 
 -- name: UpsertEvaluation :exec
+-- The intra shows one evaluation in two shapes (data-model.md §5): the
+-- upcoming object from /v2/me/scale_teams has no team (NULL here) and is
+-- unfilled, the completed object from /v2/users/:id/scale_teams has both.
+-- Whatever one shape knows and the other does not is kept, so an unfilled
+-- object arriving after the completed one never blanks the team, the
+-- project or the result.
 INSERT INTO evaluations (id, team_id, team_name, project_id, scale_id, begin_at, duration_seconds, end_at,
                          filled_at, final_mark, flag_name, intra_created_at, intra_updated_at,
                          first_seen_at, last_seen_at, cancelled_at, raw)
-VALUES (sqlc.arg(id), sqlc.arg(team_id), sqlc.narg(team_name), sqlc.narg(project_id), sqlc.narg(scale_id),
+VALUES (sqlc.arg(id), sqlc.narg(team_id), sqlc.narg(team_name), sqlc.narg(project_id), sqlc.narg(scale_id),
         sqlc.arg(begin_at), sqlc.arg(duration_seconds), sqlc.arg(end_at),
         sqlc.narg(filled_at), sqlc.narg(final_mark), sqlc.narg(flag_name),
         sqlc.narg(intra_created_at), sqlc.narg(intra_updated_at),
         now(), now(), NULL, sqlc.narg(raw))
 ON CONFLICT (id) DO UPDATE
-SET team_name = EXCLUDED.team_name,
+SET team_id = COALESCE(EXCLUDED.team_id, evaluations.team_id),
+    team_name = COALESCE(EXCLUDED.team_name, evaluations.team_name),
     project_id = COALESCE(EXCLUDED.project_id, evaluations.project_id),
     scale_id = EXCLUDED.scale_id,
     begin_at = EXCLUDED.begin_at,
     duration_seconds = EXCLUDED.duration_seconds,
     end_at = EXCLUDED.end_at,
-    filled_at = EXCLUDED.filled_at,
-    final_mark = EXCLUDED.final_mark,
-    flag_name = EXCLUDED.flag_name,
+    filled_at = COALESCE(EXCLUDED.filled_at, evaluations.filled_at),
+    final_mark = COALESCE(EXCLUDED.final_mark, evaluations.final_mark),
+    flag_name = COALESCE(EXCLUDED.flag_name, evaluations.flag_name),
     intra_updated_at = EXCLUDED.intra_updated_at,
     last_seen_at = now(),
     cancelled_at = NULL,                       -- it is back => not cancelled after all

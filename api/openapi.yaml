@@ -930,8 +930,12 @@ components:
         team:
           type: object
           required: [id]
+          description: >-
+            The evaluated team. While the intra hides it (an upcoming evaluation seen by its corrector,
+            before it starts) `id` is 0 and `name` is null; the real team arrives once the evaluation is
+            completed. 0 = not yet visible.
           properties:
-            id: { type: integer, format: int64 }
+            id: { type: integer, format: int64, description: 42 team id; 0 = not yet visible }
             name: { type: string, nullable: true }
         corrector_login:
           type: string

@@ -196,16 +196,16 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	}
 	minutes := func(m int) int32 { return int32(m * 60) }
 	evals := []eval{
-		{p: dbgen.UpsertEvaluationParams{ID: -1, TeamID: -1, TeamName: ptr("demo's group"), ProjectID: ptr(int64(-2)),
+		{p: dbgen.UpsertEvaluationParams{ID: -1, TeamID: ptr(int64(-1)), TeamName: ptr("demo's group"), ProjectID: ptr(int64(-2)),
 			BeginAt: day(1, 14, 0), DurationSeconds: minutes(30), EndAt: day(1, 14, 30)}, corrector: -2, corrected: []int64{UserID}},
-		{p: dbgen.UpsertEvaluationParams{ID: -2, TeamID: -2, TeamName: ptr("demo_minsu's group"), ProjectID: ptr(int64(-3)),
+		{p: dbgen.UpsertEvaluationParams{ID: -2, TeamID: ptr(int64(-2)), TeamName: ptr("demo_minsu's group"), ProjectID: ptr(int64(-3)),
 			BeginAt: day(2, 10, 45), DurationSeconds: minutes(45), EndAt: day(2, 11, 30)}, corrector: UserID, corrected: []int64{-3, -4}},
-		{p: dbgen.UpsertEvaluationParams{ID: -3, TeamID: -3, TeamName: ptr("demo's group"), ProjectID: ptr(int64(-4)),
+		{p: dbgen.UpsertEvaluationParams{ID: -3, TeamID: ptr(int64(-3)), TeamName: ptr("demo's group"), ProjectID: ptr(int64(-4)),
 			BeginAt: day(4, 15, 0), DurationSeconds: minutes(30), EndAt: day(4, 15, 30)}, corrected: []int64{UserID}},
-		{p: dbgen.UpsertEvaluationParams{ID: -4, TeamID: -4, TeamName: ptr("demo's group"), ProjectID: ptr(int64(-1)),
+		{p: dbgen.UpsertEvaluationParams{ID: -4, TeamID: ptr(int64(-4)), TeamName: ptr("demo's group"), ProjectID: ptr(int64(-1)),
 			BeginAt: day(-3, 11, 0), DurationSeconds: minutes(30), EndAt: day(-3, 11, 30),
 			FilledAt: ptr(day(-3, 11, 35)), FinalMark: ptr(int32(100)), FlagName: ptr("Outstanding project")}, corrector: -3, corrected: []int64{UserID}},
-		{p: dbgen.UpsertEvaluationParams{ID: -5, TeamID: -5, TeamName: ptr("demo's group"), ProjectID: ptr(int64(-2)),
+		{p: dbgen.UpsertEvaluationParams{ID: -5, TeamID: ptr(int64(-5)), TeamName: ptr("demo's group"), ProjectID: ptr(int64(-2)),
 			BeginAt: day(5, 9, 0), DurationSeconds: minutes(30), EndAt: day(5, 9, 30)}, corrector: -4, corrected: []int64{UserID}, cancelled: true},
 	}
 	var events []syncer.Event
