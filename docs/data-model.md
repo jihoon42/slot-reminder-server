@@ -242,6 +242,9 @@ erDiagram
 | + | scale_team 객체 필드 | **확인** — 완료된 42건에는 기대한 18개 필드가 모두 있음. `flag.name` 관찰값: Ok / Outstanding project / Incomplete work. 완료된 건은 `team.status = finished`. **예정 평가(corrector 쪽, 3차)는 `team` 키 자체가 없다**(`id`·`name`·`project_id`·`status`·`users` 전부), `truant`는 `{}`, `scale`은 있고(`duration` 900도 있음), `filled_at`·`final_mark`는 null인데 `flag.name`은 기본값 "Ok"가 들어 있다 → `team_id` NULL 허용(00006), 디코더는 `filled_at`이 없으면 flag·mark를 버린다 |
 | + | `/v2/me/scale_teams`의 `filter[future]` | **확인**(3차) — 받아들여진다. 파라미터 없는 호출과 같은 2건(X-Total=2); `range[begin_at]=지난 1년`은 0건 |
 | + | 단건 조회 `/v2/scale_teams/:id` | **불가** — 학생 토큰으로 403 "Access Denied". 모든 평가 정보는 사용자 범위 목록에서만 얻는다 |
+| 12 | (탐색) 평가자 쪽 예정 평가의 `scale.id` 로 프로젝트를 알 수 있는지 — `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales`, 완료 객체의 (scale.id, project_id) 수확 | 미실행 — 4차(`probe-out-1009`) 뒤 기록 |
+| 13 | (탐색) 구독한 42 이벤트 — `/v2/users/:id/events`, `/v2/me/events`, `/v2/events/:id` | 미실행 — 4차 뒤 기록 |
+| 14 | (탐색) 시험 — `/v2/users/:id/exams`, `/v2/exams?filter[campus_id]` | 미실행 — 4차 뒤 기록 |
 
 2차 실행에서 더 알게 된 것:
 
@@ -257,7 +260,7 @@ erDiagram
 - 예정 평가(corrector 쪽) 객체: `team` 키 자체가 없다(id·name·project_id·status·users 전부 없음). `correcteds`는 `"invisible"`, `corrector`는 본인 객체, `truant`는 `{}`, `scale`(duration 포함)은 있음, `filled_at`·`final_mark`는 null이지만 `flag.name`은 기본값("Ok")이 들어 있다. `scale.duration`에 900(15분)도 있다.
 - 결과: 그때까지의 동기화(`users/:id`만 호출)로는 운영 DB의 `evaluations`에 예정 평가가 한 줄도 없었고, 앱·알림·피드에 예약된 평가가 안 보였다. 슬롯 미러는 정상이었다(예약된 청크는 `booked`, 완충 청크는 `deleted`). 고친 흐름이 5절의 A·B·C다.
 
-남은 것은 3번의 나머지 반쪽(피평가자 쪽에서 corrector가 미리 보이는지)과 9번(예약 이동)이며, 본인이 피평가자로 예약된 평가가 있을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
+12~14는 보고서 번호(`tools/intra-probe/README.md`의 탐색 항목)를 그대로 쓴다. 남은 것은 3번의 나머지 반쪽(피평가자 쪽에서 corrector가 미리 보이는지)과 9번(예약 이동), 그리고 12~14의 첫 결과이며, 본인이 피평가자로 예약된 평가가 있을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
 
 ## 10. 검증 내역
 
