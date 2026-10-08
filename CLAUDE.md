@@ -54,4 +54,4 @@ cd deploy && docker compose config                   # 운영 스택 검증 (.en
 
 ## 현재 상태 (자세한 건 docs/handover.md)
 
-architecture.md §13의 1–8 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API, `ics` + 피드 API(35/35), `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴). §13-9 배포는 VM + Docker Compose로 결정하고 `Dockerfile`·CI 이미지 잡·`deploy/`·`docs/deploy.md`까지 준비됐다(로컬에서 스택 기동·백업·복구 연습 완료). 남은 것: **VM·도메인 준비와 첫 배포**(handover §7), 실제 캘린더 앱에서 ICS 구독 확인. iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음). `deploy/.env`·`deploy/backups/`는 커밋 금지(`.gitignore`).
+architecture.md §13의 1–8 완료: 골격, `intra`, `auth`, `syncer`, `notify`(+APNs·FCM 어댑터), `schedule` + 아젠다·시간표·일정·기기·설정·알림 API, `ics` + 피드 API(35/35), `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴). §13-9 배포는 VM + Docker Compose로 결정하고 `Dockerfile`·CI 이미지 잡·`deploy/`·`docs/deploy.md`까지 준비됐다(로컬에서 스택 기동·백업·복구 연습 완료). 남은 것: **VM·도메인 준비와 첫 배포**(handover §7), 실제 캘린더 앱에서 ICS 구독 확인. 2026-10-08 `fix-upcoming-evals`(마이그레이션 6, 동기화 호출 A·B·C — data-model §5)는 머지 뒤 재배포·확인 대기(handover §6-12). iOS/Android 앱은 아직 없다(APNs/FCM 키도 없음). `deploy/.env`·`deploy/backups/`는 커밋 금지(`.gitignore`).

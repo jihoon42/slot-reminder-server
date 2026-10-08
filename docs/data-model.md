@@ -83,12 +83,12 @@ erDiagram
 **`evaluations`** — 42 `scale_team`(예약된 평가 하나)의 미러. **사용자별이 아니라 전역**이다: 평가자와 피평가자가 둘 다 앱 사용자면 같은 줄을 공유한다. 컬럼은 알림·캘린더에 필요한 것만 골랐다.
 
 - `begin_at`, `duration_seconds`(= `scale.duration`), `end_at`(동기화가 계산해 저장; `timestamptz + interval`은 STABLE이라 생성 컬럼으로 못 만든다).
-- `team_id`, `team_name`, `project_id` — 팀 테이블을 따로 두지 않고 접었다. 우리가 쓰는 팀 속성은 이름과 과제뿐이고 둘 다 불변이라, 이름 하나 보관하려고 테이블과 조인을 늘릴 가치가 없었다.
-- `filled_at`(평가 완료), `final_mark`, `flag_name` — 지난 평가 표시용.
+- `team_id`, `team_name`, `project_id` — 팀 테이블을 따로 두지 않고 접었다. 우리가 쓰는 팀 속성은 이름과 과제뿐이고 둘 다 불변이라, 이름 하나 보관하려고 테이블과 조인을 늘릴 가치가 없었다. **`team_id`는 NULL일 수 있다**(마이그레이션 00006): corrector 쪽에서 보는 예정 평가에는 42가 `team`을 아예 주지 않는다(9절, 2026-10-08). 완료 객체가 오면 채워지고 그 뒤로는 유지된다(`UpsertEvaluation`의 COALESCE). API는 그동안 `team.id = 0`으로 낸다(`api/openapi.yaml`).
+- `filled_at`(평가 완료), `final_mark`, `flag_name` — 지난 평가 표시용. 한번 채워지면 미완료 객체가 다시 와도 지우지 않는다(COALESCE). 미완료 객체에도 `flag.name` 기본값("Ok")이 실려 오므로 디코더는 `filled_at`이 없으면 flag·mark를 버린다.
 - `first_seen_at`, `last_seen_at`, `cancelled_at` — 생명주기. 상태 컬럼을 따로 두지 않고 `cancelled_at`/`filled_at`의 null 여부로 파생시킨다(진실이 둘이 되는 걸 피하기 위해).
 - `raw jsonb` — 마지막 API 응답 원본. 42 API의 미묘한 동작을 아직 다 모르는 단계라 디버깅·전방 호환용으로 남긴다. 슬롯은 줄 수가 많아 raw를 두지 않았다.
 
-**`evaluation_participants`** — `(evaluation_id, intra_user_id, role)`. `role ∈ {corrector, corrected}`. 부분 유니크 인덱스로 **평가당 corrector는 최대 한 명**을 강제한다. 평가자 줄이 없으면 API가 `"invisible"`을 돌려준 경우다. 사용자의 평가 목록은 이 테이블을 `users.id`로 조인해서 얻는다(뷰 `user_evaluations`).
+**`evaluation_participants`** — `(evaluation_id, intra_user_id, role)`. `role ∈ {corrector, corrected}`. 부분 유니크 인덱스로 **평가당 corrector는 최대 한 명**을 강제한다. 평가자 줄이 없으면 API가 `"invisible"`을 돌려준 경우다. corrector 쪽에서 보는 예정 평가는 `correcteds`가 `"invisible"`이라 corrector 줄 하나뿐이고, 시작 뒤 완료 객체가 오면 피평가자 줄이 채워진다. 사용자의 평가 목록은 이 테이블을 `users.id`로 조인해서 얻는다(뷰 `user_evaluations`).
 
 **`slots`** — `/v2/me/slots`가 돌려주는 대로 **청크 단위**(인트라는 연 구간을 15분 청크로 쪼개 준다) 한 줄씩. `booking ∈ {free, booked, invisible}`은 API의 `scale_team` 필드가 `null` / 객체 / `"invisible"`인 것과 1:1 대응이고, `booked`면 `evaluation_id`를 단다. `CHECK (booking <> 'free' OR evaluation_id IS NULL)`. 42에서 사라진 청크는 `deleted_at`.
 
@@ -138,14 +138,15 @@ erDiagram
 
 ## 5. 동기화 규칙
 
-한 번의 사용자 동기화 = API 호출 2회 + 업서트.
+한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
 
 | 단계 | 호출 | 하는 일 |
 |---|---|---|
-| 1 | `GET /v2/users/{id}/scale_teams?range[begin_at]=now-2h,now+30d&page[size]=100` | 각 scale_team을 `evaluations`에 업서트(`UpsertEvaluation`), 참여자 목록은 삭제 후 재삽입(`DeleteEvaluationParticipants` → `InsertEvaluationParticipants`). 모르는 project_id는 `projects` 조회 후 채움. `/v2/me/scale_teams`가 아니라 `users/{id}`인 이유: 프로브에서 `me` 쪽은 지난 평가를 전혀 돌려주지 않았고(예정분 전용으로 보임), `users/{id}` 쪽은 양쪽 역할·이력·`range`가 모두 확인됐다. 창의 앞쪽 2시간은 방금 끝난 평가의 `filled_at`을 관찰해 완료 상태를 잡기 위한 것. |
-| 2 | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 1단계에서 만든 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
-| 3 | — | 이번에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
-| 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산. |
+| A | `GET /v2/me/scale_teams?filter[future]=true&page[size]=100` | **예정(미완료) 평가**, 양쪽 역할, 상한 없음(목록 자체에 상한이 없다). 각 scale_team을 `evaluations`에 업서트(`UpsertEvaluation`), 참여자 목록은 삭제 후 재삽입(`DeleteEvaluationParticipants` → `InsertEvaluationParticipants`). corrector 쪽에서 보는 객체에는 `team`이 없어 `team_id`·`team_name`·`project_id`가 NULL로 들어가고, `correcteds`가 `"invisible"`이라 참여자는 corrector 한 줄이다. 모르는 project_id(피평가자 쪽 객체)는 `projects` 조회 후 채움. 취소 판정(3단계)은 이 목록이 기준. |
+| B | `GET /v2/users/{id}/scale_teams?range[begin_at]=now-2h,now&page[size]=100` — **조건부** | **완료(filled) 평가**만 돌려주는 목록이라 결과 관찰용으로만 쓴다: DB에 이 사용자의 평가 중 `begin_at`이 그 창 안이고 `filled_at IS NULL`·`cancelled_at IS NULL`인 줄이 있을 때만 부른다(`CountUnfilledEvaluations`). 완료 객체가 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`과 피평가자 참여자를 가져오고, 그 뒤 예정 객체가 다시 와도 `UpsertEvaluation`의 COALESCE가 그 값을 지킨다. 2시간 안에 결과가 안 나오면(채점이 늦으면) 줄은 마지막 상태(scheduled)로 남는다. |
+| C | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 A∪B에서 관찰한 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
+| 3 | — | 이번 A에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`: `begin_at > 동기화 시작 + 2분`, **상한 없음** — A에 상한이 없으므로), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
+| 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산(A∪B의 `begin_at`과 빈 청크 기준). 로그 `msg=sync`의 `recent_call=true`가 B를 부른 동기화다. |
 
 ### 평가 생명주기
 
@@ -157,13 +158,13 @@ erDiagram
                               +--begin_at 이 바뀜--> rescheduled 이벤트 (줄은 그대로)
 ```
 
-취소 판정은 **성공한 동기화에서만**, 그리고 **`begin_at > 동기화 시작 시각(+여유)`인 평가에만** 적용한다. 관찰 창(`range[begin_at]`)은 요청 시점 기준이라, 동기화 도중에 시작해 버린 평가가 "사라진 것"으로 오판되는 걸 막기 위한 조건이다. 창 안의 지난 평가는 `filled_at`이 채워지면 완료로 갱신되고, 창 밖으로 밀려나면 그냥 마지막 상태로 남는다. 평가는 전역 줄이므로 참여자 중 누구의 동기화든 판정 근거가 된다(어느 참여자에게 사라졌으면 모두에게 취소된 것).
+취소 판정은 **성공한 동기화에서만**, 그리고 **`begin_at > 동기화 시작 시각(+여유)`인 평가에만** 적용한다. 예정 목록(A)은 미완료만 담으므로, 동기화 도중에 시작해 버린(그래서 곧 목록에서 빠질) 평가가 "사라진 것"으로 오판되는 걸 막기 위한 조건이다. 상한은 없다 — A에 상한이 없으니 45일 뒤 평가가 사라져도 취소다. 시작한 평가는 2시간 안에 B가 완료 객체를 보면 완료로 갱신되고, 그 안에 결과가 안 나오면 그냥 마지막 상태로 남는다. 평가는 전역 줄이므로 참여자 중 누구의 동기화든 판정 근거가 된다(어느 참여자에게 사라졌으면 모두에게 취소된 것).
 
 42가 예약을 "옮기는" 대신 취소+재예약(새 id)을 한다면 `eval_rescheduled`는 실제로는 발생하지 않는다. 그래도 `begin_at` 비교는 남겨 두었다 — 비용이 없고, 틀린 가정에 대한 보험이다.
 
 ### 레이트 리밋 예산
 
-애플리케이션당 1,200 req/h, 사용자당 동기화 2회 호출 → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
+애플리케이션당 1,200 req/h, 사용자당 동기화 보통 2회 호출(A·C; 결과를 기다리는 동기화만 3회) → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
 
 | 상황 | 다음 동기화 |
 |---|---|
@@ -230,15 +231,16 @@ erDiagram
 |---|---|---|
 | 1 | `/v2/me/slots` 청크가 15분인지, 예약된 청크가 목록에 남는지 | **확인** (2차 실행, `projects` 스코프) — 500개 전부 15분, 예약된 청크 30개가 `scale_team` 객체를 달고 남아 있음 |
 | 2 | `scale.duration` 단위(초로 가정) | **확인** — 초. 지난 예약 12건의 청크 합(30/60분)과 `duration`(1800/3600)이 전부 일치 |
-| 3 | 피평가자에게 `corrector`가 언제 `"invisible"`인지 | **부분 확인** — 완료된 피평가 27건 모두 corrector 객체가 보임. 예정된 평가의 시작 전 상태는 아직 미확인(참여자 행 없는 경우도 처리하도록 유지) |
-| 4 | 합쳐 주는 엔드포인트가 양쪽 역할을 다 주는지 | **확인** — `/v2/users/:id/scale_teams` 42건 = as_corrector 15 + as_corrected 27, 누락 0. 단 **`/v2/me/scale_teams`는 파라미터 없이도 0건**(예정분만 주는 듯) → 동기화는 `users/:id` 쪽을 쓴다 |
+| 3 | 피평가자에게 `corrector`가 언제 `"invisible"`인지 | **부분 확인**(3차, 2026-10-08) — 완료된 피평가 27건 모두 corrector 객체가 보임. 반대 방향은 확인됨: corrector 쪽에서 본 예정 평가 2건은 `correcteds`가 `"invisible"`이고 `team` 키가 없다(상대 팀은 시작 전까지 숨김 → `team_id` NULL, 참여자 corrector 한 줄). 피평가자 쪽에서 corrector가 미리 보이는지는 아직 캡처가 없다(참여자 행 없는 경우도 처리하도록 유지) |
+| 4 | 합쳐 주는 엔드포인트가 양쪽 역할을 다 주는지 | **확인**(3차) — 둘 다 양쪽 역할을 주되 **완료 여부로 갈린다**: `/v2/me/scale_teams`(파라미터 없음·`filter[future]=true` 모두)는 예정(미완료) 평가만(2건 = as_corrector 2 + as_corrected 0), `/v2/users/:id/scale_teams?range`는 범위가 앞으로 30일을 덮어도 완료된 평가만(42건 = 15 + 27, 예정 2건 빠짐). 동기화는 예정분을 `me`, 완료분을 `users/:id`에서 받는다(5절) |
 | 5 | 슬롯 엔드포인트가 `range[begin_at]`/`filter[future]`를 받는지 | **확인** — 둘 다 서버에서 적용됨 (16개/16개) |
 | 6 | `/v2/me`의 `projects_users[].project`, `campus[].time_zone`, `campus[].language` | **확인** (35개 프로젝트, Asia/Seoul, ko) |
 | 7 | 리프레시 토큰 동작 | **확인** — 갱신되고, 옛 액세스 토큰 즉시 401, 리프레시 토큰 회전. 수명은 여전히 미상 |
 | 8 | 레이트 리밋 헤더 | **확인** — `X-Hourly-Ratelimit-Limit/Remaining`, `X-Secondly-Ratelimit-Limit/Remaining` |
 | 9 | 42가 예약을 옮기는지, 취소+재예약인지 | 수동 관찰 필요 |
 | + | 슬롯 읽기에 필요한 스코프 | **확인** — `projects` 필수 (위 1절) |
-| + | scale_team 객체 필드 | **확인** — 기대한 18개 필드가 42건 모두에 있음. `flag.name` 관찰값: Ok / Outstanding project / Incomplete work. 완료된 건은 `team.status = finished` |
+| + | scale_team 객체 필드 | **확인** — 완료된 42건에는 기대한 18개 필드가 모두 있음. `flag.name` 관찰값: Ok / Outstanding project / Incomplete work. 완료된 건은 `team.status = finished`. **예정 평가(corrector 쪽, 3차)는 `team` 키 자체가 없다**(`id`·`name`·`project_id`·`status`·`users` 전부), `truant`는 `{}`, `scale`은 있고(`duration` 900도 있음), `filled_at`·`final_mark`는 null인데 `flag.name`은 기본값 "Ok"가 들어 있다 → `team_id` NULL 허용(00006), 디코더는 `filled_at`이 없으면 flag·mark를 버린다 |
+| + | `/v2/me/scale_teams`의 `filter[future]` | **확인**(3차) — 받아들여진다. 파라미터 없는 호출과 같은 2건(X-Total=2); `range[begin_at]=지난 1년`은 0건 |
 | + | 단건 조회 `/v2/scale_teams/:id` | **불가** — 학생 토큰으로 403 "Access Denied". 모든 평가 정보는 사용자 범위 목록에서만 얻는다 |
 
 2차 실행에서 더 알게 된 것:
@@ -248,7 +250,14 @@ erDiagram
 - 지난 예약 12건은 청크 합이 30분 또는 60분이었다 — `scale.duration`이 1800/3600으로 온다면 초 단위 확정.
 - `/v2/me/scale_teams?range[begin_at]=…`도 동작한다(최근 30일 = 0건, 마지막 평가가 8월 8일이라 일관됨).
 
-남은 것은 3번의 "시작 전 숨김" 여부와 9번(예약 이동)뿐이며, 둘 다 예정된 평가가 생겼을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
+3차 실행(2026-10-08, 본인이 corrector인 예정 평가 2건이 있을 때, `probe-out-1008/`)에서 더 알게 된 것:
+
+- **`/v2/users/:id/scale_teams?range[begin_at]=…`는 범위가 앞으로 30일까지여도 완료된(filled) 평가만 돌려준다**(42건). 예정 평가 2건은 안 나온다.
+- **`/v2/me/scale_teams`(파라미터 없음)와 `?filter[future]=true`는 예정 평가만 돌려준다**(2건, 둘 다 corrector). `?range[begin_at]=지난 1년`은 0건.
+- 예정 평가(corrector 쪽) 객체: `team` 키 자체가 없다(id·name·project_id·status·users 전부 없음). `correcteds`는 `"invisible"`, `corrector`는 본인 객체, `truant`는 `{}`, `scale`(duration 포함)은 있음, `filled_at`·`final_mark`는 null이지만 `flag.name`은 기본값("Ok")이 들어 있다. `scale.duration`에 900(15분)도 있다.
+- 결과: 그때까지의 동기화(`users/:id`만 호출)로는 운영 DB의 `evaluations`에 예정 평가가 한 줄도 없었고, 앱·알림·피드에 예약된 평가가 안 보였다. 슬롯 미러는 정상이었다(예약된 청크는 `booked`, 완충 청크는 `deleted`). 고친 흐름이 5절의 A·B·C다.
+
+남은 것은 3번의 나머지 반쪽(피평가자 쪽에서 corrector가 미리 보이는지)과 9번(예약 이동)이며, 본인이 피평가자로 예약된 평가가 있을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
 
 ## 10. 검증 내역
 
@@ -263,6 +272,8 @@ erDiagram
 - `db/queries/*.sql`의 24개 쿼리 전부 스키마에 대해 `PREPARE` 통과. `UpsertEvaluation`의 `previous_begin_at`(스냅샷 서브쿼리)이 신규 삽입에서 NULL, 갱신에서 이전 값을 돌려주는 것을 확인.
 
 sqlc 바이너리는 샌드박스 네트워크 정책으로 받지 못해 `sqlc generate`는 돌리지 못했다. 쿼리는 sqlc가 요구하는 형태(`-- name:` 주석, 파라미터 명시 캐스트)로 써 두었으니 로컬에서 한 번 돌려 볼 것.
+
+2026-10-08(`fix-upcoming-evals`, 로컬 postgres:16): 마이그레이션 6개 **up → reset → up**, `db/model_test.sql`에 팀이 숨겨진 예정 평가(503, `team_id NULL`, corrector 한 줄)를 넣어 뷰·취소 판정·캐스케이드까지 22개 NOTICE ok, CI와 같은 sqlc 1.31.1로 생성물 일치.
 
 ## 11. 다음 단계
 

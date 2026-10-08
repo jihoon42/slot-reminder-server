@@ -10,11 +10,11 @@
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
-| 1 | 42 API 프로브 → 가정 확인, 익명화 픽스처 | 완료. 미확인 2건은 §6 |
+| 1 | 42 API 프로브 → 가정 확인, 익명화 픽스처 | 완료. 3차 실행(2026-10-08)으로 예정 평가의 출처·모양 확인(data-model §9). 미확인은 §6-1 |
 | 2 | 골격: config, store, migrate, /healthz, CI | 완료 |
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
-| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러) |
+| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. 실물 푸시는 앱·키가 생기면(§6) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
@@ -28,7 +28,7 @@ API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다
 - **손으로**: `tools/fake-intra`로 로그인 → 기기 등록 → 동기화 → 알림 16행 계획 → 아젠다(충돌 포함) → 이력 API. 실제 42로는 로그인 왕복과 첫 동기화(사용자 212606). 2026-09-15: `seed-demo` → `POST /auth/demo` → `/me`·아젠다(16항목, 충돌 3건)·알림 19행 → 피드 생성 → 세션 없이 `.ics` 조회(114 VEVENT, 캐시 헤더) → 폐기 후 404까지 빌드된 바이너리로 확인.
 - **배포 파일**(2026-09-15, 로컬 Docker로): 이미지 빌드(6 MB, nonroot) → `deploy/docker-compose.yml`을 로컬 이미지로 기동(postgres → migrate → app healthy → backup) → `backup.sh once` → 새 DB에 `pg_restore` → 앱 정지 후 `--clean --if-exists` 복원 → 앱 healthy. Caddyfile은 `caddy validate`, 워크플로는 actionlint.
 - **운영 VM**(2026-09-15): `docker compose pull && up -d` → migrate 버전 5 → app healthy → Let's Encrypt 인증서(`api.slotremind.com`, 12월 만료·자동 갱신) → 밖에서 `/healthz` 200(HTTP/2, HTTP→HTTPS 308) → `/v1/auth/login`이 42로 302(콜백 URI 정확) → **실제 42 로그인 왕복과 첫 동기화**(슬롯 16청크 미러, 재로그인마다 즉시 재동기화) → `check-sync.sh` 통과 → 첫 `pg_dump`, 맥으로 복사. 컨테이너 메모리 합계 약 80 MB. 로그인 시도 중 한 번은 브라우저가 콜백을 끊어 `login: code exchange failed … context canceled`가 남았다 — 해로울 것 없는 정상 경로(사용자는 `?error=intra_unavailable`로 돌아가고 다시 시도).
-- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음), 부하.
+- **아직 안 한 것**: 실제 APNs/FCM 전송(키 없음), 실제 42에서 평가 생성·취소·재조정 이벤트(예정된 평가가 생겨야 볼 수 있음 — 2026-10-08에 2건이 생겼지만 당시 동기화가 예정분을 못 받았다, §6-12), 부하.
 
 ## 4. 실행법
 
@@ -79,7 +79,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 ## 6. 열린 문제
 
-1. **42 API 미확인 2건**(프로브 재실행 필요, 예정된 평가가 있을 때): 예정 평가에서 corrector가 미리 보이는지(`"invisible"` 처리는 돼 있음), 42가 예약을 "이동"시키는지 "취소+재예약"으로 표현하는지(둘 다 처리는 돼 있음, 확인만 남음). `tools/intra-probe/README.md`.
+1. **42 API 미확인 2건**(본인이 **피평가자**로 예약된 평가가 있을 때 프로브 재실행): 피평가자 쪽에서 corrector가 미리 보이는지(`"invisible"` 처리는 돼 있음 — 반대쪽은 확인됐다: corrector 쪽에서는 상대 팀이 `team` 없음·`correcteds` `"invisible"`로 숨겨지고 서버는 `team_id NULL`로 받는다, 2026-10-08), 42가 예약을 "이동"시키는지 "취소+재예약"으로 표현하는지(둘 다 처리는 돼 있음, 확인만 남음). `tools/intra-probe/README.md`.
 2. **실물 푸시 검증**: APNs는 sandbox 게이트웨이(`devices.push_env`)로 iOS 개발 빌드에서 먼저. 어댑터 테스트는 가짜 게이트웨이 기준이라 헤더·페이로드는 맞지만 애플 쪽 거절 사유 문자열은 실물로 한 번 봐야 한다.
 3. **PUT `/me/settings`, PATCH 시간표·일정**은 필수 필드 검증을 핸들러가 직접 한다(생성된 디코더는 `required`를 강제하지 않음). 빠진 불리언은 false로 들어간다 — 앱은 항상 전체 객체를 보낼 것.
 4. **동기화 예산**: 앱당 1,200/h. 사용자 1명당 시간당 2~24회 호출(간격 5/15/60분). 수백 명이면 "Official App" 한도 상향을 42에 신청해야 한다(architecture §1).
@@ -90,6 +90,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 9. **시각 직렬화 형식이 두 가지**(2026-09-18, iOS 2단계에서 발견): Go의 `time.Time`은 소수점 초가 0이면 `2026-09-18T10:00:00Z`, 아니면 `…:00.123456Z`로 내보낸다. 생성된 Swift 클라이언트의 기본 디코더는 한 형식만 받아 iOS는 관대한 RFC 3339 디코더를 넣어 막았다(`Packages/APIClient`). 서버가 **항상 초 단위로 잘라 한 형식만** 내도록 고치는 게 맞다(슬롯 청크가 15분 단위라 초 이하는 정보가 없다) — 응답 직렬화에서 `Truncate(time.Second)`, `api/openapi.yaml`의 `date-time` 설명에 "UTC, 초 단위, 소수점 없음" 명시, 스펙 범프 없이 가능. Kotlin 클라이언트를 만들기 전에.
 10. **문자열 길이를 바이트로 셌다**(`fix-length-runes`, 2026-10-07): 시간표 이름·항목 제목/장소/메모·칸 장소·일정 제목/장소/메모의 `maxLength`를 Go `len()`(UTF-8 바이트)으로 검사해 한글은 제목 67자·이름 34자·메모 667자부터 400이 났다(스펙과 iOS는 글자 = 코드 포인트). `internal/api/timetables.go`의 `runeLen`(`utf8.RuneCountInString`) 하나로 모으고 한글 경계 테스트(`TestStringLimitsCountCharacters`)를 넣었다. 머지 뒤 이미지 재배포(`docker compose pull && docker compose up -d`)까지 끝나면 이 항목을 지운다.
 11. **42 이벤트·시험이 앱에 안 보인다**(2026-10-07 발견): 서버는 평가·슬롯만 미러링해서, 사용자가 구독한 인트라 이벤트(예: 42 Central 온라인 밋업)와 시험이 아젠다·ICS에 없다. 계획은 `docs/roadmap.md` §2 — 먼저 `tools/intra-probe`로 `/v2/users/:id/events`(와 시험 리소스)가 앱 scope로 열리는지, 시험이 events에 포함되는지 확인한다.
+12. **예정 평가가 미러에 없었다**(2026-10-08 발견, 브랜치 `fix-upcoming-evals`): 동기화가 `/v2/users/:id/scale_teams`만 불렀는데 그 목록은 **완료된 평가만** 준다(범위가 앞으로 30일을 덮어도). 운영 DB의 `evaluations`에 예정 평가가 0줄 → 앱·알림·피드에 예약된 평가가 안 보였다(슬롯 미러는 정상: 예약 청크 `booked`, 완충 청크 `deleted`). 고침: 호출을 **A** `/v2/me/scale_teams?filter[future]=true`(예정분, 취소 판정 기준, 상한 없음) → **B** `/v2/users/:id/scale_teams?range[begin_at]=now-2h,now`(**조건부**: 그 창에 시작했는데 결과 없는 평가가 DB에 있을 때만, 완료 객체로 team·mark·flag 채움) → **C** 슬롯으로 바꿨다(data-model §5). corrector 쪽 예정 객체에는 `team`이 없어 `evaluations.team_id`를 NULL 허용으로(마이그레이션 00006), `UpsertEvaluation`은 알려진 값을 COALESCE로 지키고, API는 숨겨진 팀을 `team.id 0 + name null`로 낸다(스펙 설명에 명시, 다음 범프 때 nullable — architecture §12). **머지 뒤 이미지 재배포**(`docker compose pull && docker compose up -d`; `migrate` 서비스가 00006을 적용한다) 후 §7의 "fix-upcoming-evals 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
@@ -116,6 +117,19 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 - [x] 맥 LaunchAgent `com.slotreminder.fetch-backup`(월 09:00, 놓친 회차는 깨어난 뒤 실행) 등록·시험 실행(2026-09-15). 견본은 `deploy/fetch-backup.launchd.plist`.
 - [ ] 외부 uptime 감시: UptimeRobot으로 `https://api.slotremind.com/healthz` 5분 간격(사용자).
 - [ ] `APP_RETURN_URL`을 universal link로 — 앱이 생길 때.
+
+### fix-upcoming-evals 배포 뒤 확인 (2026-10-08, §6-12)
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`, `app: healthy`.
+- [ ] `docker compose logs --since 10m app | grep msg=sync`: 재로그인 없이 다음 동기화부터 `calls=2 evaluations=<예정 수> recent_call=false`(예정 평가가 있으면 `evaluations`가 0이 아니어야 한다). 평가가 막 끝난 뒤의 동기화 한 번만 `calls=3 recent_call=true`.
+- [ ] DB 한 줄(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
+
+```sh
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT count(*) AS upcoming, count(*) FILTER (WHERE team_id IS NULL) AS hidden_team, (SELECT count(*) FROM evaluation_participants p JOIN evaluations e ON e.id = p.evaluation_id WHERE e.begin_at > now() AND e.cancelled_at IS NULL) AS participants FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL"
+```
+
+  기대: `upcoming` = 인트라 "Upcoming evaluations" 수, corrector 쪽 예정분은 `hidden_team`에 세어지고 `participants`는 그 평가당 1(corrector)·피평가자 쪽은 팀 인원+1. 끝난 평가는 2시간 안에 `filled_at`·`team_id`가 채워진다(`SELECT id, begin_at, filled_at, team_id, flag_name FROM evaluations ORDER BY begin_at DESC LIMIT 5`).
+- [ ] 앱 아젠다·`GET /v1/me/agenda`에 예정 평가가 보이고(숨겨진 팀은 `team.id` 0, `project` null), 알림 이력에 `eval_reminder`가 계획됐는지(`GET /v1/me/notifications`), ICS 피드에 `UID:eval-…`가 있는지.
 
 ### 앱이 붙을 때
 
