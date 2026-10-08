@@ -16,7 +16,10 @@ import (
 	"github.com/jihoon42/slot-reminder-server/internal/testdb"
 )
 
-const userID = 100001 // the fixture user
+const (
+	userID       = 100001 // the fixture user
+	unknownScale = 99001  // a scale no completed evaluation carries
+)
 
 // fakeIntra serves the fixture behind a token check and scripts refreshes.
 type fakeIntra struct {
@@ -70,6 +73,9 @@ func (u unauthorizedSource) UpcomingScaleTeams(context.Context) (intra.List[intr
 	return intra.List[intra.ScaleTeam]{}, u.err()
 }
 func (u unauthorizedSource) ScaleTeams(context.Context, int64, time.Time, time.Time) (intra.List[intra.ScaleTeam], error) {
+	return intra.List[intra.ScaleTeam]{}, u.err()
+}
+func (u unauthorizedSource) ScaleTeamHistory(context.Context, int64) (intra.List[intra.ScaleTeam], error) {
 	return intra.List[intra.ScaleTeam]{}, u.err()
 }
 func (u unauthorizedSource) Slots(context.Context, time.Time, time.Time) (intra.List[intra.Slot], error) {
@@ -254,14 +260,15 @@ func TestFirstSyncBootstrapsTheMirror(t *testing.T) {
 	if r.NextIn != IntervalSoon {
 		t.Errorf("next interval %v, want %v (evaluation in 90 minutes)", r.NextIn, IntervalSoon)
 	}
-	// Two list calls (upcoming evaluations, slots) plus one project lookup
-	// per distinct project of the upcoming ones.
+	// Two list calls (upcoming evaluations, slots), the one-time history
+	// read (D), plus one project lookup per distinct project seen — the
+	// upcoming ones' and the harvested pairs'.
 	projects := map[int64]bool{}
-	for _, tm := range h.teams[:2] {
+	for _, tm := range h.teams {
 		projects[tm.Team.ProjectID] = true
 	}
-	if r.Calls != 2+len(projects) {
-		t.Errorf("calls %d, want %d", r.Calls, 2+len(projects))
+	if r.Calls != 3+len(projects) || !r.HarvestCall {
+		t.Errorf("calls %d harvest=%v, want %d calls with the history read", r.Calls, r.HarvestCall, 3+len(projects))
 	}
 	if calls := h.fake.fixture.Calls; len(calls) < 2 || calls[0] != "UpcomingScaleTeams()" || !strings.HasPrefix(calls[1], "Slots(") {
 		t.Errorf("intra calls: %v", calls)
@@ -313,8 +320,8 @@ func TestFirstSyncBootstrapsTheMirror(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.First || len(r.Events) != 0 || r.Calls != 2 || r.RecentCall {
-		t.Errorf("second sync: first=%v events=%v calls=%d recent=%v", r.First, r.Events, r.Calls, r.RecentCall)
+	if r.First || len(r.Events) != 0 || r.Calls != 2 || r.RecentCall || r.HarvestCall {
+		t.Errorf("second sync: first=%v events=%v calls=%d recent=%v harvest=%v", r.First, r.Events, r.Calls, r.RecentCall, r.HarvestCall)
 	}
 }
 
@@ -327,6 +334,8 @@ func TestUpcomingEvaluationWithHiddenTeam(t *testing.T) {
 	ctx := context.Background()
 	fx := h.fake.fixture
 	hidden := h.hiddenTeam(0)
+	// A scale nobody has completed: the harvest cannot name its project either.
+	hidden.ScaleID, hidden.Scale.ID = unknownScale, unknownScale
 	fx.Teams = []intra.ScaleTeam{hidden, h.teams[1]}
 
 	r, err := h.engine.Sync(ctx, userID)
@@ -337,8 +346,8 @@ func TestUpcomingEvaluationWithHiddenTeam(t *testing.T) {
 		t.Errorf("result: events=%v evals=%d recent=%v", r.Events, len(r.Evaluations), r.RecentCall)
 	}
 	// Only the visible evaluation's project is looked up.
-	if r.Calls != 3 {
-		t.Errorf("calls %d, want 3 (upcoming, slots, one project)", r.Calls)
+	if r.Calls != 4 {
+		t.Errorf("calls %d, want 4 (upcoming, slots, history, one project)", r.Calls)
 	}
 	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id IS NULL AND team_name IS NULL AND project_id IS NULL
 		AND filled_at IS NULL AND final_mark IS NULL AND flag_name IS NULL AND cancelled_at IS NULL AND duration_seconds = 900`, hidden.ID); n != 1 {
@@ -409,7 +418,7 @@ func TestCapturedUpcomingEvaluationsAreMirrored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Evaluations) != 2 || len(r.Events) != 0 || r.Calls != 2 || r.RecentCall || r.NextIn != IntervalToday {
+	if len(r.Evaluations) != 2 || len(r.Events) != 0 || r.Calls != 3 || r.RecentCall || r.NextIn != IntervalToday {
 		t.Errorf("result: evals=%d events=%v calls=%d recent=%v next=%v", len(r.Evaluations), r.Events, r.Calls, r.RecentCall, r.NextIn)
 	}
 	if n := h.count(`SELECT count(*) FROM evaluations WHERE team_id IS NULL AND project_id IS NULL AND flag_name IS NULL AND final_mark IS NULL AND filled_at IS NULL`); n != 2 {
@@ -858,5 +867,207 @@ func TestNextIntervalAndBackoff(t *testing.T) {
 	}
 	if got := Backoff(errors.New("db down"), 2); got != 4*time.Minute {
 		t.Errorf("unknown error backs off like transient: %v", got)
+	}
+}
+
+// historyCalls counts the one-time history reads (D) among the fixture's calls.
+func historyCalls(calls []string) int {
+	n := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, "ScaleTeamHistory(") {
+			n++
+		}
+	}
+	return n
+}
+
+// Every object with a team teaches a (scale, project) pair; an upcoming
+// object without a team gets its project from the pairs, at write time or
+// later, when the pair is learned — on any row of that scale, any user's,
+// without an event.
+func TestScaleProjectsAreHarvestedAndFillHiddenTeams(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	h.storeTokens("at-0", "rt-0", h.now.Add(48*time.Hour)) // the clock moves 2h below; keep the token out of the leeway
+
+	known := h.hiddenTeam(0) // scale 68180: the visible evaluation below carries the same scale
+	unknown := h.hiddenTeam(1)
+	unknown.ID = 9900002
+	unknown.ScaleID, unknown.Scale.ID = unknownScale, unknownScale
+	fx.Teams = []intra.ScaleTeam{known, h.teams[1], unknown}
+
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.HarvestCall || len(r.Events) != 0 {
+		t.Errorf("first sync: harvest=%v events=%v", r.HarvestCall, r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects WHERE scale_id = $1 AND project_id = $2`, known.ScaleID, h.teams[1].Team.ProjectID); n != 1 {
+		t.Error("the pair of the visible evaluation should be recorded")
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects`); n != 1 {
+		t.Errorf("scale_projects rows: %d, want 1", n)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id IS NULL AND project_id = $2`, known.ID, h.teams[1].Team.ProjectID); n != 1 {
+		t.Error("the hidden-team evaluation of a known scale should get its project from the pair")
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND team_id IS NULL AND project_id IS NULL`, unknown.ID); n != 1 {
+		t.Error("the hidden-team evaluation of an unknown scale stays without project")
+	}
+	// A row of that scale that belongs to nobody we sync (another user's mirror).
+	if _, err := h.pool.Exec(ctx, `INSERT INTO evaluations (id, scale_id, begin_at, duration_seconds, end_at)
+		VALUES (9900009, $1, now() + interval '5 days', 900, now() + interval '5 days 15 minutes')`, int64(unknownScale)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two hours later `known` has begun without a result, so the completed
+	// list (B) is asked; it brings a completed object of the unknown scale.
+	later := h.now.Add(2 * time.Hour)
+	h.engine.now = func() time.Time { return later }
+	done := h.teams[0]
+	done.ID = 9900003
+	done.ScaleID, done.Scale.ID = unknownScale, unknownScale
+	done.Team.ID, done.Team.ProjectID, done.Team.Name = 9900, 1316, "someone's group"
+	done.BeginAt = h.now.Add(30 * time.Minute)
+	done.EndAt = done.BeginAt.Add(done.Duration)
+	filledAt := done.BeginAt.Add(20 * time.Minute)
+	mark := 100
+	done.FilledAt, done.FinalMark, done.FlagName = &filledAt, &mark, "Ok"
+	fx.Teams = []intra.ScaleTeam{known, h.teams[1], unknown, done}
+
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.RecentCall || r.HarvestCall || len(r.Events) != 0 {
+		t.Errorf("second sync: recent=%v harvest=%v events=%v", r.RecentCall, r.HarvestCall, r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects WHERE scale_id = $1 AND project_id = 1316`, int64(unknownScale)); n != 1 {
+		t.Error("the completed object's pair should be recorded")
+	}
+	for _, id := range []int64{unknown.ID, 9900009} {
+		if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND project_id = 1316`, id); n != 1 {
+			t.Errorf("evaluation %d of the newly learned scale should be backfilled", id)
+		}
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE id = $1 AND project_id = $2`, known.ID, h.teams[1].Team.ProjectID); n != 1 {
+		t.Error("a backfill must not touch rows of other scales")
+	}
+	if n := historyCalls(fx.Calls); n != 1 {
+		t.Errorf("history reads: %d, want exactly one across the syncs", n)
+	}
+	if len(h.notifier.results) != 2 {
+		t.Fatalf("notifier results: %d", len(h.notifier.results))
+	}
+	for _, res := range h.notifier.results {
+		if len(res.Events) != 0 {
+			t.Errorf("backfill must not produce events: %+v", res.Events)
+		}
+	}
+}
+
+// The completed history is read once per user — the first sync of a new
+// user, or the next sync of an existing user whose sync_states row has
+// scales_harvested_at NULL after the migration — and only its pairs are
+// kept: the old evaluations are not mirrored.
+func TestHistoryIsHarvestedOnceAndNotMirrored(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	captured, err := intra.LoadFixture("../intra/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The whole capture: 42 completed evaluations (13 scales, 9 projects)
+	// plus the 2 upcoming hidden-team ones, played as tomorrow.
+	teams := captured.Teams
+	pairs, projects := map[int64]int64{}, map[int64]bool{}
+	upcoming := 0
+	for i := range teams {
+		if teams[i].FilledAt == nil {
+			teams[i].BeginAt = h.now.Add(time.Duration(24+upcoming) * time.Hour)
+			teams[i].EndAt = teams[i].BeginAt.Add(teams[i].Duration)
+			upcoming++
+			continue
+		}
+		pairs[teams[i].ScaleID] = teams[i].Team.ProjectID
+		projects[teams[i].Team.ProjectID] = true
+	}
+	if upcoming != 2 || len(pairs) != 13 {
+		t.Fatalf("capture: %d upcoming, %d pairs", upcoming, len(pairs))
+	}
+	fx.Teams = teams
+	fx.Chunks = nil
+
+	// A failed history read leaves the marker unset, so it is tried again.
+	fx.FailNext("ScaleTeamHistory", &intra.Error{Kind: intra.KindTransient, Op: "GET", Status: 502})
+	if _, err := h.engine.Sync(ctx, userID); err == nil {
+		t.Fatal("expected the sync to fail with the history read")
+	}
+	if st := h.state(); st.ScalesHarvestedAt != nil {
+		t.Error("a failed harvest must not be marked done")
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects`); n != 0 {
+		t.Errorf("scale_projects after the failed sync: %d", n)
+	}
+
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.HarvestCall || r.Calls != 3+len(projects) || len(r.Evaluations) != 2 || len(r.Events) != 0 {
+		t.Errorf("harvest sync: harvest=%v calls=%d (want %d) evals=%d events=%v", r.HarvestCall, r.Calls, 3+len(projects), len(r.Evaluations), r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects`); n != len(pairs) {
+		t.Errorf("scale_projects rows: %d, want %d", n, len(pairs))
+	}
+	for sid, pid := range pairs {
+		if n := h.count(`SELECT count(*) FROM scale_projects WHERE scale_id = $1 AND project_id = $2`, sid, pid); n != 1 {
+			t.Errorf("pair %d → %d missing", sid, pid)
+		}
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations`); n != 2 {
+		t.Errorf("evaluations: %d, want the 2 upcoming only (history is not mirrored)", n)
+	}
+	// The captured upcoming scales (67240, 65851) were never completed: still unknown.
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE project_id IS NULL`); n != 2 {
+		t.Errorf("upcoming rows without project: %d, want 2", n)
+	}
+	if n := h.count(`SELECT count(*) FROM projects`); n != len(projects) {
+		t.Errorf("projects rows: %d, want %d (the pairs' projects are looked up)", n, len(projects))
+	}
+	st := h.state()
+	if st.ScalesHarvestedAt == nil || st.LastSuccessAt == nil {
+		t.Fatalf("state after the harvest: %+v", st)
+	}
+
+	// Next sync: no history read.
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.HarvestCall || r.Calls != 2 || historyCalls(fx.Calls) != 2 {
+		t.Errorf("second sync: harvest=%v calls=%d history reads so far=%d (want 2: the failed one and the done one)", r.HarvestCall, r.Calls, historyCalls(fx.Calls))
+	}
+
+	// An existing user after the migration: the column is NULL although the
+	// user has been synced before; the next sync harvests, quietly.
+	if _, err := h.pool.Exec(ctx, `UPDATE sync_states SET scales_harvested_at = NULL WHERE user_id = $1`, int64(userID)); err != nil {
+		t.Fatal(err)
+	}
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.HarvestCall || r.First || r.Calls != 3 || len(r.Events) != 0 {
+		t.Errorf("existing-user harvest: harvest=%v first=%v calls=%d events=%v", r.HarvestCall, r.First, r.Calls, r.Events)
+	}
+	if st := h.state(); st.ScalesHarvestedAt == nil {
+		t.Error("harvest marker should be set again")
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects WHERE last_seen_at > first_seen_at`); n != len(pairs) {
+		t.Errorf("a second sighting refreshes last_seen_at: %d rows, want %d", n, len(pairs))
 	}
 }

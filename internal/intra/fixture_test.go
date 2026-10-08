@@ -3,6 +3,7 @@ package intra
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -193,6 +194,34 @@ func TestFixtureSplitsByFilled(t *testing.T) {
 	}
 	if f.Calls[len(f.Calls)-1] != "UpcomingScaleTeams()" {
 		t.Errorf("calls recorded: %v", f.Calls)
+	}
+}
+
+func TestFixtureHistoryIsTheFilledTeams(t *testing.T) {
+	f, err := LoadFixture("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	hist, err := f.ScaleTeamHistory(ctx, f.User.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := f.ScaleTeams(ctx, f.User.ID, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	if len(hist.Items) != len(all.Items) || len(hist.Items) == 0 {
+		t.Errorf("history %d items, ranged-all %d", len(hist.Items), len(all.Items))
+	}
+	for _, s := range hist.Items {
+		if s.FilledAt == nil {
+			t.Errorf("unfilled %d in the history", s.ID)
+		}
+	}
+	if f.Calls[0] != fmt.Sprintf("ScaleTeamHistory(%d)", f.User.ID) {
+		t.Errorf("calls: %v", f.Calls)
+	}
+	f.FailNext("ScaleTeamHistory", errors.New("boom"))
+	if _, err := f.ScaleTeamHistory(ctx, f.User.ID); err == nil {
+		t.Error("scripted failure not returned")
 	}
 }
 

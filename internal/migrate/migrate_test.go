@@ -42,8 +42,8 @@ func TestRoundTrip(t *testing.T) {
 		`SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'`).Scan(&tables); err != nil {
 		t.Fatal(err)
 	}
-	if tables != 19 {
-		t.Fatalf("expected 19 tables after up, got %d", tables)
+	if tables != 20 {
+		t.Fatalf("expected 20 tables after up, got %d", tables)
 	}
 
 	if err := Reset(ctx, sqlDB); err != nil {

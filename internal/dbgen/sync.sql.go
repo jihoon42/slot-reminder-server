@@ -10,6 +10,28 @@ import (
 	"time"
 )
 
+const backfillEvaluationProjects = `-- name: BackfillEvaluationProjects :execrows
+UPDATE evaluations
+SET project_id = $1::bigint
+WHERE scale_id = $2::bigint
+  AND project_id IS NULL
+`
+
+type BackfillEvaluationProjectsParams struct {
+	ProjectID int64 `json:"project_id"`
+	ScaleID   int64 `json:"scale_id"`
+}
+
+// A newly learned pair fills the project of every evaluation of that scale
+// still without one — whoever's it is. No event comes out of it.
+func (q *Queries) BackfillEvaluationProjects(ctx context.Context, arg BackfillEvaluationProjectsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, backfillEvaluationProjects, arg.ProjectID, arg.ScaleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelVanishedEvaluations = `-- name: CancelVanishedEvaluations :many
 UPDATE evaluations e
 SET cancelled_at = now()
@@ -199,7 +221,7 @@ func (q *Queries) FinishSyncOK(ctx context.Context, arg FinishSyncOKParams) erro
 }
 
 const getSyncState = `-- name: GetSyncState :one
-SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at FROM sync_states WHERE user_id = $1
+SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at, scales_harvested_at FROM sync_states WHERE user_id = $1
 `
 
 func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, error) {
@@ -215,6 +237,7 @@ func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, er
 		&i.ConsecutiveFailures,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ScalesHarvestedAt,
 	)
 	return i, err
 }
@@ -295,6 +318,39 @@ func (q *Queries) ListKnownProjectIDs(ctx context.Context, ids []int64) ([]int64
 	return items, nil
 }
 
+const listScaleProjects = `-- name: ListScaleProjects :many
+
+SELECT scale_id, project_id FROM scale_projects WHERE scale_id = ANY($1::bigint[])
+`
+
+type ListScaleProjectsRow struct {
+	ScaleID   int64 `json:"scale_id"`
+	ProjectID int64 `json:"project_id"`
+}
+
+// Scale → project harvest (migration 00007, data-model.md §5 step D). The
+// corrector's upcoming object has no team; the pair (scale.id,
+// team.project_id) seen on any object that has one is 1:1 and is kept here.
+func (q *Queries) ListScaleProjects(ctx context.Context, scaleIds []int64) ([]ListScaleProjectsRow, error) {
+	rows, err := q.db.Query(ctx, listScaleProjects, scaleIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListScaleProjectsRow{}
+	for rows.Next() {
+		var i ListScaleProjectsRow
+		if err := rows.Scan(&i.ScaleID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUpcomingForUser = `-- name: ListUpcomingForUser :many
 SELECT ue.id, ue.role, ue.begin_at, ue.end_at, p.name AS project_name
 FROM user_evaluations ue
@@ -347,6 +403,15 @@ func (q *Queries) ListUpcomingForUser(ctx context.Context, arg ListUpcomingForUs
 	return items, nil
 }
 
+const markScalesHarvested = `-- name: MarkScalesHarvested :exec
+UPDATE sync_states SET scales_harvested_at = now() WHERE user_id = $1
+`
+
+func (q *Queries) MarkScalesHarvested(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, markScalesHarvested, userID)
+	return err
+}
+
 const markVanishedSlots = `-- name: MarkVanishedSlots :execrows
 UPDATE slots
 SET deleted_at = now()
@@ -386,7 +451,7 @@ SET next_sync_at = CASE
     END
 FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = $1) prev
 WHERE s.user_id = prev.prev_user_id
-RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, (s.next_sync_at < prev.previous)::boolean AS requested
+RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, s.scales_harvested_at, (s.next_sync_at < prev.previous)::boolean AS requested
 `
 
 type RequestSyncNowRow struct {
@@ -399,6 +464,7 @@ type RequestSyncNowRow struct {
 	ConsecutiveFailures int32      `json:"consecutive_failures"`
 	PausedReason        *string    `json:"paused_reason"`
 	UpdatedAt           time.Time  `json:"updated_at"`
+	ScalesHarvestedAt   *time.Time `json:"scales_harvested_at"`
 	Requested           bool       `json:"requested"`
 }
 
@@ -417,6 +483,7 @@ func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (RequestSync
 		&i.ConsecutiveFailures,
 		&i.PausedReason,
 		&i.UpdatedAt,
+		&i.ScalesHarvestedAt,
 		&i.Requested,
 	)
 	return i, err
@@ -538,6 +605,24 @@ type UpsertProjectParams struct {
 
 func (q *Queries) UpsertProject(ctx context.Context, arg UpsertProjectParams) error {
 	_, err := q.db.Exec(ctx, upsertProject, arg.ID, arg.Name, arg.Slug)
+	return err
+}
+
+const upsertScaleProject = `-- name: UpsertScaleProject :exec
+INSERT INTO scale_projects (scale_id, project_id, first_seen_at, last_seen_at)
+VALUES ($1, $2, now(), now())
+ON CONFLICT (scale_id) DO UPDATE SET last_seen_at = now()
+`
+
+type UpsertScaleProjectParams struct {
+	ScaleID   int64 `json:"scale_id"`
+	ProjectID int64 `json:"project_id"`
+}
+
+// The first project seen for a scale is kept; a later sighting only
+// refreshes last_seen_at.
+func (q *Queries) UpsertScaleProject(ctx context.Context, arg UpsertScaleProjectParams) error {
+	_, err := q.db.Exec(ctx, upsertScaleProject, arg.ScaleID, arg.ProjectID)
 	return err
 }
 

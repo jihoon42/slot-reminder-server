@@ -165,6 +165,59 @@ func TestClientScaleTeamsFromCapture(t *testing.T) {
 	}
 }
 
+// The range-less history read pages through the whole list (150 objects
+// here: the capture repeated with fresh ids) and sends no range parameter.
+func TestClientScaleTeamHistoryPaginates(t *testing.T) {
+	f := newFakeIntra(t)
+	var captured []map[string]any
+	if err := json.Unmarshal(readTestdata(t, "scale_teams.json"), &captured); err != nil {
+		t.Fatal(err)
+	}
+	var items []json.RawMessage
+	for i := 0; len(items) < 150; i++ {
+		obj := captured[i%len(captured)]
+		obj["id"] = 8000000 + i
+		b, err := json.Marshal(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, b)
+	}
+	f.routes["/v2/users/100001/scale_teams"] = f.paged(items, true)
+	list, err := f.client().WithToken("tok-1").ScaleTeamHistory(context.Background(), 100001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 150 || list.Total != 150 || list.Truncated {
+		t.Fatalf("list: %d items, total %d, truncated %v", len(list.Items), list.Total, list.Truncated)
+	}
+	want := []string{
+		"GET /v2/users/100001/scale_teams?page%5Bnumber%5D=1&page%5Bsize%5D=100",
+		"GET /v2/users/100001/scale_teams?page%5Bnumber%5D=2&page%5Bsize%5D=100",
+	}
+	if len(f.calls) != 2 || f.calls[0] != want[0] || f.calls[1] != want[1] {
+		t.Errorf("calls:\n got %v\nwant %v", f.calls, want)
+	}
+	pairs := map[int64]int64{}
+	for _, s := range list.Items {
+		if s.ScaleID != 0 && s.Team.ProjectID != 0 {
+			pairs[s.ScaleID] = s.Team.ProjectID
+		}
+	}
+	if len(pairs) != 13 {
+		t.Errorf("distinct scale → project pairs: %d, want 13", len(pairs))
+	}
+	// The page cap truncates the history like any list; what was read is still usable.
+	f.calls = nil
+	list, err = f.client(WithMaxPages(1)).WithToken("tok-1").ScaleTeamHistory(context.Background(), 100001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 100 || !list.Truncated || len(f.calls) != 1 {
+		t.Errorf("capped: %d items, truncated %v, calls %d", len(list.Items), list.Truncated, len(f.calls))
+	}
+}
+
 func TestClientUpcomingScaleTeamsFromCapture(t *testing.T) {
 	f := newFakeIntra(t)
 	// The corrector's view, as the intra sent it on 2026-10-08: no team,

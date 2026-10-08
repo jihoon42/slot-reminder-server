@@ -189,3 +189,28 @@ WHERE ue.user_id = sqlc.arg(user_id)
   AND ue.begin_at >= sqlc.arg(from_ts)
   AND ue.begin_at <  sqlc.arg(to_ts)
 ORDER BY ue.begin_at;
+
+-- Scale → project harvest (migration 00007, data-model.md §5 step D). The
+-- corrector's upcoming object has no team; the pair (scale.id,
+-- team.project_id) seen on any object that has one is 1:1 and is kept here.
+
+-- name: ListScaleProjects :many
+SELECT scale_id, project_id FROM scale_projects WHERE scale_id = ANY(sqlc.arg(scale_ids)::bigint[]);
+
+-- name: UpsertScaleProject :exec
+-- The first project seen for a scale is kept; a later sighting only
+-- refreshes last_seen_at.
+INSERT INTO scale_projects (scale_id, project_id, first_seen_at, last_seen_at)
+VALUES (sqlc.arg(scale_id), sqlc.arg(project_id), now(), now())
+ON CONFLICT (scale_id) DO UPDATE SET last_seen_at = now();
+
+-- name: BackfillEvaluationProjects :execrows
+-- A newly learned pair fills the project of every evaluation of that scale
+-- still without one — whoever's it is. No event comes out of it.
+UPDATE evaluations
+SET project_id = sqlc.arg(project_id)::bigint
+WHERE scale_id = sqlc.arg(scale_id)::bigint
+  AND project_id IS NULL;
+
+-- name: MarkScalesHarvested :exec
+UPDATE sync_states SET scales_harvested_at = now() WHERE user_id = sqlc.arg(user_id);

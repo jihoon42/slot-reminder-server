@@ -23,8 +23,9 @@ type Fixture struct {
 	Chunks   []Slot      // slot chunks, likewise
 	Projects map[int64]Project
 
-	// Fail returns the next error for a method ("Me", "ScaleTeams", "Slots",
-	// "Project") and removes it; nil means success. Set with FailNext.
+	// Fail returns the next error for a method ("Me", "UpcomingScaleTeams",
+	// "ScaleTeams", "ScaleTeamHistory", "Slots", "Project") and removes it;
+	// nil means success. Set with FailNext.
 	Fail map[string][]error
 	// Truncated makes ScaleTeams and Slots report Truncated: true.
 	Truncated bool
@@ -172,6 +173,26 @@ func (f *Fixture) ScaleTeams(ctx context.Context, userID int64, from, to time.Ti
 	var out []ScaleTeam
 	for _, s := range f.Teams {
 		if s.FilledAt == nil || s.BeginAt.Before(from) || !s.BeginAt.Before(to) {
+			continue
+		}
+		if !s.CorrectorHidden && !s.CorrectedsHidden && !s.Involves(userID) {
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
+	return List[ScaleTeam]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
+}
+
+// ScaleTeamHistory returns every filled scale team of the fixture the way
+// the range-less /v2/users/{id}/scale_teams does, sorted by begin_at.
+func (f *Fixture) ScaleTeamHistory(ctx context.Context, userID int64) (List[ScaleTeam], error) {
+	if err := f.record("ScaleTeamHistory", userID); err != nil {
+		return List[ScaleTeam]{}, err
+	}
+	var out []ScaleTeam
+	for _, s := range f.Teams {
+		if s.FilledAt == nil {
 			continue
 		}
 		if !s.CorrectorHidden && !s.CorrectedsHidden && !s.Involves(userID) {

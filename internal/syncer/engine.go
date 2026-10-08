@@ -71,6 +71,7 @@ type Result struct {
 	Events      []Event
 	Calls       int  // intra calls made, for the budget log
 	RecentCall  bool // /v2/users/{id}/scale_teams was asked (an unfilled evaluation had begun recently)
+	HarvestCall bool // the user's completed history was read once for scale → project pairs (D)
 	Truncated   bool
 	NextIn      time.Duration
 	Duration    time.Duration
@@ -149,7 +150,7 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 	}
 	r.First = state.LastSuccessAt == nil
 
-	err = e.run(ctx, userID, r, start)
+	err = e.run(ctx, userID, r, start, state.ScalesHarvestedAt == nil)
 	r.Duration = e.now().Sub(start)
 	if err != nil {
 		paused := errors.Is(err, ErrTokenInvalid)
@@ -175,7 +176,7 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 		return r, fmt.Errorf("record success: %w", ferr)
 	}
 	e.log.Info("sync", "user_id", userID, "calls", r.Calls, "evaluations", len(r.Evaluations), "slots", len(r.Slots),
-		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "truncated", r.Truncated,
+		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "harvest_call", r.HarvestCall, "truncated", r.Truncated,
 		"next_in", r.NextIn, "duration_ms", r.Duration.Milliseconds())
 	return r, nil
 }
@@ -187,7 +188,9 @@ type creds struct {
 	refreshed       bool
 }
 
-func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Time) error {
+// run does the sync proper. harvest asks for the user's completed history
+// once (D), for scale → project pairs.
+func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Time, harvest bool) error {
 	c, err := e.loadCreds(ctx, userID)
 	if err != nil {
 		return err
@@ -235,6 +238,23 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 	if err != nil {
 		return fmt.Errorf("slots: %w", err)
 	}
+	// D. Once per user: the whole completed history, only for its
+	// (scale.id, team.project_id) pairs. Nothing in it is mirrored — old
+	// evaluations are not what the app shows — and whatever the page cap
+	// cut off is simply not harvested.
+	var history intra.List[intra.ScaleTeam]
+	if harvest {
+		r.HarvestCall = true
+		history, err = withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScaleTeam], error) {
+			return src.ScaleTeamHistory(ctx, userID)
+		})
+		if err != nil {
+			return fmt.Errorf("scale team history: %w", err)
+		}
+		if history.Truncated {
+			e.log.Warn("sync: history truncated, harvesting what was read", "user_id", userID, "read", len(history.Items), "total", history.Total)
+		}
+	}
 	// Upcoming first, completed last: an evaluation the intra filled between
 	// the two calls is written twice and the completed object wins.
 	teams := intra.List[intra.ScaleTeam]{Truncated: upcoming.Truncated}
@@ -246,11 +266,12 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 			"evaluations", teams.Truncated, "slots", slots.Truncated)
 	}
 
-	resolved := e.resolveProjects(ctx, e.intra.WithToken(c.access), teams.Items, r)
+	pairs := scaleProjectPairs(teams.Items, history.Items)
+	resolved := e.resolveProjects(ctx, e.intra.WithToken(c.access), projectIDs(teams.Items, pairs), r)
 
 	if err := e.pool.Tx(ctx, func(tx pgx.Tx) error {
 		q := e.q.WithTx(tx)
-		if err := e.writeEvaluations(ctx, q, userID, r, teams, resolved, start); err != nil {
+		if err := e.writeEvaluations(ctx, q, userID, r, teams, pairs, resolved, start, harvest); err != nil {
 			return err
 		}
 		if err := e.writeSlots(ctx, q, userID, r, slots, slotFrom, slotTo); err != nil {
@@ -366,18 +387,62 @@ func withRetry[T any](ctx context.Context, e *Engine, userID int64, c *creds, r 
 
 // ---------------------------------------------------------------- projects
 
-// resolveProjects makes sure every project an evaluation refers to has a
-// row, looking unknown ones up on the intra (one call each, remembered for
-// the process's lifetime). Lookups that fail leave project_id NULL for now.
-func (e *Engine) resolveProjects(ctx context.Context, src intra.Source, teams []intra.ScaleTeam, r *Result) map[int64]intra.Project {
+// scaleOf is the scale id of an object: scale_id, or scale.id when only
+// the nested object carries it.
+func scaleOf(t intra.ScaleTeam) int64 {
+	if t.ScaleID != 0 {
+		return t.ScaleID
+	}
+	return t.Scale.ID
+}
+
+// scaleProjectPairs collects scale → project from every object that carries
+// both (a visible team). The pair is 1:1 on the intra; the first project
+// seen for a scale wins here, the table keeps the first ever seen.
+func scaleProjectPairs(lists ...[]intra.ScaleTeam) map[int64]int64 {
+	pairs := map[int64]int64{}
+	for _, l := range lists {
+		for _, t := range l {
+			sid := scaleOf(t)
+			if sid == 0 || t.Team.ProjectID == 0 {
+				continue
+			}
+			if _, ok := pairs[sid]; !ok {
+				pairs[sid] = t.Team.ProjectID
+			}
+		}
+	}
+	return pairs
+}
+
+// projectIDs lists every project the mirror write will refer to: the teams'
+// own and those of the harvested pairs (scale_projects has a FK on them).
+func projectIDs(teams []intra.ScaleTeam, pairs map[int64]int64) []int64 {
+	seen := map[int64]bool{}
+	var out []int64
+	add := func(id int64) {
+		if id != 0 && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, t := range teams {
+		add(t.Team.ProjectID)
+	}
+	for _, pid := range pairs {
+		add(pid)
+	}
+	return out
+}
+
+// resolveProjects makes sure every project in ids has a row, looking
+// unknown ones up on the intra (one call each, remembered for the process's
+// lifetime). Lookups that fail leave project_id NULL for now.
+func (e *Engine) resolveProjects(ctx context.Context, src intra.Source, ids []int64, r *Result) map[int64]intra.Project {
 	fetched := map[int64]intra.Project{}
 	var unknown []int64
 	e.mu.Lock()
-	for _, t := range teams {
-		id := t.Team.ProjectID
-		if id == 0 {
-			continue
-		}
+	for _, id := range ids {
 		if _, ok := e.projects[id]; !ok {
 			unknown = append(unknown, id)
 		}
@@ -418,7 +483,7 @@ func (e *Engine) resolveProjects(ctx context.Context, src intra.Source, teams []
 // ---------------------------------------------------------------- mirror
 
 func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID int64, r *Result,
-	teams intra.List[intra.ScaleTeam], fetched map[int64]intra.Project, start time.Time) error {
+	teams intra.List[intra.ScaleTeam], pairs map[int64]int64, fetched map[int64]intra.Project, start time.Time, harvest bool) error {
 	for id, p := range fetched {
 		if err := q.UpsertProject(ctx, dbgen.UpsertProjectParams{ID: id, Name: p.Name, Slug: p.Slug}); err != nil {
 			return fmt.Errorf("project %d: %w", id, err)
@@ -426,6 +491,15 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 		e.mu.Lock()
 		e.projects[id] = struct{}{}
 		e.mu.Unlock()
+	}
+	scaleProjects, err := e.learnScaleProjects(ctx, q, teams.Items, pairs)
+	if err != nil {
+		return err
+	}
+	if harvest {
+		if err := q.MarkScalesHarvested(ctx, userID); err != nil {
+			return fmt.Errorf("mark scales harvested: %w", err)
+		}
 	}
 
 	ids := make([]int64, 0, len(teams.Items))
@@ -458,6 +532,12 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 			if known {
 				id := t.Team.ProjectID
 				projectID = &id
+			}
+		}
+		// No team (the corrector's upcoming object): the scale may tell.
+		if projectID == nil {
+			if pid, ok := scaleProjects[scaleOf(t)]; ok {
+				projectID = &pid
 			}
 		}
 		var finalMark *int32
@@ -521,6 +601,63 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 		r.Events = append(r.Events, Event{Kind: EvaluationCancelled, EvaluationID: c.ID, Role: intra.Role(c.Role), BeginAt: c.BeginAt})
 	}
 	return nil
+}
+
+// learnScaleProjects records the pairs this sync saw in scale_projects and
+// returns scale → project for every scale the teams refer to, so an object
+// without a team can still get its project. A pair seen for the first time
+// also fills project_id on every evaluation of that scale that has none —
+// any user's — without raising an event.
+func (e *Engine) learnScaleProjects(ctx context.Context, q *dbgen.Queries, teams []intra.ScaleTeam, pairs map[int64]int64) (map[int64]int64, error) {
+	seen := map[int64]bool{}
+	var scaleIDs []int64
+	for _, t := range teams {
+		if sid := scaleOf(t); sid != 0 && !seen[sid] {
+			seen[sid] = true
+			scaleIDs = append(scaleIDs, sid)
+		}
+	}
+	for sid := range pairs {
+		if !seen[sid] {
+			seen[sid] = true
+			scaleIDs = append(scaleIDs, sid)
+		}
+	}
+	known := map[int64]int64{}
+	if len(scaleIDs) == 0 {
+		return known, nil
+	}
+	rows, err := q.ListScaleProjects(ctx, scaleIDs)
+	if err != nil {
+		return nil, fmt.Errorf("scale projects: %w", err)
+	}
+	for _, row := range rows {
+		known[row.ScaleID] = row.ProjectID
+	}
+	for sid, pid := range pairs {
+		e.mu.Lock()
+		_, haveProject := e.projects[pid]
+		e.mu.Unlock()
+		if !haveProject {
+			continue // the lookup failed; the FK would reject the row, next sync retries
+		}
+		if err := q.UpsertScaleProject(ctx, dbgen.UpsertScaleProjectParams{ScaleID: sid, ProjectID: pid}); err != nil {
+			return nil, fmt.Errorf("scale project %d: %w", sid, err)
+		}
+		if prev, ok := known[sid]; ok {
+			if prev != pid {
+				e.log.Warn("sync: scale already mapped to another project, keeping the first", "scale_id", sid, "project_id", prev, "seen", pid)
+			}
+			continue
+		}
+		known[sid] = pid
+		n, err := q.BackfillEvaluationProjects(ctx, dbgen.BackfillEvaluationProjectsParams{ProjectID: pid, ScaleID: sid})
+		if err != nil {
+			return nil, fmt.Errorf("backfill scale %d: %w", sid, err)
+		}
+		e.log.Info("sync: learned scale project", "scale_id", sid, "project_id", pid, "backfilled", n)
+	}
+	return known, nil
 }
 
 func (e *Engine) writeSlots(ctx context.Context, q *dbgen.Queries, userID int64, r *Result,

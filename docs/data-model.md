@@ -88,6 +88,8 @@ erDiagram
 - `first_seen_at`, `last_seen_at`, `cancelled_at` — 생명주기. 상태 컬럼을 따로 두지 않고 `cancelled_at`/`filled_at`의 null 여부로 파생시킨다(진실이 둘이 되는 걸 피하기 위해).
 - `raw jsonb` — 마지막 API 응답 원본. 42 API의 미묘한 동작을 아직 다 모르는 단계라 디버깅·전방 호환용으로 남긴다. 슬롯은 줄 수가 많아 raw를 두지 않았다.
 
+**`scale_projects`** — `scale_id → project_id`(마이그레이션 00007). corrector 쪽에서 보는 예정 평가에는 `team`이 없어 과제를 모르고, 학생 토큰으로는 scale이 어느 과제 것인지 물을 수도 없다(`/v2/scales/:id`·`/v2/evaluations/:id`·`/v2/projects/:id/scales` 전부 403, 9절 12번). 대신 `team`이 보이는 모든 객체(완료 평가, 피평가자 쪽 예정 평가)에는 `(scale.id, team.project_id)` 쌍이 실려 있고 이 대응은 1:1이라, 동기화가 **어느 사용자의 것이든** 본 쌍을 여기에 적어 두고 팀 없는 객체의 `project_id`를 여기서 채운다(5절 D). 처음 보는 scale 버전은 누군가 그 scale로 평가를 끝낼 때까지 모른다 — 그동안 `project_id`는 NULL이고 새 쌍이 들어오면 같은 scale의 NULL 줄을 소급해 채운다(알림 없음). 처음 본 과제를 유지하고 다시 보면 `last_seen_at`만 갱신한다.
+
 **`evaluation_participants`** — `(evaluation_id, intra_user_id, role)`. `role ∈ {corrector, corrected}`. 부분 유니크 인덱스로 **평가당 corrector는 최대 한 명**을 강제한다. 평가자 줄이 없으면 API가 `"invisible"`을 돌려준 경우다. corrector 쪽에서 보는 예정 평가는 `correcteds`가 `"invisible"`이라 corrector 줄 하나뿐이고, 시작 뒤 완료 객체가 오면 피평가자 줄이 채워진다. 사용자의 평가 목록은 이 테이블을 `users.id`로 조인해서 얻는다(뷰 `user_evaluations`).
 
 **`slots`** — `/v2/me/slots`가 돌려주는 대로 **청크 단위**(인트라는 연 구간을 15분 청크로 쪼개 준다) 한 줄씩. `booking ∈ {free, booked, invisible}`은 API의 `scale_team` 필드가 `null` / 객체 / `"invisible"`인 것과 1:1 대응이고, `booked`면 `evaluation_id`를 단다. `CHECK (booking <> 'free' OR evaluation_id IS NULL)`. 42에서 사라진 청크는 `deleted_at`.
@@ -116,7 +118,7 @@ erDiagram
 
 ### 3.5 동기화·피드
 
-**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`. 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
+**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`, `scales_harvested_at`(완료 이력에서 scale→과제 쌍을 한 번 수확한 시각; NULL이면 다음 동기화가 수확한다 — 신규 사용자도, 마이그레이션 00007 이전부터 있던 사용자도 한 번씩). 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
 
 **`calendar_feeds`** — 비밀 URL ICS 피드. URL의 랜덤 토큰은 **해시만 저장**하고, 회전은 폐기+신규. 어떤 소스를 포함할지 불리언 넷.
 
@@ -138,13 +140,14 @@ erDiagram
 
 ## 5. 동기화 규칙
 
-한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
+한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**, 사용자당 평생 한 번은 이력 수확 **D**가 한 번 더 붙는다. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
 
 | 단계 | 호출 | 하는 일 |
 |---|---|---|
 | A | `GET /v2/me/scale_teams?filter[future]=true&page[size]=100` | **예정(미완료) 평가**, 양쪽 역할, 상한 없음(목록 자체에 상한이 없다). 각 scale_team을 `evaluations`에 업서트(`UpsertEvaluation`), 참여자 목록은 삭제 후 재삽입(`DeleteEvaluationParticipants` → `InsertEvaluationParticipants`). corrector 쪽에서 보는 객체에는 `team`이 없어 `team_id`·`team_name`·`project_id`가 NULL로 들어가고, `correcteds`가 `"invisible"`이라 참여자는 corrector 한 줄이다. 모르는 project_id(피평가자 쪽 객체)는 `projects` 조회 후 채움. 취소 판정(3단계)은 이 목록이 기준. |
 | B | `GET /v2/users/{id}/scale_teams?range[begin_at]=now-2h,now&page[size]=100` — **조건부** | **완료(filled) 평가**만 돌려주는 목록이라 결과 관찰용으로만 쓴다: DB에 이 사용자의 평가 중 `begin_at`이 그 창 안이고 `filled_at IS NULL`·`cancelled_at IS NULL`인 줄이 있을 때만 부른다(`CountUnfilledEvaluations`). 완료 객체가 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`과 피평가자 참여자를 가져오고, 그 뒤 예정 객체가 다시 와도 `UpsertEvaluation`의 COALESCE가 그 값을 지킨다. 2시간 안에 결과가 안 나오면(채점이 늦으면) 줄은 마지막 상태(scheduled)로 남는다. |
 | C | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 A∪B에서 관찰한 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
+| D | `GET /v2/users/{id}/scale_teams?page[size]=100`(range 없음, 최대 5페이지) — **사용자당 한 번** | `sync_states.scales_harvested_at IS NULL`일 때만. 완료 이력 전체에서 `(scale.id, team.project_id)` 쌍만 `scale_projects`에 수확하고(`UpsertScaleProject`) 시각을 적는다(`MarkScalesHarvested`, 같은 트랜잭션). **옛 평가는 `evaluations`에 넣지 않는다.** 5페이지를 넘는 이력은 읽은 만큼만 수확한다. 쌍 수확은 D뿐 아니라 A·B의 `team`이 있는 객체에서도 매번 한다: 처음 보는 쌍이면 같은 scale의 `project_id IS NULL`인 `evaluations` 줄을 소급해 채우고(`BackfillEvaluationProjects`, 누구의 줄이든, 알림 없음), A의 팀 없는 객체는 업서트 때 `scale_projects`에서 과제를 찾아 넣는다. 로그 `harvest_call=true`. |
 | 3 | — | 이번 A에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`: `begin_at > 동기화 시작 + 2분`, **상한 없음** — A에 상한이 없으므로), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
 | 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산(A∪B의 `begin_at`과 빈 청크 기준). 로그 `msg=sync`의 `recent_call=true`가 B를 부른 동기화다. |
 
@@ -164,7 +167,7 @@ erDiagram
 
 ### 레이트 리밋 예산
 
-애플리케이션당 1,200 req/h, 사용자당 동기화 보통 2회 호출(A·C; 결과를 기다리는 동기화만 3회) → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
+애플리케이션당 1,200 req/h, 사용자당 동기화 보통 2회 호출(A·C; 결과를 기다리는 동기화만 3회, 이력 수확 D는 사용자당 평생 1회라 예산에 들지 않는다) → 시간당 **600 사용자-동기화**. 로그인·과제 조회 몫으로 20%를 남기면 480. 사용자 N명을 T분 간격으로 돌리면 `N × 60/T ≤ 480`, 즉 **N/T ≤ 8**: 40명이면 5분, 80명이면 10분, 240명이면 30분 간격이 상한이다. 그래서 `sync_states.next_sync_at`은 고정 주기가 아니라 **적응형**으로 둔다:
 
 | 상황 | 다음 동기화 |
 |---|---|
@@ -242,7 +245,7 @@ erDiagram
 | + | scale_team 객체 필드 | **확인** — 완료된 42건에는 기대한 18개 필드가 모두 있음. `flag.name` 관찰값: Ok / Outstanding project / Incomplete work. 완료된 건은 `team.status = finished`. **예정 평가(corrector 쪽, 3차)는 `team` 키 자체가 없다**(`id`·`name`·`project_id`·`status`·`users` 전부), `truant`는 `{}`, `scale`은 있고(`duration` 900도 있음), `filled_at`·`final_mark`는 null인데 `flag.name`은 기본값 "Ok"가 들어 있다 → `team_id` NULL 허용(00006), 디코더는 `filled_at`이 없으면 flag·mark를 버린다 |
 | + | `/v2/me/scale_teams`의 `filter[future]` | **확인**(3차) — 받아들여진다. 파라미터 없는 호출과 같은 2건(X-Total=2); `range[begin_at]=지난 1년`은 0건 |
 | + | 단건 조회 `/v2/scale_teams/:id` | **불가** — 학생 토큰으로 403 "Access Denied". 모든 평가 정보는 사용자 범위 목록에서만 얻는다 |
-| 12 | (탐색) 평가자 쪽 예정 평가의 `scale.id` 로 프로젝트를 알 수 있는지 — `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales`, 완료 객체의 (scale.id, project_id) 수확 | **불가**(4차, `probe-out-1009`) — 학생 토큰으로 `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales` 전부 403 "Access Denied". 남는 경로는 완료 객체 수확뿐: 완료 평가에서 (scale.id, team.project_id) 쌍 14개를 얻었지만 예정 평가의 scale 67240은 그 안에 없다(처음 보는 scale은 알 수 없음). 시작 전까지는 `scale.name`("scale 6.3")만 보여 주고, 수확 표는 후보로 남김(아래) |
+| 12 | (탐색) 평가자 쪽 예정 평가의 `scale.id` 로 프로젝트를 알 수 있는지 — `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales`, 완료 객체의 (scale.id, project_id) 수확 | **API로는 불가, 수확으로 구현됨**(4차 `probe-out-1009` → 브랜치 `scale-projects`) — 학생 토큰으로 `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales` 전부 403 "Access Denied". 완료 평가의 (scale.id, team.project_id) 쌍(14개)은 1:1이라 `scale_projects` 표(마이그레이션 00007)에 수확해 팀 없는 예정 평가의 `project_id`를 채운다(5절 D). **한계: 처음 보는 scale 버전(예: 67240)은 누군가 그 scale로 평가를 끝낼 때까지 모른다** — 그때까지 `project_id` NULL, 앱은 `scale.name`("scale 6.3")만 보여 준다 |
 | 13 | (탐색) 구독한 42 이벤트 — `/v2/users/:id/events`, `/v2/me/events`, `/v2/events/:id` | **가능**(4차) — `/v2/users/:id/events?range[begin_at]=…`가 구독한 이벤트를 준다(2개, X-Total=2, 둘 다 `kind=conference`). 키: `id, name, description, location, kind, begin_at, end_at, campus_ids, cursus_ids, max_people, nbr_subscribers, waitlist, prohibition_of_cancellation, themes, created_at, updated_at`. `begin_at`/`end_at` 모두 있음. `/v2/events/:id` 단건도 200(같은 키). `/v2/me/events`는 404(없는 경로) |
 | 14 | (탐색) 시험 — `/v2/users/:id/exams`, `/v2/exams?filter[campus_id]` | **불가**(4차) — 둘 다 학생 토큰으로 403 "Access Denied". 시험은 이벤트 목록에 `kind=exam`으로 섞여 오는지 다음 캡처(시험 등록 상태)에서 확인 |
 
@@ -263,7 +266,7 @@ erDiagram
 4차 실행(2026-10-08, 탐색 12~14, `probe-out-1009/`; 번호는 `tools/intra-probe/README.md`의 보고서 번호)에서 알게 된 것:
 
 - **scale → 프로젝트는 학생 토큰으로 못 푼다.** `/v2/scales/:id`, `/v2/evaluations/:evaluation_id`, `/v2/projects/:id/scales` 모두 403(첫 프로젝트에서 거부돼 나머지 34개는 호출하지 않음). 예정 평가 객체에는 `scale.evaluation_id`(9559)와 `scale.name`("scale 6.3")만 있다.
-- 유일한 경로는 **완료 객체 수확**이다: 완료 평가의 `scale.id`와 `team.project_id`는 1:1이고(14쌍, scale마다 프로젝트 하나), 어느 사용자든 그 scale로 평가를 한 번 끝내면 대응을 알 수 있다. 다만 새 scale 버전(여기서는 67240)은 누군가 완료하기 전까지 모른다. 후보 설계: 공유 미러에 `scale_projects(scale_id → project_id)` 표를 두고 완료 평가 upsert 때 채워 예정 평가의 `project_id`를 거기서 보강한다(모르면 NULL, 문구는 `scale.name`). 아직 구현하지 않았다.
+- 유일한 경로는 **완료 객체 수확**이다: 완료 평가의 `scale.id`와 `team.project_id`는 1:1이고(14쌍, scale마다 프로젝트 하나), 어느 사용자든 그 scale로 평가를 한 번 끝내면 대응을 알 수 있다. 다만 새 scale 버전(여기서는 67240)은 누군가 완료하기 전까지 모른다. 구현(브랜치 `scale-projects`, 2026-10-09): 공유 미러 `scale_projects`(3.2절)와 5절 D — 사용자당 한 번 완료 이력 전체에서 쌍을 수확하고, 이후 매 동기화의 `team` 있는 객체에서도 수확하며, 팀 없는 예정 평가는 업서트 때 표에서 과제를 찾고, 새 쌍은 NULL 줄을 소급한다.
 - **이벤트는 받을 수 있다.** `/v2/users/:id/events?range[begin_at]=…`가 구독 이벤트만 돌려주고 `begin_at`/`end_at`/`location`/`kind`가 있어 시간표 옆에 놓기에 충분하다. `/v2/me/events`는 없는 경로(404 HTML). 이벤트 객체에는 사용자 정보가 없다.
 - **시험은 못 받는다.** `/v2/users/:id/exams`, `/v2/exams` 모두 403. 시험이 `kind=exam` 이벤트로 이벤트 목록에 섞여 오는지는 시험을 등록한 상태에서 다시 돌려 봐야 안다.
 

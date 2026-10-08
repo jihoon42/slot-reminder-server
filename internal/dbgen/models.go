@@ -164,6 +164,13 @@ type Project struct {
 	SyncedAt time.Time `json:"synced_at"`
 }
 
+type ScaleProject struct {
+	ScaleID     int64     `json:"scale_id"`
+	ProjectID   int64     `json:"project_id"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
 type Session struct {
 	ID         int64      `json:"id"`
 	UserID     int64      `json:"user_id"`
@@ -198,6 +205,7 @@ type SyncState struct {
 	ConsecutiveFailures int32      `json:"consecutive_failures"`
 	PausedReason        *string    `json:"paused_reason"`
 	UpdatedAt           time.Time  `json:"updated_at"`
+	ScalesHarvestedAt   *time.Time `json:"scales_harvested_at"`
 }
 
 type Timetable struct {
