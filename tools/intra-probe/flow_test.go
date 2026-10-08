@@ -94,6 +94,28 @@ func fakeIntra(t *testing.T) *httptest.Server {
 	mux.HandleFunc("/v2/users/100001/scale_teams", empty)
 	mux.HandleFunc("/v2/users/100001/scale_teams/as_corrector", empty)
 	mux.HandleFunc("/v2/users/100001/scale_teams/as_corrected", empty)
+	// exploration (items 12–14): no upcoming evaluation, so no /v2/scales call;
+	// one project list, one subscribed event, no exams.
+	mux.HandleFunc("/v2/projects/1334/scales", auth(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"id":21000,"name":"scale 6.3"}]`)
+	}))
+	event := `{"id":30001,"name":"Campus pizza night","kind":"association","begin_at":"2026-10-10T09:00:00.000Z","end_at":"2026-10-10T11:00:00.000Z"}`
+	mux.HandleFunc("/v2/users/100001/events", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("range[begin_at]") == "" {
+			http.Error(w, "expected range[begin_at]", 400)
+			return
+		}
+		fmt.Fprint(w, "["+event+"]")
+	}))
+	mux.HandleFunc("/v2/events/30001", auth(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, event) }))
+	mux.HandleFunc("/v2/users/100001/exams", empty)
+	mux.HandleFunc("/v2/exams", auth(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("filter[campus_id]") != "69" {
+			http.Error(w, "expected filter[campus_id]=69", 400)
+			return
+		}
+		fmt.Fprint(w, "[]")
+	}))
 	return httptest.NewServer(mux)
 }
 
@@ -149,12 +171,16 @@ func TestLiveFlowAgainstFakeIntra(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"| 1 | OK |", "| 6 | OK |", "| 7 | OK |", "| 8 | OK |", "청크 길이 15분: 150개"} {
+	for _, needle := range []string{"| 1 | OK |", "| 6 | OK |", "| 7 | OK |", "| 8 | OK |", "청크 길이 15분: 150개",
+		"| 12 | UNKNOWN |", "| 13 | OK |", "| 14 | OK |", "scale 총 1개 수집", "이름: Campus pizza night", "/v2/events/30001: 200",
+		"/v2/me/events?range[begin_at]=-7d,+60d: status 404"} {
 		if !strings.Contains(string(rep), needle) {
 			t.Errorf("report missing %q", needle)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(out, "raw", "slots_plain.json")); err != nil {
-		t.Errorf("raw file missing: %v", err)
+	for _, name := range []string{"slots_plain", "project_scales_1334", "users_events", "event_30001", "users_exams", "campus_exams"} {
+		if _, err := os.Stat(filepath.Join(out, "raw", name+".json")); err != nil {
+			t.Errorf("raw file missing: %v", err)
+		}
 	}
 }
