@@ -209,10 +209,21 @@ chmod 600 .env
 ```sh
 docker compose up -d                       # app 재생성, 수 초 중단
 docker compose ps                          # app: healthy
-docker compose logs --since 2m app | grep -E '"msg":"(APNs configured|notification dispatcher started)"'
+docker compose logs --no-log-prefix app | grep -E '"msg":"(APNs configured|notification dispatcher started)"' | sed -E 's/"key_id":"[^"]*"/"key_id":"<redacted>"/'
 ```
 
-기대: `"msg":"APNs configured"` 한 줄(`bundle_id`·`key_id`가 같이 찍힌다 — 어디에 붙여 넣을 때는 `key_id` 값을 지운다)과 `"msg":"notification dispatcher started"` 줄의 `"apns":true`. 대신 `"APNs not configured"` 경고가 보이면 `.env`가 안 읽힌 것이다(`docker compose config | grep -c 'APNS_'` → 8: app·migrate 두 서비스 × 4줄 — `config`는 값을 그대로 찍으니 `-c` 없이 돌리지 않는다). 실물 전송은 iOS 개발 빌드가 기기 토큰을 `PUT /v1/me/devices/{install_id}`로 등록한 뒤 리마인더 한 건으로 본다(`push_env=sandbox`면 sandbox 게이트웨이, handover §6-2): `notification_deliveries`에 `provider='apns', status='sent'`.
+기대: `"msg":"APNs configured"` 한 줄(`bundle_id`가 같이 찍힌다)과 `"msg":"notification dispatcher started"` 줄의 `"apns":true`. 두 줄은 프로세스가 시작할 때 한 번만 찍히므로 `--since`로 시간을 자르지 않고 지금 컨테이너의 로그 전체에서 찾는다 — 그래야 `up -d` 직후가 아니어도 맞는다(`--since 2m`은 시작 뒤 2분이 지나면 키가 멀쩡해도 빈 출력을 낸다; 2026-10-09에 그렇게 헷갈렸다). 컨테이너가 재시작했으면 마지막 쌍이 지금 것이다. `key_id` 값은 `sed`가 가리므로 출력을 그대로 붙여 넣어도 된다.
+
+`APNs configured` 줄이 없고 디스패처 줄이 `"apns":false`면 실행 중인 컨테이너가 키를 못 받은 것이다. 값은 찍지 않고 개수만 본다:
+
+```sh
+grep -c '^APNS_[A-Z0-9_]*=.' .env      # 4: .env에 값이 있는 줄
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose ps -q app)" | grep -c '^APNS_[A-Z0-9_]*=.'   # 4: 실행 중인 app이 받은 값
+```
+
+`.env`가 4인데 컨테이너가 0이면 `.env`를 고친 뒤 `up -d`를 안 한 것이다(`up -d`는 `.env`만 바뀌어도 컨테이너를 다시 만든다). `.env`부터 4가 아니면 줄이 빠졌거나 값이 비었다. `docker compose config | grep -c 'APNS_'`는 확인이 되지 않는다 — 값이 비어도 `APNS_KEY_ID: ""`로 찍혀 8이 나온다.
+
+실물 전송은 iOS 개발 빌드가 기기 토큰을 `PUT /v1/me/devices/{install_id}`로 등록한 뒤 리마인더 한 건으로 본다(`push_env=sandbox`면 sandbox 게이트웨이, handover §6-2): `notification_deliveries`에 `provider='apns', status='sent'`.
 
 ### 되돌리기 (푸시 끄기)
 
