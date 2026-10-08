@@ -2,6 +2,7 @@ package intra
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -197,7 +198,7 @@ func TestFixtureSplitsByFilled(t *testing.T) {
 	}
 }
 
-func TestFixtureHistoryIsTheFilledTeams(t *testing.T) {
+func TestFixtureHistoryIsTheFilledTeamsPairs(t *testing.T) {
 	f, err := LoadFixture("testdata")
 	if err != nil {
 		t.Fatal(err)
@@ -208,16 +209,31 @@ func TestFixtureHistoryIsTheFilledTeams(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, _ := f.ScaleTeams(ctx, f.User.ID, time.Time{}, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
-	if len(hist.Items) != len(all.Items) || len(hist.Items) == 0 {
-		t.Errorf("history %d items, ranged-all %d", len(hist.Items), len(all.Items))
+	if len(hist.Items) != len(all.Items) || len(hist.Items) == 0 || hist.Skipped != 0 || hist.Total != len(all.Items) {
+		t.Errorf("history %d pairs (skipped %d, total %d), ranged-all %d", len(hist.Items), hist.Skipped, hist.Total, len(all.Items))
 	}
-	for _, s := range hist.Items {
-		if s.FilledAt == nil {
-			t.Errorf("unfilled %d in the history", s.ID)
+	for i, p := range hist.Items {
+		if p.ScaleID != all.Items[i].Scale.ID || p.ProjectID != all.Items[i].Team.ProjectID || p.ScaleID == 0 || p.ProjectID == 0 {
+			t.Errorf("pair %d: %+v for scale team %d", i, p, all.Items[i].ID)
 		}
 	}
 	if f.Calls[0] != fmt.Sprintf("ScaleTeamHistory(%d)", f.User.ID) {
 		t.Errorf("calls: %v", f.Calls)
+	}
+	// A filled team without a project is skipped, as the decoder would.
+	f.Teams[0].Team.ProjectID = 0
+	hist, _ = f.ScaleTeamHistory(ctx, f.User.ID)
+	if len(hist.Items) != len(all.Items)-1 || hist.Skipped != 1 {
+		t.Errorf("after blanking a project: %d pairs, skipped %d", len(hist.Items), hist.Skipped)
+	}
+	// Raw objects, when given, are served through the lenient decoder instead.
+	f.History = []json.RawMessage{
+		json.RawMessage(`{"id": 1, "scale": {"id": 77001}, "team": {"project_id": 1316}}`),
+		json.RawMessage(`{"id": 2, "scale": {"id": 77002}, "team": "invisible"}`),
+	}
+	hist, _ = f.ScaleTeamHistory(ctx, f.User.ID)
+	if len(hist.Items) != 1 || hist.Items[0] != (ScalePair{77001, 1316}) || hist.Skipped != 1 || hist.Total != 2 {
+		t.Errorf("raw history: %+v", hist)
 	}
 	f.FailNext("ScaleTeamHistory", errors.New("boom"))
 	if _, err := f.ScaleTeamHistory(ctx, f.User.ID); err == nil {

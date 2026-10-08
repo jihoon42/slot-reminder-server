@@ -1,9 +1,12 @@
 package syncer
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -75,8 +78,8 @@ func (u unauthorizedSource) UpcomingScaleTeams(context.Context) (intra.List[intr
 func (u unauthorizedSource) ScaleTeams(context.Context, int64, time.Time, time.Time) (intra.List[intra.ScaleTeam], error) {
 	return intra.List[intra.ScaleTeam]{}, u.err()
 }
-func (u unauthorizedSource) ScaleTeamHistory(context.Context, int64) (intra.List[intra.ScaleTeam], error) {
-	return intra.List[intra.ScaleTeam]{}, u.err()
+func (u unauthorizedSource) ScaleTeamHistory(context.Context, int64) (intra.List[intra.ScalePair], error) {
+	return intra.List[intra.ScalePair]{}, u.err()
 }
 func (u unauthorizedSource) Slots(context.Context, time.Time, time.Time) (intra.List[intra.Slot], error) {
 	return intra.List[intra.Slot]{}, u.err()
@@ -236,6 +239,25 @@ func (h *harness) state() dbgen.SyncState {
 		h.t.Fatal(err)
 	}
 	return st
+}
+
+// backdateHarvestAttempt moves the last history attempt d into the past, as
+// if that much time had gone by (the claim compares it with the database's
+// now(), so the engine's clock stays put).
+func (h *harness) backdateHarvestAttempt(d time.Duration) {
+	h.t.Helper()
+	if _, err := h.pool.Exec(context.Background(),
+		`UPDATE sync_states SET scales_harvest_attempted_at = scales_harvest_attempted_at - ($1::bigint * interval '1 second') WHERE user_id = $2`,
+		int64(d/time.Second), int64(userID)); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// captureLogs gives the engine a logger whose output the test can read.
+func (h *harness) captureLogs() *bytes.Buffer {
+	var buf bytes.Buffer
+	h.engine = New(h.pool, h.fake, h.cipher, Options{Notifier: h.notifier, Logger: slog.New(slog.NewTextHandler(&buf, nil))})
+	return &buf
 }
 
 func kinds(events []Event) map[EventKind]int {
@@ -1001,19 +1023,29 @@ func TestHistoryIsHarvestedOnceAndNotMirrored(t *testing.T) {
 	fx.Teams = teams
 	fx.Chunks = nil
 
-	// A failed history read leaves the marker unset, so it is tried again.
+	// A failed history read is not the sync's failure: the mirror is written
+	// from A·C, the marker stays unset, and the read is tried again a day
+	// later (TestFailedHistoryReadIsNotTheSyncsFailure has the details).
 	fx.FailNext("ScaleTeamHistory", &intra.Error{Kind: intra.KindTransient, Op: "GET", Status: 502})
-	if _, err := h.engine.Sync(ctx, userID); err == nil {
-		t.Fatal("expected the sync to fail with the history read")
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatalf("a failed history read must not fail the sync: %v", err)
 	}
-	if st := h.state(); st.ScalesHarvestedAt != nil {
-		t.Error("a failed harvest must not be marked done")
+	if !r.HarvestCall || r.Calls != 3 || len(r.Evaluations) != 2 {
+		t.Errorf("failed-harvest sync: harvest=%v calls=%d evals=%d", r.HarvestCall, r.Calls, len(r.Evaluations))
+	}
+	if st := h.state(); st.ScalesHarvestedAt != nil || st.ScalesHarvestAttemptedAt == nil || st.LastSuccessAt == nil {
+		t.Errorf("a failed harvest must leave the marker unset, the attempt on record and the sync a success: %+v", st)
 	}
 	if n := h.count(`SELECT count(*) FROM scale_projects`); n != 0 {
-		t.Errorf("scale_projects after the failed sync: %d", n)
+		t.Errorf("scale_projects after the failed read: %d", n)
 	}
+	if n := h.count(`SELECT count(*) FROM evaluations`); n != 2 {
+		t.Errorf("evaluations after the failed read: %d, want the 2 upcoming", n)
+	}
+	h.backdateHarvestAttempt(25 * time.Hour)
 
-	r, err := h.engine.Sync(ctx, userID)
+	r, err = h.engine.Sync(ctx, userID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1052,9 +1084,9 @@ func TestHistoryIsHarvestedOnceAndNotMirrored(t *testing.T) {
 		t.Errorf("second sync: harvest=%v calls=%d history reads so far=%d (want 2: the failed one and the done one)", r.HarvestCall, r.Calls, historyCalls(fx.Calls))
 	}
 
-	// An existing user after the migration: the column is NULL although the
-	// user has been synced before; the next sync harvests, quietly.
-	if _, err := h.pool.Exec(ctx, `UPDATE sync_states SET scales_harvested_at = NULL WHERE user_id = $1`, int64(userID)); err != nil {
+	// An existing user after the migrations: both columns are NULL although
+	// the user has been synced before; the next sync harvests, quietly.
+	if _, err := h.pool.Exec(ctx, `UPDATE sync_states SET scales_harvested_at = NULL, scales_harvest_attempted_at = NULL WHERE user_id = $1`, int64(userID)); err != nil {
 		t.Fatal(err)
 	}
 	r, err = h.engine.Sync(ctx, userID)
@@ -1069,5 +1101,151 @@ func TestHistoryIsHarvestedOnceAndNotMirrored(t *testing.T) {
 	}
 	if n := h.count(`SELECT count(*) FROM scale_projects WHERE last_seen_at > first_seen_at`); n != len(pairs) {
 		t.Errorf("a second sighting refreshes last_seen_at: %d rows, want %d", n, len(pairs))
+	}
+}
+
+// The history read (D) is a nicety: when it fails the sync still goes
+// through on A·C — the upcoming evaluations, the slots, the pairs A's
+// visible teams carry — with the attempt on record and the marker unset.
+// The read is not tried again within the retry interval; a day later it is,
+// whatever kind of failure it was, and the marker is set once it succeeds.
+func TestFailedHistoryReadIsNotTheSyncsFailure(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	logs := h.captureLogs()
+	// The harness teams share one scale and one project: A's visible
+	// objects teach the pair even without the history.
+	projects := map[int64]bool{}
+	for _, tm := range h.teams {
+		projects[tm.Team.ProjectID] = true
+	}
+
+	fx.FailNext("ScaleTeamHistory", &intra.Error{Kind: intra.KindTransient, Op: "GET /v2/users/100001/scale_teams", Status: 502})
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatalf("a failed history read must not fail the sync: %v", err)
+	}
+	// A, C, the failed D, and the project lookups of A's objects.
+	if !r.HarvestCall || r.Calls != 3+len(projects) || len(r.Evaluations) != 2 || len(r.Slots) != 6 || !r.First || len(r.Events) != 0 {
+		t.Errorf("result: harvest=%v calls=%d evals=%d slots=%d first=%v events=%v", r.HarvestCall, r.Calls, len(r.Evaluations), len(r.Slots), r.First, r.Events)
+	}
+	if n := h.count(`SELECT count(*) FROM evaluations WHERE cancelled_at IS NULL`); n != 2 {
+		t.Errorf("evaluations: %d", n)
+	}
+	if n := h.count(`SELECT count(*) FROM slots WHERE deleted_at IS NULL`); n != 6 {
+		t.Errorf("slots: %d", n)
+	}
+	if n := h.count(`SELECT count(*) FROM scale_projects`); n != 1 {
+		t.Errorf("scale_projects (from A's visible teams): %d, want 1", n)
+	}
+	st := h.state()
+	if st.LastSuccessAt == nil || st.ConsecutiveFailures != 0 || st.LastError != nil || st.LeaseUntil != nil {
+		t.Errorf("the sync should be recorded as a success: %+v", st)
+	}
+	if st.ScalesHarvestedAt != nil || st.ScalesHarvestAttemptedAt == nil {
+		t.Errorf("marker unset, attempt on record: harvested=%v attempted=%v", st.ScalesHarvestedAt, st.ScalesHarvestAttemptedAt)
+	}
+	if out := logs.String(); !strings.Contains(out, "scale team history failed") || !strings.Contains(out, "user_id=100001") || !strings.Contains(out, "HTTP 502") {
+		t.Errorf("a warning with user_id and err is expected, got:\n%s", out)
+	}
+	if len(h.notifier.results) != 1 {
+		t.Errorf("notifier results: %d", len(h.notifier.results))
+	}
+
+	// Within the retry interval the history is not asked again: the sync
+	// costs its usual two calls.
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.HarvestCall || r.Calls != 2 || historyCalls(fx.Calls) != 1 {
+		t.Errorf("within a day: harvest=%v calls=%d history reads=%d", r.HarvestCall, r.Calls, historyCalls(fx.Calls))
+	}
+
+	// A day later it is asked again. A permanent failure — the intra
+	// refusing, a page that is not JSON — is postponed the same way, and
+	// the attempt moves forward.
+	h.backdateHarvestAttempt(25 * time.Hour)
+	before := h.state().ScalesHarvestAttemptedAt
+	fx.FailNext("ScaleTeamHistory", &intra.Error{Kind: intra.KindPermanent, Op: "GET /v2/users/100001/scale_teams", Status: 403})
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatalf("a permanent history failure must not fail the sync either: %v", err)
+	}
+	if !r.HarvestCall || r.Calls != 3 || historyCalls(fx.Calls) != 2 {
+		t.Errorf("a day later: harvest=%v calls=%d history reads=%d", r.HarvestCall, r.Calls, historyCalls(fx.Calls))
+	}
+	if st := h.state(); st.ScalesHarvestedAt != nil || st.ScalesHarvestAttemptedAt == nil || !st.ScalesHarvestAttemptedAt.After(*before) || st.ConsecutiveFailures != 0 {
+		t.Errorf("after the second failure: %+v (previous attempt %v)", st, before)
+	}
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil || r.HarvestCall || historyCalls(fx.Calls) != 2 {
+		t.Errorf("right after: err=%v harvest=%v history reads=%d", err, r.HarvestCall, historyCalls(fx.Calls))
+	}
+
+	// Another day, and it goes through: the marker is set, and from then on
+	// the history is never asked again.
+	h.backdateHarvestAttempt(25 * time.Hour)
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.HarvestCall || r.Calls != 3 || historyCalls(fx.Calls) != 3 {
+		t.Errorf("retry: harvest=%v calls=%d history reads=%d", r.HarvestCall, r.Calls, historyCalls(fx.Calls))
+	}
+	if st := h.state(); st.ScalesHarvestedAt == nil {
+		t.Errorf("a read that went through should set the marker: %+v", st)
+	}
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil || r.HarvestCall || r.Calls != 2 || historyCalls(fx.Calls) != 3 {
+		t.Errorf("after the harvest: err=%v harvest=%v calls=%d history reads=%d", err, r.HarvestCall, r.Calls, historyCalls(fx.Calls))
+	}
+}
+
+// Objects the harvest cannot use — a hidden team, no team, no scale — are
+// skipped one by one (the lenient decoder), the pairs around them are
+// harvested and the marker is set: one odd old object must not keep a user
+// from ever being harvested. Objects without begin_at or a duration are
+// fine, the history is not mirrored.
+func TestHistoryObjectsWithoutAPairAreSkipped(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	logs := h.captureLogs()
+	fx.History = []json.RawMessage{
+		json.RawMessage(`{"id": 1, "begin_at": "2025-01-01T00:00:00.000Z", "scale": {"id": 77001, "duration": 1800}, "team": {"id": 1, "project_id": 1316}}`),
+		json.RawMessage(`{"id": 2, "begin_at": "2025-01-02T00:00:00.000Z", "scale": {"id": 77002, "duration": 1800}, "team": "invisible"}`),
+		json.RawMessage(`{"id": 3, "begin_at": "2025-01-03T00:00:00.000Z", "scale": {"id": 77003, "duration": 1800}}`),
+		json.RawMessage(`{"id": 4, "begin_at": "2025-01-04T00:00:00.000Z", "team": {"id": 4, "project_id": 1316}}`),
+		json.RawMessage(`{"id": 5, "begin_at": null, "scale": {"id": 77005}, "team": {"id": 5, "project_id": 1314}}`),
+	}
+
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatalf("odd history objects must not fail the sync: %v", err)
+	}
+	if !r.HarvestCall || len(r.Evaluations) != 2 || len(r.Slots) != 6 {
+		t.Errorf("result: harvest=%v evals=%d slots=%d", r.HarvestCall, len(r.Evaluations), len(r.Slots))
+	}
+	for sid, pid := range map[int64]int64{77001: 1316, 77005: 1314} {
+		if n := h.count(`SELECT count(*) FROM scale_projects WHERE scale_id = $1 AND project_id = $2`, sid, pid); n != 1 {
+			t.Errorf("pair %d → %d should be harvested", sid, pid)
+		}
+	}
+	for _, sid := range []int64{77002, 77003} {
+		if n := h.count(`SELECT count(*) FROM scale_projects WHERE scale_id = $1`, sid); n != 0 {
+			t.Errorf("scale %d had no usable pair and must not be in the table", sid)
+		}
+	}
+	st := h.state()
+	if st.ScalesHarvestedAt == nil || st.ScalesHarvestAttemptedAt == nil || st.LastSuccessAt == nil {
+		t.Errorf("a read that skipped objects still counts as done: %+v", st)
+	}
+	if out := logs.String(); !strings.Contains(out, "skipped=3") || !strings.Contains(out, "user_id=100001") {
+		t.Errorf("the skipped count should be logged with the user, got:\n%s", out)
+	}
+	if r, err := h.engine.Sync(ctx, userID); err != nil || r.HarvestCall || historyCalls(fx.Calls) != 1 {
+		t.Errorf("next sync: err=%v harvest=%v history reads=%d", err, r.HarvestCall, historyCalls(fx.Calls))
 	}
 }

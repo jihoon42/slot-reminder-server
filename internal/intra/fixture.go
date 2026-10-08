@@ -29,6 +29,11 @@ type Fixture struct {
 	Fail map[string][]error
 	// Truncated makes ScaleTeams and Slots report Truncated: true.
 	Truncated bool
+	// History, when set, is what ScaleTeamHistory serves: raw objects in the
+	// intra's format, through the harvest's lenient decoder, so a test can
+	// mix in objects the harvest cannot use. Unset, the history is derived
+	// from the filled Teams.
+	History []json.RawMessage
 
 	mu    sync.Mutex
 	Calls []string
@@ -184,13 +189,20 @@ func (f *Fixture) ScaleTeams(ctx context.Context, userID int64, from, to time.Ti
 	return List[ScaleTeam]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
 }
 
-// ScaleTeamHistory returns every filled scale team of the fixture the way
-// the range-less /v2/users/{id}/scale_teams does, sorted by begin_at.
-func (f *Fixture) ScaleTeamHistory(ctx context.Context, userID int64) (List[ScaleTeam], error) {
+// ScaleTeamHistory returns the (scale, project) pair of every filled scale
+// team of the fixture, oldest first, the way the range-less
+// /v2/users/{id}/scale_teams does once the harvest's lenient decoder has
+// been over it: a team without a scale or a project is Skipped, not served.
+// With History set, those raw objects are decoded instead.
+func (f *Fixture) ScaleTeamHistory(ctx context.Context, userID int64) (List[ScalePair], error) {
 	if err := f.record("ScaleTeamHistory", userID); err != nil {
-		return List[ScaleTeam]{}, err
+		return List[ScalePair]{}, err
 	}
-	var out []ScaleTeam
+	if f.History != nil {
+		pairs, skipped := decodeScalePairs(f.History)
+		return List[ScalePair]{Items: pairs, Total: len(f.History), Truncated: f.Truncated, Skipped: skipped}, nil
+	}
+	var filled []ScaleTeam
 	for _, s := range f.Teams {
 		if s.FilledAt == nil {
 			continue
@@ -198,10 +210,18 @@ func (f *Fixture) ScaleTeamHistory(ctx context.Context, userID int64) (List[Scal
 		if !s.CorrectorHidden && !s.CorrectedsHidden && !s.Involves(userID) {
 			continue
 		}
-		out = append(out, s)
+		filled = append(filled, s)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
-	return List[ScaleTeam]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
+	sort.Slice(filled, func(i, j int) bool { return filled[i].BeginAt.Before(filled[j].BeginAt) })
+	l := List[ScalePair]{Total: len(filled), Truncated: f.Truncated}
+	for _, s := range filled {
+		if s.Scale.ID == 0 || s.Team.ProjectID == 0 {
+			l.Skipped++
+			continue
+		}
+		l.Items = append(l.Items, ScalePair{ScaleID: s.Scale.ID, ProjectID: s.Team.ProjectID})
+	}
+	return l, nil
 }
 
 // Slots returns the fixture's chunks with from <= begin_at < to, sorted.

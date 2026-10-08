@@ -71,7 +71,7 @@ type Result struct {
 	Events      []Event
 	Calls       int  // intra calls made, for the budget log
 	RecentCall  bool // /v2/users/{id}/scale_teams was asked (an unfilled evaluation had begun recently)
-	HarvestCall bool // the user's completed history was read once for scale → project pairs (D)
+	HarvestCall bool // the completed history was read for scale → project pairs (D), whatever came of it
 	Truncated   bool
 	NextIn      time.Duration
 	Duration    time.Duration
@@ -87,6 +87,7 @@ type Options struct {
 	EvalLookBehind  time.Duration // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
 	RefreshLeeway   time.Duration // refresh when the access token expires within this
 	VanishMargin    time.Duration // evaluations beginning within this after the sync started are never cancelled
+	HarvestRetry    time.Duration // the history read (D) is not tried again within this of the previous attempt
 	Notifier        Notifier
 	Logger          *slog.Logger
 }
@@ -96,6 +97,7 @@ const (
 	DefaultEvalLookBehind  = 2 * time.Hour
 	DefaultRefreshLeeway   = 5 * time.Minute
 	DefaultVanishMargin    = 2 * time.Minute
+	DefaultHarvestRetry    = 24 * time.Hour
 )
 
 // Engine syncs one user at a time per call; calls for different users may
@@ -127,6 +129,9 @@ func New(pool *store.Pool, ic Intra, cipher Cipher, o Options) *Engine {
 	}
 	if o.VanishMargin <= 0 {
 		o.VanishMargin = DefaultVanishMargin
+	}
+	if o.HarvestRetry <= 0 {
+		o.HarvestRetry = DefaultHarvestRetry
 	}
 	if o.Notifier == nil {
 		o.Notifier = NopNotifier{}
@@ -188,8 +193,8 @@ type creds struct {
 	refreshed       bool
 }
 
-// run does the sync proper. harvest asks for the user's completed history
-// once (D), for scale → project pairs.
+// run does the sync proper. harvest means the user's completed history has
+// not been harvested for scale → project pairs yet (D may be read).
 func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Time, harvest bool) error {
 	c, err := e.loadCreds(ctx, userID)
 	if err != nil {
@@ -241,18 +246,13 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 	// D. Once per user: the whole completed history, only for its
 	// (scale.id, team.project_id) pairs. Nothing in it is mirrored — old
 	// evaluations are not what the app shows — and whatever the page cap
-	// cut off is simply not harvested.
-	var history intra.List[intra.ScaleTeam]
+	// cut off is simply not harvested. The read is a nicety, so its failure
+	// is not the sync's: A·B·C go through as usual (harvestHistory).
+	var harvested []intra.ScalePair
+	var harvestDone bool // the read succeeded: scales_harvested_at is set with the pairs
 	if harvest {
-		r.HarvestCall = true
-		history, err = withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScaleTeam], error) {
-			return src.ScaleTeamHistory(ctx, userID)
-		})
-		if err != nil {
-			return fmt.Errorf("scale team history: %w", err)
-		}
-		if history.Truncated {
-			e.log.Warn("sync: history truncated, harvesting what was read", "user_id", userID, "read", len(history.Items), "total", history.Total)
+		if harvested, harvestDone, err = e.harvestHistory(ctx, userID, c, r); err != nil {
+			return err
 		}
 	}
 	// Upcoming first, completed last: an evaluation the intra filled between
@@ -266,12 +266,12 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 			"evaluations", teams.Truncated, "slots", slots.Truncated)
 	}
 
-	pairs := scaleProjectPairs(teams.Items, history.Items)
+	pairs := scaleProjectPairs(teams.Items, harvested)
 	resolved := e.resolveProjects(ctx, e.intra.WithToken(c.access), projectIDs(teams.Items, pairs), r)
 
 	if err := e.pool.Tx(ctx, func(tx pgx.Tx) error {
 		q := e.q.WithTx(tx)
-		if err := e.writeEvaluations(ctx, q, userID, r, teams, pairs, resolved, start, harvest); err != nil {
+		if err := e.writeEvaluations(ctx, q, userID, r, teams, pairs, resolved, start, harvestDone); err != nil {
 			return err
 		}
 		if err := e.writeSlots(ctx, q, userID, r, slots, slotFrom, slotTo); err != nil {
@@ -293,6 +293,44 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 	}
 	r.NextIn = NextInterval(instants, e.now())
 	return nil
+}
+
+// harvestHistory is step D. It first records the attempt and asks whether
+// to read at all (ClaimScalesHarvest: not within HarvestRetry of the last
+// attempt), then reads the history and returns its pairs. A read that
+// fails — a 5xx, a rate limit, a page that does not decode — returns no
+// pairs and no error, only a warning: the harvest is a nicety the sync must
+// not hang on, and the next try is a day away, not the next sync. done
+// reports a read that succeeded, which is what sets scales_harvested_at.
+// The one failure that is the sync's is a token that died meanwhile.
+func (e *Engine) harvestHistory(ctx context.Context, userID int64, c *creds, r *Result) (pairs []intra.ScalePair, done bool, err error) {
+	claimed, err := e.q.ClaimScalesHarvest(ctx, dbgen.ClaimScalesHarvestParams{UserID: userID, RetrySeconds: int32(e.o.HarvestRetry / time.Second)})
+	if err != nil {
+		return nil, false, fmt.Errorf("claim scales harvest: %w", err)
+	}
+	if claimed == 0 {
+		return nil, false, nil // tried within HarvestRetry; not again yet
+	}
+	r.HarvestCall = true
+	history, err := withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.List[intra.ScalePair], error) {
+		return src.ScaleTeamHistory(ctx, userID)
+	})
+	if errors.Is(err, ErrTokenInvalid) {
+		return nil, false, err
+	}
+	if err != nil {
+		e.log.Warn("sync: scale team history failed, harvest postponed", "user_id", userID, "err", err, "retry_in", e.o.HarvestRetry)
+		return nil, false, nil
+	}
+	if history.Skipped > 0 {
+		e.log.Warn("sync: history objects without a usable scale/project pair skipped", "user_id", userID,
+			"skipped", history.Skipped, "read", len(history.Items)+history.Skipped)
+	}
+	if history.Truncated {
+		e.log.Warn("sync: history truncated, harvesting what was read", "user_id", userID,
+			"read", len(history.Items)+history.Skipped, "total", history.Total)
+	}
+	return history.Items, true, nil
 }
 
 // ---------------------------------------------------------------- tokens
@@ -397,20 +435,24 @@ func scaleOf(t intra.ScaleTeam) int64 {
 }
 
 // scaleProjectPairs collects scale → project from every object that carries
-// both (a visible team). The pair is 1:1 on the intra; the first project
-// seen for a scale wins here, the table keeps the first ever seen.
-func scaleProjectPairs(lists ...[]intra.ScaleTeam) map[int64]int64 {
+// both (a visible team), then from the harvested history. The pair is 1:1
+// on the intra; the first project seen for a scale wins here, the table
+// keeps the first ever seen.
+func scaleProjectPairs(teams []intra.ScaleTeam, harvested []intra.ScalePair) map[int64]int64 {
 	pairs := map[int64]int64{}
-	for _, l := range lists {
-		for _, t := range l {
-			sid := scaleOf(t)
-			if sid == 0 || t.Team.ProjectID == 0 {
-				continue
-			}
-			if _, ok := pairs[sid]; !ok {
-				pairs[sid] = t.Team.ProjectID
-			}
+	add := func(sid, pid int64) {
+		if sid == 0 || pid == 0 {
+			return
 		}
+		if _, ok := pairs[sid]; !ok {
+			pairs[sid] = pid
+		}
+	}
+	for _, t := range teams {
+		add(scaleOf(t), t.Team.ProjectID)
+	}
+	for _, p := range harvested {
+		add(p.ScaleID, p.ProjectID)
 	}
 	return pairs
 }
@@ -483,7 +525,7 @@ func (e *Engine) resolveProjects(ctx context.Context, src intra.Source, ids []in
 // ---------------------------------------------------------------- mirror
 
 func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID int64, r *Result,
-	teams intra.List[intra.ScaleTeam], pairs map[int64]int64, fetched map[int64]intra.Project, start time.Time, harvest bool) error {
+	teams intra.List[intra.ScaleTeam], pairs map[int64]int64, fetched map[int64]intra.Project, start time.Time, harvested bool) error {
 	for id, p := range fetched {
 		if err := q.UpsertProject(ctx, dbgen.UpsertProjectParams{ID: id, Name: p.Name, Slug: p.Slug}); err != nil {
 			return fmt.Errorf("project %d: %w", id, err)
@@ -496,7 +538,7 @@ func (e *Engine) writeEvaluations(ctx context.Context, q *dbgen.Queries, userID 
 	if err != nil {
 		return err
 	}
-	if harvest {
+	if harvested {
 		if err := q.MarkScalesHarvested(ctx, userID); err != nil {
 			return fmt.Errorf("mark scales harvested: %w", err)
 		}

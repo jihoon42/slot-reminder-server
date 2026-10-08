@@ -180,6 +180,54 @@ func TestDecodeScaleTeamRejectsIncomplete(t *testing.T) {
 	}
 }
 
+// The harvest decoder keeps the pair of every object that has one and
+// skips the rest one by one — a missing or hidden team, a missing scale, a
+// zero id, a value of another shape — without looking at begin_at or
+// scale.duration, which the mirror's decoder insists on.
+func TestDecodeScalePairs(t *testing.T) {
+	cases := []struct {
+		name   string
+		object string
+		want   *ScalePair // nil: skipped
+	}{
+		{"complete", `{"id": 1, "begin_at": "2026-09-20T04:15:00.000Z", "scale": {"id": 31, "duration": 1800}, "team": {"id": 8, "project_id": 1334}}`, &ScalePair{31, 1334}},
+		{"no begin_at, no duration", `{"id": 2, "scale": {"id": 31, "name": "scale 1"}, "team": {"project_id": 1334, "status": "finished"}}`, &ScalePair{31, 1334}},
+		{"no team", `{"id": 3, "scale": {"id": 31, "duration": 1800}}`, nil},
+		{"team null", `{"id": 4, "scale": {"id": 31}, "team": null}`, nil},
+		{"team invisible", `{"id": 5, "scale": {"id": 31}, "team": "invisible"}`, nil},
+		{"team without project", `{"id": 6, "scale": {"id": 31}, "team": {"id": 8, "name": "group"}}`, nil},
+		{"project 0", `{"id": 7, "scale": {"id": 31}, "team": {"project_id": 0}}`, nil},
+		{"no scale", `{"id": 8, "scale_id": 31, "team": {"project_id": 1334}}`, nil},
+		{"scale null", `{"id": 9, "scale": null, "team": {"project_id": 1334}}`, nil},
+		{"scale 0", `{"id": 10, "scale": {"id": 0}, "team": {"project_id": 1334}}`, nil},
+		{"scale id as string", `{"id": 11, "scale": {"id": "31"}, "team": {"project_id": 1334}}`, nil},
+		{"not an object", `42`, nil},
+		{"null", `null`, nil},
+		{"not json", `{"id": `, nil},
+	}
+	for _, tc := range cases {
+		pairs, skipped := decodeScalePairs([]json.RawMessage{json.RawMessage(tc.object)})
+		switch {
+		case tc.want == nil && (len(pairs) != 0 || skipped != 1):
+			t.Errorf("%s: want skipped, got pairs=%v skipped=%d", tc.name, pairs, skipped)
+		case tc.want != nil && (len(pairs) != 1 || pairs[0] != *tc.want || skipped != 0):
+			t.Errorf("%s: want %+v, got pairs=%v skipped=%d", tc.name, *tc.want, pairs, skipped)
+		}
+	}
+	// Mixed: the usable ones come out in order, the rest are counted.
+	var items []json.RawMessage
+	for _, tc := range cases {
+		items = append(items, json.RawMessage(tc.object))
+	}
+	pairs, skipped := decodeScalePairs(items)
+	if len(pairs) != 2 || skipped != len(cases)-2 || pairs[0] != (ScalePair{31, 1334}) {
+		t.Errorf("mixed: pairs=%v skipped=%d", pairs, skipped)
+	}
+	if pairs, skipped := decodeScalePairs(nil); len(pairs) != 0 || skipped != 0 {
+		t.Errorf("empty: pairs=%v skipped=%d", pairs, skipped)
+	}
+}
+
 func TestDecodeSlot(t *testing.T) {
 	const base = `{"id": 7000001, "begin_at": "2026-09-20T04:15:00.000Z", "end_at": "2026-09-20T04:30:00.000Z", "scale_team": %s, "user": {"id": 100001, "login": "user01", "email": "x@example.com"}}`
 	cases := []struct {

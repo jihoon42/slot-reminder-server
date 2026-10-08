@@ -178,10 +178,22 @@ type Slot struct {
 // List is a paginated result. Truncated means the intra had more items than
 // the page cap allowed; callers must not treat the list as complete then
 // (the sync skips its "vanished" pass, architecture.md §5.2 step 4).
+// Skipped counts objects a lenient decoder left out: only the harvest's
+// (ScaleTeamHistory) does that, the other decoders fail on the first bad
+// object instead.
 type List[T any] struct {
 	Items     []T
-	Total     int // X-Total when the intra sent it, else len(Items)
+	Total     int // X-Total when the intra sent it, else the number of objects read
 	Truncated bool
+	Skipped   int
+}
+
+// ScalePair is what the scale → project harvest keeps of a completed
+// evaluation (data-model.md §5 step D): the scale it was run on and the
+// project its team was on. The pair is 1:1 on the intra.
+type ScalePair struct {
+	ScaleID   int64
+	ProjectID int64
 }
 
 // ---------------------------------------------------------------- wire types
@@ -422,6 +434,33 @@ func decodeScaleTeams(items []json.RawMessage) ([]ScaleTeam, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// decodeScalePairs is the harvest's lenient decoder (ScaleTeamHistory): it
+// reads only scale.id and team.project_id from each object and skips,
+// rather than fails on, one that lacks either, has 0 for either, or spells
+// it in another shape — a hidden team is the string "invisible", an old
+// object may have no scale. begin_at and scale.duration are not looked at:
+// nothing from the history is mirrored. One odd object among hundreds must
+// not block a user's harvest for good, which the strict decoder above would
+// do. skipped is for the log.
+func decodeScalePairs(items []json.RawMessage) (pairs []ScalePair, skipped int) {
+	for _, raw := range items {
+		var w struct {
+			Scale struct {
+				ID int64 `json:"id"`
+			} `json:"scale"`
+			Team struct {
+				ProjectID int64 `json:"project_id"`
+			} `json:"team"`
+		}
+		if err := json.Unmarshal(raw, &w); err != nil || w.Scale.ID == 0 || w.Team.ProjectID == 0 {
+			skipped++
+			continue
+		}
+		pairs = append(pairs, ScalePair{ScaleID: w.Scale.ID, ProjectID: w.Team.ProjectID})
+	}
+	return pairs, skipped
 }
 
 func decodeSlot(raw json.RawMessage) (Slot, error) {
