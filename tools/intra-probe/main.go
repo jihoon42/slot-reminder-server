@@ -4,7 +4,8 @@
 // It runs the OAuth authorization-code flow locally (browser + localhost
 // callback), calls a handful of endpoints, saves every raw response under
 // <out>/raw/, and writes <out>/report.md with one verdict per assumption
-// (see docs/data-model.md, section 9).
+// (see docs/data-model.md, section 9). Items 12–14 (explore.go) are
+// exploration rather than assumptions: scale → project, events, exams.
 //
 // Standard library only, so it builds without network access:
 //
@@ -454,6 +455,10 @@ func collect(ctx context.Context, o options, tok tokenResponse, capt *Capture) e
 			return fmt.Errorf("scale_team_by_id: %w", err)
 		}
 		capt.Responses["scale_team_by_id"] = r
+	}
+
+	if err := collectExploration(ctx, c, capt, now); err != nil {
+		return err
 	}
 
 	if o.skipRefresh || tok.RefreshToken == "" {

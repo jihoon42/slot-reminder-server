@@ -44,6 +44,9 @@ func runChecks(cap *Capture) []Finding {
 		checkSchemaFields(cap),
 		checkRescheduling(cap),
 		checkPastEvaluationSources(cap),
+		checkScaleProject(cap),
+		checkEvents(cap),
+		checkExams(cap),
 	}
 }
 
@@ -420,7 +423,8 @@ func checkCorrectorVisibility(c *Capture) Finding {
 		switch kind {
 		case "object":
 			visible++
-			f.Details = append(f.Details, fmt.Sprintf("scale_team %d (begin %s): corrector=%s", id, rel, asString(get(corr, "login"))))
+			// The login is masked so the report can be pasted as is.
+			f.Details = append(f.Details, fmt.Sprintf("scale_team %d (begin %s): corrector=(login)", id, rel))
 		case "invisible":
 			invisible++
 			f.Details = append(f.Details, fmt.Sprintf("scale_team %d (begin %s): corrector=\"invisible\"", id, rel))
@@ -779,7 +783,11 @@ func checkSchemaFields(c *Capture) Finding {
 		for _, id := range ids {
 			if has(teams[id], p) {
 				present++
-				kinds[kindOf(get(teams[id], p))]++
+				k := kindOf(get(teams[id], p))
+				if p == "team.name" && k != "null" {
+					k = "string" // "<login>'s group": never put logins in the report
+				}
+				kinds[k]++
 			}
 		}
 		kindList := make([]string, 0, len(kinds))
@@ -889,7 +897,7 @@ func writeReport(dir string, findings []Finding) error {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("원본 응답은 raw/ 아래에 있다. 다른 사람의 로그인이 들어 있으니 저장소에 커밋하지 말 것.\n")
+	b.WriteString("원본 응답은 raw/ 아래에 있다. 다른 사람의 로그인이 들어 있으니 저장소에 커밋하지 말 것. 이 보고서에는 로그인을 적지 않는다.\n")
 	fmt.Print(b.String())
 	return writeFile(dir, "report.md", []byte(b.String()))
 }

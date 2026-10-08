@@ -28,7 +28,7 @@ func scaleTeam(id int64, begin time.Time, duration int, corrector any, corrected
 		"flag":     map[string]any{"id": 1, "name": "Ok", "positive": true, "icon": "check-4"},
 		"begin_at": begin.Format(time.RFC3339Nano), "correcteds": cs, "corrector": corrector, "truant": map[string]any{},
 		"filled_at": nil, "questions_with_answers": []any{},
-		"scale": map[string]any{"id": 21000, "duration": duration, "correction_number": 3, "manual_subscription": true},
+		"scale": map[string]any{"id": 21000, "evaluation_id": 9559, "name": "scale 6.3", "duration": duration, "correction_number": 3, "manual_subscription": true},
 		"team":  map[string]any{"id": 9001, "name": "jihoon's group", "project_id": 1334, "status": "waiting_for_correction", "users": cs},
 	}
 }
@@ -112,8 +112,8 @@ func verdicts(fs []Finding) map[int]Verdict {
 
 func TestHappyPathAllAssumptionsHold(t *testing.T) {
 	fs := runChecks(happyCapture(t))
-	if len(fs) != 11 {
-		t.Fatalf("want 11 findings, got %d", len(fs))
+	if len(fs) != 14 {
+		t.Fatalf("want 14 findings, got %d", len(fs))
 	}
 	want := map[int]Verdict{1: VerdictOK, 2: VerdictOK, 3: VerdictOK, 4: VerdictOK, 5: VerdictOK,
 		6: VerdictOK, 7: VerdictOK, 8: VerdictOK, 9: VerdictOK, 10: VerdictManual}
@@ -250,9 +250,15 @@ func TestSaveLoadRoundTripAndReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"| 1 | OK |", "| 10 | MANUAL |", "청크 길이 15분: 9개"} {
+	for _, needle := range []string{"| 1 | OK |", "| 10 | MANUAL |", "청크 길이 15분: 9개", "corrector=(login)"} {
 		if !contains(string(rep), needle) {
 			t.Errorf("report missing %q", needle)
+		}
+	}
+	// the report is meant to be pasted as is: no login may appear in it
+	for _, login := range []string{"jihoon", "alice", "bob"} {
+		if contains(string(rep), login) {
+			t.Errorf("report leaks login %q", login)
 		}
 	}
 	// the capture file must never contain the tokens themselves
@@ -283,4 +289,149 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// explorationCapture adds the item 12–14 responses to the happy capture:
+// the upcoming evaluation 502 uses scale 21000 which /v2/projects/1334/scales
+// lists, /v2/scales/21000 carries no project key, and the user subscribed to
+// one event and one exam.
+func explorationCapture(t *testing.T) *Capture {
+	c := happyCapture(t)
+	c.Responses["scale_21000"] = resp(t, "scale_21000", intraBase+"/v2/scales/21000", 200,
+		map[string]any{"id": 21000, "evaluation_id": 9559, "name": "scale 6.3", "duration": 1800, "correction_number": 3}, nil)
+	c.Responses["evaluation_9559"] = resp(t, "evaluation_9559", intraBase+"/v2/evaluations/9559", 403,
+		map[string]any{"error": "Access Denied"}, nil)
+	c.Responses["project_scales_1334"] = resp(t, "project_scales_1334", intraBase+"/v2/projects/1334/scales", 200,
+		[]any{map[string]any{"id": 21000, "name": "scale 6.3"}, map[string]any{"id": 20999, "name": "scale 6.2"}}, nil)
+	ev := map[string]any{"id": 30001, "name": "Campus pizza night", "kind": "association", "begin_at": now.Add(48 * time.Hour).Format(time.RFC3339Nano),
+		"end_at": now.Add(50 * time.Hour).Format(time.RFC3339Nano), "campus_ids": []any{69}, "nbr_subscribers": 12}
+	c.Responses["users_events"] = resp(t, "users_events", intraBase+"/v2/users/100001/events", 200, []any{ev}, http.Header{"X-Total": {"1"}})
+	c.Responses["me_events"] = resp(t, "me_events", intraBase+"/v2/me/events", 404, map[string]any{"error": "not found"}, nil)
+	c.Responses["event_30001"] = resp(t, "event_30001", intraBase+"/v2/events/30001", 200, ev, nil)
+	exam := map[string]any{"id": 40001, "name": "Exam Rank 04", "begin_at": now.Add(72 * time.Hour).Format(time.RFC3339Nano),
+		"end_at": now.Add(75 * time.Hour).Format(time.RFC3339Nano), "nbr_subscribers": 3, "max_people": 20}
+	c.Responses["users_exams"] = resp(t, "users_exams", intraBase+"/v2/users/100001/exams", 200, []any{exam}, nil)
+	c.Responses["campus_exams"] = resp(t, "campus_exams", intraBase+"/v2/exams", 200,
+		[]any{exam, map[string]any{"id": 40002, "name": "Exam Rank 05", "begin_at": now.Add(96 * time.Hour).Format(time.RFC3339Nano)}}, nil)
+	return c
+}
+
+func TestScaleProjectResolvedThroughProjectScalesList(t *testing.T) {
+	fs := runChecks(explorationCapture(t))
+	f := fs[11]
+	if f.ID != 12 || f.Verdict != VerdictOK {
+		t.Fatalf("finding 12: want OK, got %s (%s)", f.Verdict, f.Summary)
+	}
+	for _, needle := range []string{"scale 21000 → cub3d(1334)", "/v2/evaluations/9559: status 403", "/v2/scales/21000: 200, keys: correction_number, duration, evaluation_id, id, name",
+		"수확 가능한 (scale.id, team.project_id) 대응: scale 1개 / 쌍 1개", "scale 21000: 완료 객체에 있음 → cub3d(1334)", "일치 1개, 불일치 0개"} {
+		if !containsAny(f.Details, needle) {
+			t.Errorf("finding 12 missing %q in %q", needle, f.Details)
+		}
+	}
+	if !contains(f.Summary, "/v2/projects/:id/scales 목록") || contains(f.Summary, "단건에 프로젝트 키") {
+		t.Errorf("summary should credit the list route only: %q", f.Summary)
+	}
+}
+
+func TestScaleProjectDeniedAndUnknown(t *testing.T) {
+	c := explorationCapture(t)
+	c.Responses["project_scales_1334"].Status = 403
+	c.Responses["project_scales_1334"].Body = []byte(`{"error":"Access Denied"}`)
+	// a scale nobody completed before: the harvest cannot help either
+	var future []any
+	json.Unmarshal(c.Responses["scale_teams_future"].Body, &future)
+	for _, st := range future {
+		asMap(st)["scale"] = map[string]any{"id": 21001, "duration": 1800, "name": "scale 7.0"}
+	}
+	c.Responses["scale_teams_future"].Body = jsonBody(t, future)
+	delete(c.Responses, "scale_21000")
+	delete(c.Responses, "evaluation_9559")
+	f := runChecks(c)[11]
+	if f.Verdict != VerdictDiffers {
+		t.Fatalf("finding 12: want DIFFERS, got %s (%s)", f.Verdict, f.Summary)
+	}
+	for _, needle := range []string{"scale 21001 → 403", "scale 21001: 완료 객체에 없음", "/v2/scales/21001: 호출 안 됨"} {
+		if !containsAny(f.Details, needle) {
+			t.Errorf("finding 12 missing %q in %q", needle, f.Details)
+		}
+	}
+	// an old capture without the exploration calls → UNKNOWN, not DIFFERS
+	delete(c.Responses, "project_scales_1334")
+	if f := runChecks(c)[11]; f.Verdict != VerdictUnknown || !contains(f.Summary, "탐색 호출") {
+		t.Errorf("finding 12 without exploration calls: want UNKNOWN, got %s (%s)", f.Verdict, f.Summary)
+	}
+	// no upcoming evaluation at all → UNKNOWN
+	c.Responses["scale_teams_future"] = resp(t, "scale_teams_future", "", 200, []any{}, nil)
+	if f := runChecks(c)[11]; f.Verdict != VerdictUnknown {
+		t.Errorf("finding 12 without upcoming evaluations: want UNKNOWN, got %s", f.Verdict)
+	}
+}
+
+func TestEventsAndExams(t *testing.T) {
+	fs := runChecks(explorationCapture(t))
+	ev, ex := fs[12], fs[13]
+	if ev.ID != 13 || ev.Verdict != VerdictOK {
+		t.Fatalf("finding 13: want OK, got %s (%s)", ev.Verdict, ev.Summary)
+	}
+	for _, needle := range []string{"/v2/users/:id/events?range[begin_at]=-7d,+60d: 200, 1개 (X-Total=1)", "kind: association×1; begin_at 1/1, end_at 1/1",
+		"이름: Campus pizza night", "/v2/me/events?range[begin_at]=-7d,+60d: status 404", "/v2/events/30001: 200, keys: begin_at, campus_ids, end_at, id, kind, name, nbr_subscribers"} {
+		if !containsAny(ev.Details, needle) {
+			t.Errorf("finding 13 missing %q in %q", needle, ev.Details)
+		}
+	}
+	if ex.ID != 14 || ex.Verdict != VerdictOK {
+		t.Fatalf("finding 14: want OK, got %s (%s)", ex.Verdict, ex.Summary)
+	}
+	for _, needle := range []string{"/v2/users/:id/exams: 200, 1개", "구독 관련 키: nbr_subscribers", "캠퍼스 시험 2개 중 내 목록에도 있는 것 1개"} {
+		if !containsAny(ex.Details, needle) {
+			t.Errorf("finding 14 missing %q in %q", needle, ex.Details)
+		}
+	}
+
+	// endpoints refused → DIFFERS; not called → UNKNOWN
+	c := explorationCapture(t)
+	c.Responses["users_events"].Status = 403
+	c.Responses["users_exams"].Status = 403
+	got := verdicts(runChecks(c))
+	if got[13] != VerdictDiffers || got[14] != VerdictDiffers {
+		t.Errorf("refused endpoints: want DIFFERS/DIFFERS, got %s/%s", got[13], got[14])
+	}
+	got = verdicts(runChecks(happyCapture(t)))
+	if got[13] != VerdictUnknown || got[14] != VerdictUnknown {
+		t.Errorf("uncalled endpoints: want UNKNOWN/UNKNOWN, got %s/%s", got[13], got[14])
+	}
+}
+
+func TestCaptureHelpersForExploration(t *testing.T) {
+	c := explorationCapture(t)
+	refs := c.futureScaleIDs()
+	if len(refs) != 1 || refs[0].scale != 21000 || refs[0].evaluation != 9559 || refs[0].name != "scale 6.3" {
+		t.Errorf("futureScaleIDs: %+v", refs)
+	}
+	if ids := c.myProjectIDs(); len(ids) != 1 || ids[0] != 1334 {
+		t.Errorf("myProjectIDs: %v", ids)
+	}
+	if id := c.primaryCampusID(); id != 69 {
+		t.Errorf("primaryCampusID (campus[0] fallback): %d", id)
+	}
+	if id := c.firstEventID(); id != 30001 {
+		t.Errorf("firstEventID: %d", id)
+	}
+	// campus_users[].is_primary wins over campus[0]
+	var me map[string]any
+	json.Unmarshal(c.Responses["me"].Body, &me)
+	me["campus_users"] = []any{map[string]any{"campus_id": 1, "is_primary": false}, map[string]any{"campus_id": 70, "is_primary": true}}
+	c.Responses["me"].Body = jsonBody(t, me)
+	if id := c.primaryCampusID(); id != 70 {
+		t.Errorf("primaryCampusID (campus_users): %d", id)
+	}
+}
+
+func containsAny(lines []string, sub string) bool {
+	for _, l := range lines {
+		if contains(l, sub) {
+			return true
+		}
+	}
+	return false
 }
