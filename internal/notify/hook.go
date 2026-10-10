@@ -20,11 +20,9 @@ import (
 // transaction-bound queries the engine hands it, runs Plan, and writes the
 // result into the outbox in the same transaction.
 type Hook struct {
-	log *slog.Logger
-	now func() time.Time
-
-	mu    sync.Mutex
-	zones map[string]*time.Location
+	log   *slog.Logger
+	now   func() time.Time
+	zones *zoneCache
 }
 
 // NewHook builds a hook. Logger may be nil.
@@ -32,7 +30,7 @@ func NewHook(log *slog.Logger) *Hook {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hook{log: log, now: time.Now, zones: map[string]*time.Location{}}
+	return &Hook{log: log, now: time.Now, zones: newZoneCache(log)}
 }
 
 // AfterSync implements syncer.Notifier.
@@ -42,13 +40,13 @@ func (h *Hook) AfterSync(ctx context.Context, q *dbgen.Queries, r *syncer.Result
 		return err
 	}
 	out := Plan(in)
-	inserted, err := Apply(ctx, q, in.UserID, out)
+	applied, err := Apply(ctx, q, in.UserID, out)
 	if err != nil {
 		return err
 	}
-	if inserted > 0 || len(out.CancelEvaluations) > 0 {
-		h.log.Info("notify: planned", "user_id", r.UserID, "candidates", len(out.Candidates), "inserted", inserted,
-			"cancelled_evaluations", len(out.CancelEvaluations), "events", len(r.Events))
+	if applied.Inserted > 0 || applied.CancelledWindows > 0 || len(out.CancelEvaluations) > 0 {
+		h.log.Info("notify: planned", "user_id", r.UserID, "candidates", len(out.Candidates), "inserted", applied.Inserted,
+			"cancelled_evaluations", len(out.CancelEvaluations), "cancelled_windows", applied.CancelledWindows, "events", len(r.Events))
 	}
 	return nil
 }
@@ -64,7 +62,7 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 	if err != nil {
 		return Input{}, fmt.Errorf("notify: settings %d: %w", r.UserID, err)
 	}
-	loc := h.zone(user.Timezone)
+	loc := h.zones.load(user.Timezone)
 	in := Input{UserID: r.UserID, Now: now, Location: loc, Locale: i18n.Match(user.Locale), Settings: SettingsFromRow(settingsRow)}
 	for _, ev := range r.Events {
 		in.Events = append(in.Events, Event{Kind: EventKind(ev.Kind), EvaluationID: ev.EvaluationID, Role: Role(ev.Role),
@@ -93,55 +91,89 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 		lnow := now.In(loc)
 		from := time.Date(lnow.Year(), lnow.Month(), lnow.Day(), 0, 0, 0, 0, time.UTC)
 		to := from.Add(ReminderHorizon)
-		classes, err := q.ListTimetableOccurrences(ctx, dbgen.ListTimetableOccurrencesParams{UserID: r.UserID, FromDate: from, ToDate: to})
+		busy, err := loadBusy(ctx, q, r.UserID, from, to, now, now.Add(ReminderHorizon))
 		if err != nil {
-			return Input{}, fmt.Errorf("notify: timetable: %w", err)
+			return Input{}, err
 		}
-		for _, c := range classes {
-			in.Busy = append(in.Busy, Busy{Title: c.Title, StartsAt: c.StartsAt, EndsAt: c.EndsAt})
-		}
-		events, err := q.ListPersonalEvents(ctx, dbgen.ListPersonalEventsParams{UserID: r.UserID, FromTs: now, ToTs: now.Add(ReminderHorizon)})
-		if err != nil {
-			return Input{}, fmt.Errorf("notify: personal events: %w", err)
-		}
-		for _, e := range events {
-			in.Busy = append(in.Busy, Busy{Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt, AllDay: e.AllDay})
-		}
+		in.Busy = busy
 	}
 	return in, nil
 }
 
-// zone loads a time zone once per name; an unknown name (which the API
-// validates against) falls back to UTC rather than failing the sync.
-func (h *Hook) zone(name string) *time.Location {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if loc, ok := h.zones[name]; ok {
+// loadBusy lists the user's classes on the local dates [fromDate, toDate]
+// (each a UTC midnight, as the date parameter wants it) and the personal
+// events overlapping [from, to), as Busy items.
+func loadBusy(ctx context.Context, q *dbgen.Queries, userID int64, fromDate, toDate, from, to time.Time) ([]Busy, error) {
+	var busy []Busy
+	classes, err := q.ListTimetableOccurrences(ctx, dbgen.ListTimetableOccurrencesParams{UserID: userID, FromDate: fromDate, ToDate: toDate})
+	if err != nil {
+		return nil, fmt.Errorf("notify: timetable: %w", err)
+	}
+	for _, c := range classes {
+		busy = append(busy, Busy{Title: c.Title, StartsAt: c.StartsAt, EndsAt: c.EndsAt})
+	}
+	events, err := q.ListPersonalEvents(ctx, dbgen.ListPersonalEventsParams{UserID: userID, FromTs: from, ToTs: to})
+	if err != nil {
+		return nil, fmt.Errorf("notify: personal events: %w", err)
+	}
+	for _, e := range events {
+		busy = append(busy, Busy{Title: e.Title, StartsAt: e.StartsAt, EndsAt: e.EndsAt, AllDay: e.AllDay})
+	}
+	return busy, nil
+}
+
+// zoneCache loads each time zone once. An unknown name (which the API
+// validates against) falls back to UTC rather than failing the caller.
+type zoneCache struct {
+	log   *slog.Logger
+	mu    sync.Mutex
+	zones map[string]*time.Location
+}
+
+func newZoneCache(log *slog.Logger) *zoneCache {
+	return &zoneCache{log: log, zones: map[string]*time.Location{}}
+}
+
+func (z *zoneCache) load(name string) *time.Location {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if loc, ok := z.zones[name]; ok {
 		return loc
 	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
-		h.log.Warn("notify: unknown time zone, using UTC", "timezone", name)
+		z.log.Warn("notify: unknown time zone, using UTC", "timezone", name)
 		loc = time.UTC
 	}
-	h.zones[name] = loc
+	z.zones[name] = loc
 	return loc
 }
 
-// Apply writes a plan: cancellations first, then the candidates. It returns
-// how many rows were actually inserted (or revived); the rest already
-// existed. Meant to run inside the caller's transaction.
-func Apply(ctx context.Context, q *dbgen.Queries, userID int64, out Output) (int, error) {
+// Applied is what Apply did to the outbox.
+type Applied struct {
+	Inserted         int // candidates actually inserted (or revived); the rest already existed
+	CancelledWindows int // pending window rows cancelled because their window is no longer open
+}
+
+// Apply writes a plan: cancellations first (the evaluations' rows, then the
+// window rows that no open window matches), then the candidates. Meant to
+// run inside the caller's transaction.
+func Apply(ctx context.Context, q *dbgen.Queries, userID int64, out Output) (Applied, error) {
+	var a Applied
 	for _, id := range out.CancelEvaluations {
 		if err := q.CancelPendingForEvaluation(ctx, id); err != nil {
-			return 0, fmt.Errorf("notify: cancel pending for evaluation %d: %w", id, err)
+			return a, fmt.Errorf("notify: cancel pending for evaluation %d: %w", id, err)
 		}
 	}
-	inserted := 0
+	n, err := cancelVanishedWindows(ctx, q, userID, out.OpenWindows)
+	if err != nil {
+		return a, err
+	}
+	a.CancelledWindows = n
 	for _, c := range out.Candidates {
 		data, err := json.Marshal(c.Data)
 		if err != nil {
-			return inserted, fmt.Errorf("notify: encode data for %s: %w", c.DedupeKey, err)
+			return a, fmt.Errorf("notify: encode data for %s: %w", c.DedupeKey, err)
 		}
 		_, err = q.EnqueueNotification(ctx, dbgen.EnqueueNotificationParams{
 			UserID: userID, Kind: string(c.Kind), DedupeKey: c.DedupeKey, EvaluationID: c.EvaluationID,
@@ -149,13 +181,53 @@ func Apply(ctx context.Context, q *dbgen.Queries, userID int64, out Output) (int
 		})
 		switch {
 		case err == nil:
-			inserted++
+			a.Inserted++
 		case errors.Is(err, pgx.ErrNoRows): // already queued, sent or failed: leave it
 		default:
-			return inserted, fmt.Errorf("notify: enqueue %s: %w", c.DedupeKey, err)
+			return a, fmt.Errorf("notify: enqueue %s: %w", c.DedupeKey, err)
 		}
 	}
-	return inserted, nil
+	return a, nil
+}
+
+// cancelVanishedWindows cancels the user's pending slot reminders and
+// window conflict notices about a window that is not open any more: the
+// user closed it on the intra, or closed its first chunks (it then begins
+// later and the plan holds it under its new time). A window that came
+// back is revived by the enqueue that follows (same key).
+func cancelVanishedWindows(ctx context.Context, q *dbgen.Queries, userID int64, open []time.Time) (int, error) {
+	rows, err := q.ListPendingWindowNotifications(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("notify: pending window rows: %w", err)
+	}
+	ids := vanishedWindowRows(rows, open)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := q.CancelNotifications(ctx, ids)
+	if err != nil {
+		return 0, fmt.Errorf("notify: cancel window rows: %w", err)
+	}
+	return int(n), nil
+}
+
+// vanishedWindowRows picks the rows whose key names a window begin time
+// that is not among the open windows. A row whose key carries no time is
+// left alone: it cannot be judged.
+func vanishedWindowRows(rows []dbgen.ListPendingWindowNotificationsRow, open []time.Time) []int64 {
+	keep := make(map[int64]bool, len(open))
+	for _, t := range open {
+		keep[t.Unix()] = true
+	}
+	var ids []int64
+	for _, row := range rows {
+		at := parseKey(row.DedupeKey).At
+		if at.IsZero() || keep[at.Unix()] {
+			continue
+		}
+		ids = append(ids, row.ID)
+	}
+	return ids
 }
 
 // SettingsFromRow converts a notification_settings row.
@@ -183,10 +255,14 @@ func SettingsFromRow(row dbgen.NotificationSetting) Settings {
 
 // EvaluationFromRow converts a ListUserEvaluations row.
 func EvaluationFromRow(row dbgen.ListUserEvaluationsRow) Evaluation {
-	e := Evaluation{ID: row.ID, Role: Role(row.Role), BeginAt: row.BeginAt, EndAt: row.EndAt,
-		Corrector: row.CorrectorLogin, Correcteds: row.CorrectedLogins, Cancelled: row.CancelledAt != nil}
-	if row.ProjectName != nil {
-		e.Project = *row.ProjectName
+	return evaluation(row.ID, row.Role, row.BeginAt, row.EndAt, row.ProjectName, row.CorrectorLogin, row.CorrectedLogins, row.CancelledAt)
+}
+
+func evaluation(id int64, role string, begin, end time.Time, project *string, corrector string, correcteds []string, cancelledAt *time.Time) Evaluation {
+	e := Evaluation{ID: id, Role: Role(role), BeginAt: begin, EndAt: end,
+		Corrector: corrector, Correcteds: correcteds, Cancelled: cancelledAt != nil}
+	if project != nil {
+		e.Project = *project
 	}
 	return e
 }

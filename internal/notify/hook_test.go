@@ -242,3 +242,65 @@ func mustZone(name string) *time.Location {
 	}
 	return loc
 }
+
+// A pending slot reminder (and window conflict notice) whose window is no
+// longer open after a sync is cancelled: the user closed the slot, or its
+// first chunks (the window then begins later and gets its own row). A
+// window that only lost its last chunks keeps its row; one that comes
+// back revives it.
+func TestHookCancelsRowsOfClosedWindows(t *testing.T) {
+	h := newHookHarness(t)
+	h.afterSync(syncer.Event{Kind: syncer.EvaluationCreated, EvaluationID: 9000001, Role: intra.RoleCorrected, BeginAt: h.eval})
+	w := h.eval.Add(24 * time.Hour)
+	reminder := "slot_reminder:u100001:t" + itoa(w.Unix()) + ":l30"
+	conflict := "conflict:u100001:w" + itoa(w.Unix())
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := h.pool.Exec(context.Background(), stmt, args...); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+
+	// The last two chunks are closed: same window, still pending.
+	exec(`UPDATE slots SET deleted_at = now() WHERE id IN (7000007, 7000008)`)
+	h.afterSync()
+	if got := h.rows(); got[reminder] != "pending" || got[conflict] != "pending" {
+		t.Errorf("after shortening the end: %v", got)
+	}
+
+	// The first two chunks are closed: the window now begins 30 minutes
+	// later — the old rows go, new ones come.
+	exec(`UPDATE slots SET deleted_at = now() WHERE id IN (7000001, 7000002)`)
+	h.afterSync()
+	later := w.Add(30 * time.Minute)
+	got := h.rows()
+	if got[reminder] != "cancelled" || got[conflict] != "cancelled" {
+		t.Errorf("after shortening the start: %v", got)
+	}
+	if got["slot_reminder:u100001:t"+itoa(later.Unix())+":l30"] != "pending" || got["conflict:u100001:w"+itoa(later.Unix())] != "pending" {
+		t.Errorf("new window not planned: %v", got)
+	}
+
+	// The whole window is closed: its rows go; the evaluation's stay.
+	exec(`UPDATE slots SET deleted_at = now() WHERE user_id = 100001`)
+	h.afterSync()
+	got = h.rows()
+	if got["slot_reminder:u100001:t"+itoa(later.Unix())+":l30"] != "cancelled" || got["conflict:u100001:w"+itoa(later.Unix())] != "cancelled" {
+		t.Errorf("after closing the window: %v", got)
+	}
+	if got["eval_reminder:u100001:e9000001:t"+itoa(h.eval.Unix())+":l15"] != "pending" {
+		t.Errorf("evaluation rows touched: %v", got)
+	}
+
+	// The original window is back (the user opened it again, or the
+	// intra hiccuped): the same keys are revived.
+	exec(`UPDATE slots SET deleted_at = NULL WHERE user_id = 100001`)
+	h.afterSync()
+	got = h.rows()
+	if got[reminder] != "pending" || got[conflict] != "pending" {
+		t.Errorf("after reopening: %v", got)
+	}
+	if got["slot_reminder:u100001:t"+itoa(later.Unix())+":l30"] != "cancelled" {
+		t.Errorf("the later window's row came back: %v", got)
+	}
+}

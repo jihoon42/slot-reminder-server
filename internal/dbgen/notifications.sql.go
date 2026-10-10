@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+const cancelNotifications = `-- name: CancelNotifications :execrows
+UPDATE notifications
+SET status = 'cancelled'
+WHERE id = ANY($1::bigint[])
+  AND status = 'pending'
+`
+
+// Pending rows only: a sent or failed row is history.
+func (q *Queries) CancelNotifications(ctx context.Context, ids []int64) (int64, error) {
+	result, err := q.db.Exec(ctx, cancelNotifications, ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const cancelPendingForEvaluation = `-- name: CancelPendingForEvaluation :exec
 UPDATE notifications
 SET status = 'cancelled'
@@ -102,6 +118,86 @@ func (q *Queries) GetNotificationSettings(ctx context.Context, userID int64) (No
 		&i.QuietHoursStartMinute,
 		&i.QuietHoursEndMinute,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getOpenSlotWindow = `-- name: GetOpenSlotWindow :one
+SELECT begin_at::timestamptz AS begin_at, end_at::timestamptz AS end_at, chunk_count::int AS chunk_count
+FROM open_slot_windows
+WHERE user_id = $1
+  AND begin_at = $2::timestamptz
+`
+
+type GetOpenSlotWindowParams struct {
+	UserID  int64     `json:"user_id"`
+	BeginAt time.Time `json:"begin_at"`
+}
+
+type GetOpenSlotWindowRow struct {
+	BeginAt    time.Time `json:"begin_at"`
+	EndAt      time.Time `json:"end_at"`
+	ChunkCount int32     `json:"chunk_count"`
+}
+
+// The open window that begins exactly at begin_at, if the user still has one.
+func (q *Queries) GetOpenSlotWindow(ctx context.Context, arg GetOpenSlotWindowParams) (GetOpenSlotWindowRow, error) {
+	row := q.db.QueryRow(ctx, getOpenSlotWindow, arg.UserID, arg.BeginAt)
+	var i GetOpenSlotWindowRow
+	err := row.Scan(&i.BeginAt, &i.EndAt, &i.ChunkCount)
+	return i, err
+}
+
+const getUserEvaluation = `-- name: GetUserEvaluation :one
+SELECT ue.id,
+       ue.role,
+       ue.begin_at,
+       ue.end_at,
+       ue.cancelled_at,
+       p.name AS project_name,
+       COALESCE((SELECT iu.login
+                   FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+                  WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector'), '')::text AS corrector_login,
+       (SELECT array_agg(iu.login ORDER BY iu.login)
+          FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+         WHERE ep.evaluation_id = ue.id AND ep.role = 'corrected')::text[]        AS corrected_logins
+FROM user_evaluations ue
+LEFT JOIN projects p ON p.id = ue.project_id
+WHERE ue.user_id = $1
+  AND ue.id = $2
+`
+
+type GetUserEvaluationParams struct {
+	UserID       int64 `json:"user_id"`
+	EvaluationID int64 `json:"evaluation_id"`
+}
+
+type GetUserEvaluationRow struct {
+	ID              int64      `json:"id"`
+	Role            string     `json:"role"`
+	BeginAt         time.Time  `json:"begin_at"`
+	EndAt           time.Time  `json:"end_at"`
+	CancelledAt     *time.Time `json:"cancelled_at"`
+	ProjectName     *string    `json:"project_name"`
+	CorrectorLogin  string     `json:"corrector_login"`
+	CorrectedLogins []string   `json:"corrected_logins"`
+}
+
+// One evaluation the user takes part in, with what its text is made of
+// (the same pieces ListUserEvaluations gives the planner). No row when the
+// user is no longer a participant.
+func (q *Queries) GetUserEvaluation(ctx context.Context, arg GetUserEvaluationParams) (GetUserEvaluationRow, error) {
+	row := q.db.QueryRow(ctx, getUserEvaluation, arg.UserID, arg.EvaluationID)
+	var i GetUserEvaluationRow
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.BeginAt,
+		&i.EndAt,
+		&i.CancelledAt,
+		&i.ProjectName,
+		&i.CorrectorLogin,
+		&i.CorrectedLogins,
 	)
 	return i, err
 }
@@ -215,6 +311,44 @@ func (q *Queries) ListNotificationHistory(ctx context.Context, arg ListNotificat
 			&i.SentAt,
 			&i.CreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPendingWindowNotifications = `-- name: ListPendingWindowNotifications :many
+
+SELECT id, dedupe_key
+FROM notifications
+WHERE user_id = $1
+  AND status = 'pending'
+  AND (kind = 'slot_reminder' OR (kind = 'conflict' AND evaluation_id IS NULL))
+ORDER BY id
+`
+
+type ListPendingWindowNotificationsRow struct {
+	ID        int64  `json:"id"`
+	DedupeKey string `json:"dedupe_key"`
+}
+
+// Window rows (data-model.md §6): a slot reminder or a window conflict
+// notice is keyed on the window's begin time. After a sync, the hook cancels
+// the pending ones whose window is no longer open under that time.
+func (q *Queries) ListPendingWindowNotifications(ctx context.Context, userID int64) ([]ListPendingWindowNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingWindowNotifications, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingWindowNotificationsRow{}
+	for rows.Next() {
+		var i ListPendingWindowNotificationsRow
+		if err := rows.Scan(&i.ID, &i.DedupeKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -406,6 +540,27 @@ func (q *Queries) UpdateNotificationSettings(ctx context.Context, arg UpdateNoti
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateNotificationText = `-- name: UpdateNotificationText :exec
+
+UPDATE notifications
+SET title = $1, body = $2
+WHERE id = $3
+`
+
+type UpdateNotificationTextParams struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	ID    int64  `json:"id"`
+}
+
+// Send-time rendering (architecture.md §5.4): just before a row goes out,
+// the dispatcher renders it again from the mirror as it is now and keeps
+// the words it sent.
+func (q *Queries) UpdateNotificationText(ctx context.Context, arg UpdateNotificationTextParams) error {
+	_, err := q.db.Exec(ctx, updateNotificationText, arg.Title, arg.Body, arg.ID)
+	return err
 }
 
 const upsertDevice = `-- name: UpsertDevice :one

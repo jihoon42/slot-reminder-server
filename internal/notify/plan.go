@@ -3,17 +3,14 @@
 //
 // Plan is a pure function: every input is a value, so the rules are tested
 // with tables. Hook feeds it from the database inside the sync transaction;
-// Dispatcher drains the resulting outbox.
+// Dispatcher drains the resulting outbox, rendering each row once more from
+// the database just before it goes out (refresh.go).
 package notify
 
 import (
 	"fmt"
 	"sort"
-	"strings"
 	"time"
-
-	"github.com/jihoon42/slot-reminder-server/internal/i18n"
-	"github.com/jihoon42/slot-reminder-server/internal/schedule"
 )
 
 // Kind is notifications.kind.
@@ -119,7 +116,8 @@ type Input struct {
 }
 
 // Candidate is one notifications row to insert (dedupe_key decides whether
-// it is new).
+// it is new). Title and Body are rendered as of Input.Now; the dispatcher
+// renders them again from the database when the row is sent.
 type Candidate struct {
 	Kind         Kind
 	DedupeKey    string
@@ -136,6 +134,11 @@ type Output struct {
 	// CancelEvaluations lists evaluations whose pending reminders and
 	// conflict notices must be cancelled before the candidates go in.
 	CancelEvaluations []int64
+	// OpenWindows are the begin times of the open windows the plan saw.
+	// A pending slot reminder or window conflict notice keyed on any other
+	// time is about a window that closed, or lost its first chunks (it is
+	// then planned anew under its new begin time), and is cancelled.
+	OpenWindows []time.Time
 }
 
 const (
@@ -146,7 +149,9 @@ const (
 	// WindowHorizon does the same for open-slot reminders.
 	WindowHorizon = 48 * time.Hour
 	// DigestLeeway: the daily digest row is only created this close to its
-	// send time, so its content is at most one sync interval stale.
+	// send time. Its text is rendered again when it is sent, so this is not
+	// about freshness: a row made a day ahead would, on every day with
+	// nothing to tell, end up cancelled in the user's history.
 	DigestLeeway = 90 * time.Minute
 )
 
@@ -157,8 +162,12 @@ func Plan(in Input) Output {
 	if p.in.Location == nil {
 		p.in.Location = time.UTC
 	}
+	p.r = newRenderer(in.Now, in.Locale, p.in.Location)
 	for _, e := range in.Evaluations {
 		p.evals[e.ID] = e
+	}
+	for _, w := range in.Windows {
+		p.out.OpenWindows = append(p.out.OpenWindows, w.BeginAt)
 	}
 	p.events()
 	p.reminders()
@@ -170,6 +179,7 @@ func Plan(in Input) Output {
 
 type planner struct {
 	in    Input
+	r     renderer
 	evals map[int64]Evaluation
 	out   Output
 }
@@ -192,12 +202,8 @@ func (p *planner) events() {
 			if !s.NotifyEvalCreated {
 				continue
 			}
-			args := p.evalArgs(e, e.BeginAt)
 			p.add(Candidate{Kind: KindEvalCreated, DedupeKey: fmt.Sprintf("eval_created:u%d:e%d", p.in.UserID, id),
-				EvaluationID: &id, ScheduledFor: p.quiet(p.in.Now),
-				Title: p.t(byRole(e, i18n.MsgEvalCreatedCorrectorTitle, i18n.MsgEvalCreatedCorrectedTitle), args),
-				Body:  p.t(byRole(e, i18n.MsgEvalCreatedCorrectorBody, i18n.MsgEvalCreatedCorrectedBody), args),
-				Data:  evalData(id)})
+				EvaluationID: &id, ScheduledFor: p.quiet(p.in.Now), Data: evalData(id)}, p.r.evalCreated(e))
 
 		case EventEvaluationCancelled:
 			p.out.CancelEvaluations = append(p.out.CancelEvaluations, id)
@@ -211,9 +217,7 @@ func (p *planner) events() {
 			p.add(Candidate{Kind: KindEvalCancelled,
 				DedupeKey:    fmt.Sprintf("eval_cancelled:u%d:e%d:t%d", p.in.UserID, id, begin.Unix()),
 				EvaluationID: &id, ScheduledFor: p.in.Now, // time-sensitive: never deferred
-				Title: p.t(i18n.MsgEvalCancelledTitle, nil),
-				Body:  p.t(i18n.MsgEvalCancelledBody, i18n.Args{"when": p.when(begin), "project": p.project(e)}),
-				Data:  evalData(id)})
+				Data: evalData(id)}, p.r.evalCancelled(e, begin))
 
 		case EventEvaluationRescheduled:
 			p.out.CancelEvaluations = append(p.out.CancelEvaluations, id)
@@ -227,19 +231,14 @@ func (p *planner) events() {
 			p.add(Candidate{Kind: KindEvalRescheduled,
 				DedupeKey:    fmt.Sprintf("eval_rescheduled:u%d:e%d:t%d", p.in.UserID, id, begin.Unix()),
 				EvaluationID: &id, ScheduledFor: p.in.Now, // the new time may be soon: never deferred
-				Title: p.t(i18n.MsgEvalRescheduledTitle, nil),
-				Body: p.t(i18n.MsgEvalRescheduledBody, i18n.Args{"project": p.project(e),
-					"prev": p.when(ev.PreviousBeginAt), "when": p.when(begin)}),
-				Data: evalData(id)})
+				Data: evalData(id)}, p.r.evalRescheduled(e, ev.PreviousBeginAt, begin))
 
 		case EventTokenInvalid:
 			day := p.in.Now.In(p.in.Location).Format("2006-01-02")
 			p.add(Candidate{Kind: KindIntraTokenInvalid,
 				DedupeKey:    fmt.Sprintf("intra_token_invalid:u%d:d%s", p.in.UserID, day),
 				ScheduledFor: p.quiet(p.in.Now),
-				Title:        p.t(i18n.MsgIntraTokenInvalidTitle, nil),
-				Body:         p.t(i18n.MsgIntraTokenInvalidBody, nil),
-				Data:         map[string]any{"action": "login"}})
+				Data:         map[string]any{"action": "login"}}, p.r.tokenInvalid())
 		}
 	}
 }
@@ -254,15 +253,11 @@ func (p *planner) reminders() {
 				continue
 			}
 			id := e.ID
-			args := p.evalArgs(e, e.BeginAt)
-			args["lead"] = i18n.Duration(p.in.Locale, lead)
 			p.add(Candidate{Kind: KindEvalReminder,
 				DedupeKey: fmt.Sprintf("eval_reminder:u%d:e%d:t%d:l%d", p.in.UserID, id, e.BeginAt.Unix(),
 					int(lead/time.Minute)),
 				EvaluationID: &id, ScheduledFor: at, // reminders ignore quiet hours
-				Title: p.t(i18n.MsgEvalReminderTitle, args),
-				Body:  p.t(byRole(e, i18n.MsgEvalReminderCorrectorBody, i18n.MsgEvalReminderCorrectedBody), args),
-				Data:  evalData(id)})
+				Data: evalData(id)}, p.r.evalReminder(e, lead))
 		}
 	}
 }
@@ -280,10 +275,7 @@ func (p *planner) slotReminders() {
 			p.add(Candidate{Kind: KindSlotReminder,
 				DedupeKey:    fmt.Sprintf("slot_reminder:u%d:t%d:l%d", p.in.UserID, w.BeginAt.Unix(), int(lead/time.Minute)),
 				ScheduledFor: at,
-				Title:        p.t(i18n.MsgSlotReminderTitle, i18n.Args{"lead": i18n.Duration(p.in.Locale, lead)}),
-				Body: p.t(i18n.MsgSlotReminderBody, i18n.Args{"when": p.when(w.BeginAt),
-					"span": i18n.Duration(p.in.Locale, w.EndAt.Sub(w.BeginAt))}),
-				Data: windowData(w)})
+				Data:         windowData(w)}, p.r.slotReminder(w, lead))
 		}
 	}
 }
@@ -295,7 +287,7 @@ func (p *planner) conflicts() {
 		return
 	}
 	for _, e := range p.upcoming(ReminderHorizon) {
-		titles := p.overlapping(e.BeginAt, e.EndAt)
+		titles := overlappingTitles(p.in.Busy, e.BeginAt, e.EndAt)
 		if len(titles) == 0 {
 			continue
 		}
@@ -303,41 +295,21 @@ func (p *planner) conflicts() {
 		p.add(Candidate{Kind: KindConflict,
 			DedupeKey:    fmt.Sprintf("conflict:u%d:e%d:t%d", p.in.UserID, id, e.BeginAt.Unix()),
 			EvaluationID: &id, ScheduledFor: p.quiet(p.in.Now),
-			Title: p.t(i18n.MsgConflictTitle, nil),
-			Body: p.t(i18n.MsgConflictEvalBody, i18n.Args{"when": p.when(e.BeginAt), "project": p.project(e),
-				"titles": strings.Join(titles, ", ")}),
-			Data: evalData(id)})
+			Data: evalData(id)}, p.r.conflictEval(e, titles))
 	}
 	for _, w := range p.in.Windows {
 		if !w.BeginAt.After(p.in.Now) || w.BeginAt.Sub(p.in.Now) > WindowHorizon {
 			continue
 		}
-		titles := p.overlapping(w.BeginAt, w.EndAt)
+		titles := overlappingTitles(p.in.Busy, w.BeginAt, w.EndAt)
 		if len(titles) == 0 {
 			continue
 		}
 		p.add(Candidate{Kind: KindConflict,
 			DedupeKey:    fmt.Sprintf("conflict:u%d:w%d", p.in.UserID, w.BeginAt.Unix()),
 			ScheduledFor: p.quiet(p.in.Now),
-			Title:        p.t(i18n.MsgConflictTitle, nil),
-			Body:         p.t(i18n.MsgConflictWindowBody, i18n.Args{"when": p.when(w.BeginAt), "titles": strings.Join(titles, ", ")}),
-			Data:         windowData(w)})
+			Data:         windowData(w)}, p.r.conflictWindow(w, titles))
 	}
-}
-
-// overlapping returns the titles of busy items colliding with [from, to),
-// by the agenda's rule (schedule.Collides): half-open ranges, all-day events
-// left out.
-func (p *planner) overlapping(from, to time.Time) []string {
-	var titles []string
-	seen := map[string]bool{}
-	for _, b := range p.in.Busy {
-		if schedule.Collides(b.StartsAt, b.EndsAt, b.AllDay, from, to) && !seen[b.Title] {
-			seen[b.Title] = true
-			titles = append(titles, b.Title)
-		}
-	}
-	return titles
 }
 
 // ---------------------------------------------------------------- digest
@@ -355,55 +327,23 @@ func (p *planner) digest() {
 	if at.Sub(now) > DigestLeeway {
 		return
 	}
-	dayStart := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, p.in.Location)
-	dayEnd := dayStart.AddDate(0, 0, 1)
-	type line struct {
-		at   time.Time
-		text string
-	}
-	var lines []line
-	evals := 0
-	for _, e := range p.in.Evaluations {
-		if e.Cancelled || e.BeginAt.Before(dayStart) || !e.BeginAt.Before(dayEnd) {
-			continue
-		}
-		evals++
-		role := i18n.MsgRoleCorrected
-		if e.Role == RoleCorrector {
-			role = i18n.MsgRoleCorrector
-		}
-		lines = append(lines, line{e.BeginAt, p.t(i18n.MsgDailyDigestEvalLine, i18n.Args{
-			"clock": i18n.Clock(p.in.Locale, e.BeginAt, p.in.Location), "project": p.project(e), "role": p.t(role, nil)})})
-	}
-	windows := 0
-	for _, w := range p.in.Windows {
-		if w.BeginAt.Before(dayStart) || !w.BeginAt.Before(dayEnd) {
-			continue
-		}
-		windows++
-		lines = append(lines, line{w.BeginAt, p.t(i18n.MsgDailyDigestWindowLine, i18n.Args{
-			"clock": i18n.Clock(p.in.Locale, w.BeginAt, p.in.Location),
-			"span":  i18n.Duration(p.in.Locale, w.EndAt.Sub(w.BeginAt))})})
-	}
-	if len(lines) == 0 {
+	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, p.in.Location)
+	txt, ok := p.r.digest(day, p.in.Evaluations, p.in.Windows)
+	if !ok {
 		return // nothing that day: no digest rather than an empty one
-	}
-	sort.SliceStable(lines, func(i, j int) bool { return lines[i].at.Before(lines[j].at) })
-	body := []string{p.t(i18n.MsgDailyDigestSummary, i18n.Args{"evals": fmt.Sprint(evals), "windows": fmt.Sprint(windows)})}
-	for _, l := range lines {
-		body = append(body, l.text)
 	}
 	p.add(Candidate{Kind: KindDailyDigest,
 		DedupeKey:    fmt.Sprintf("daily_digest:u%d:d%s", p.in.UserID, at.Format("2006-01-02")),
 		ScheduledFor: at, // the user chose this time; quiet hours do not move it
-		Title:        p.t(i18n.MsgDailyDigestTitle, nil),
-		Body:         strings.Join(body, "\n"),
-		Data:         map[string]any{"date": at.Format("2006-01-02")}})
+		Data:         map[string]any{"date": at.Format("2006-01-02")}}, txt)
 }
 
 // ---------------------------------------------------------------- helpers
 
-func (p *planner) add(c Candidate) { p.out.Candidates = append(p.out.Candidates, c) }
+func (p *planner) add(c Candidate, txt text) {
+	c.Title, c.Body = txt.Title, txt.Body
+	p.out.Candidates = append(p.out.Candidates, c)
+}
 
 // upcoming lists the user's not-cancelled evaluations starting after now
 // and within horizon, in time order.
@@ -417,46 +357,6 @@ func (p *planner) upcoming(horizon time.Duration) []Evaluation {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
 	return out
-}
-
-func (p *planner) t(key string, args i18n.Args) string { return i18n.T(p.in.Locale, key, args) }
-
-func (p *planner) when(t time.Time) string {
-	return i18n.When(p.in.Locale, t, p.in.Now, p.in.Location)
-}
-
-func (p *planner) project(e Evaluation) string {
-	if e.Project == "" {
-		return p.t(i18n.MsgProjectUnknown, nil)
-	}
-	return e.Project
-}
-
-// who names the other side of an evaluation from the user's point of view.
-func (p *planner) who(e Evaluation) string {
-	if e.Role == RoleCorrector {
-		if len(e.Correcteds) == 0 {
-			return p.t(i18n.MsgWhoHidden, nil)
-		}
-		return strings.Join(e.Correcteds, ", ")
-	}
-	if e.Corrector == "" {
-		return p.t(i18n.MsgWhoHidden, nil)
-	}
-	return e.Corrector
-}
-
-// evalArgs is the placeholder set every evaluation message uses.
-func (p *planner) evalArgs(e Evaluation, begin time.Time) i18n.Args {
-	return i18n.Args{"when": p.when(begin), "project": p.project(e), "who": p.who(e)}
-}
-
-// byRole picks the message key for the user's side of the evaluation.
-func byRole(e Evaluation, corrector, corrected string) string {
-	if e.Role == RoleCorrector {
-		return corrector
-	}
-	return corrected
 }
 
 // quiet defers t to the end of the user's quiet hours when it falls inside
