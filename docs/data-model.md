@@ -112,7 +112,7 @@ erDiagram
 
 **`notification_settings`** — 사용자당 한 줄, **가입 시 기본값으로 생성**(쿼리에서 INNER JOIN 가능). 리드 타임은 분 단위 배열: `eval_reminder_leads`(기본 `{1440,60,15}`), `slot_reminder_leads`(기본 `{30}` — "열어 둔 슬롯이 30분 뒤 시작하는데 아직 아무도 안 잡았다"는 대기 알림). 종류별 on/off, 일일 다이제스트 시각, 방해금지 시간대(현지 분, 자정 넘김 허용). `CHECK (0 < ALL (…))`로 0 이하 리드 타임을 막는다.
 
-**`notifications`** — 아웃박스이자 이력. 한 줄 = 한 사용자에게 가는 메시지 하나. **`dedupe_key UNIQUE`가 핵심**으로, 동기화가 같은 사실을 몇 번 관찰하든 같은 알림은 한 줄만 생긴다(`INSERT … ON CONFLICT (dedupe_key) DO UPDATE … WHERE status = 'cancelled'`: 이미 있으면 아무것도 안 하되, 취소됐던 같은 키는 되살린다 — 사라졌다 돌아온 평가의 리마인더). 제목/본문은 생성 시점에 `users.locale`로 렌더링해 저장한다(앱 내 알림 센터가 그대로 읽음). `data jsonb`는 딥링크 페이로드. `status ∈ {pending, sent, failed, cancelled}`, 부분 인덱스 `(scheduled_for) WHERE status='pending'`로 디스패처가 마감분만 훑는다.
+**`notifications`** — 아웃박스이자 이력. 한 줄 = 한 사용자에게 가는 메시지 하나. **`dedupe_key UNIQUE`가 핵심**으로, 동기화가 같은 사실을 몇 번 관찰하든 같은 알림은 한 줄만 생긴다(`INSERT … ON CONFLICT (dedupe_key) DO UPDATE … WHERE status = 'cancelled'`: 이미 있으면 아무것도 안 하되, 취소됐던 같은 키는 되살린다 — 사라졌다 돌아온 평가의 리마인더). 제목/본문은 생성 시점에 `users.locale`로 렌더링해 저장하고(대기 중에도 앱 내 알림 센터가 읽을 글자가 있게), 디스패처가 **보내기 직전 그때의 미러·사용자 시간대·언어로 다시 렌더링해 덮어쓴다** — 저장된 글자가 곧 보낸 글자다(architecture §5.4). `data jsonb`는 딥링크 페이로드. `status ∈ {pending, sent, failed, cancelled}`, 부분 인덱스 `(scheduled_for) WHERE status='pending'`로 디스패처가 마감분만 훑는다.
 
 **`notification_deliveries`** — 알림 × 기기 전송 기록. 어떤 토큰이 거절됐는지 추적해 `devices.invalidated_at`을 세팅하는 근거가 된다.
 
@@ -194,9 +194,9 @@ erDiagram
 
 **종일 일정(`all_day`)은 충돌·충돌 알림에서 제외한다**(2026-10-07): 하루 중 언제인지 모르는 메모 성격이고 Google·Outlook도 종일을 기본 free로 본다. 정말 자리를 비우는 날은 시각 일정으로 넣는다. 종일 일정 자체는 아젠다·ICS에 그대로 나가고 `conflicts`에서만 빠진다 — 판정은 아젠다와 `conflict` 알림이 같은 함수(`schedule.Collides`)를 쓴다.
 
-키에 `begin_epoch`를 넣는 이유: 시각이 바뀌면 이미 보낸 24시간 전 알림과 무관하게 새 시각 기준 알림이 다시 나가야 하고, 옛 시각의 미발송 알림은 `CancelPendingForEvaluation`으로 취소된다. 창(`slot_reminder`)은 42 슬롯 id가 아니라 창의 시작 시각으로 식별한다 — 청크 id는 인트라에서 슬롯을 열었다 닫으면 바뀌지만 "목요일 14시 창"이라는 사실은 같기 때문이다.
+키에 `begin_epoch`를 넣는 이유: 시각이 바뀌면 이미 보낸 24시간 전 알림과 무관하게 새 시각 기준 알림이 다시 나가야 하고, 옛 시각의 미발송 알림은 `CancelPendingForEvaluation`으로 취소된다. 창(`slot_reminder`)은 42 슬롯 id가 아니라 창의 시작 시각으로 식별한다 — 청크 id는 인트라에서 슬롯을 열었다 닫으면 바뀌지만 "목요일 14시 창"이라는 사실은 같기 때문이다. 같은 이유로 **창 행의 취소도 시작 시각으로 판정한다**: 동기화 뒤 훅이 대기 중인 `slot_reminder`·창 `conflict` 가운데 키의 시각이 지금 열린 창의 시작이 아닌 것을 취소한다(창을 닫았거나 앞쪽 청크를 닫아 시작이 밀린 경우; 뒤쪽만 줄어든 창은 같은 행이 새 길이로 나간다). 키의 `t`/`w`·`l`·`d` 조각은 디스패처가 보내기 직전 주제를 다시 읽을 때도 읽는다 — 형식이 계약이다.
 
-방해금지 시간대에 걸린 `scheduled_for`는 생성 시점에 시간대 끝으로 미룬다(리마인더는 예외 — 평가 15분 전 알림을 아침으로 미루면 의미가 없다). 디스패처는 **하나의 프로세스**로 돌리고(`ListDueNotifications`에 리스 컬럼이 없는 이유), 전송 실패는 `MarkNotificationFailed`가 `attempts`를 올리며 재시도하다 상한에서 `failed`로 마감한다.
+방해금지 시간대에 걸린 `scheduled_for`는 생성 시점에 시간대 끝으로 미룬다(리마인더는 예외 — 평가 15분 전 알림을 아침으로 미루면 의미가 없다). 디스패처는 **하나의 프로세스**로 돌리고(`ListDueNotifications`에 리스 컬럼이 없는 이유), 전송 실패는 `MarkNotificationFailed`가 `attempts`를 올리며 재시도하다 상한에서 `failed`로 마감한다. 보내기 직전 주제가 사라진 행 — 취소·이동·종료된 평가, 닫힌 창, 비어 버린 요약, 사라진 겹침 — 은 디스패처가 `cancelled`로 마감하고 보내지 않는다(architecture §5.4).
 
 ## 7. 핵심 조회
 
@@ -223,7 +223,7 @@ erDiagram
 | 시간표 겹침을 EXCLUDE 제약으로 | 앱 검증만 | 에브리타임 규칙을 DB가 보장; AI 추출 결과도 같은 문에서 걸러진다. |
 | 상태 컬럼 대신 시각 컬럼(`cancelled_at`, `filled_at`, `deleted_at`) | `status` enum | 언제 그렇게 됐는지가 같이 남고, 진실이 둘이 되지 않는다. |
 | 토큰·세션·피드 비밀은 해시/암호화 저장 | 평문 | DB 유출 = 계정 탈취가 되지 않게. |
-| 알림 제목/본문을 생성 시 렌더링 | 전송 시 렌더링 | 알림 센터 이력이 그대로 재사용되고, 디스패처가 단순해진다. |
+| 알림 제목/본문을 생성 시 렌더링해 저장하고, 전송 시 같은 코드로 다시 렌더링해 덮어씀 | 생성 시에만(처음 구현) / 전송 시에만(재료만 저장) | 대기 중인 행도 알림 센터에 읽을 글자가 있고, 보낸 글자는 보낸 시점의 사실·시간대·언어를 따른다. 처음 구현(생성 시에만)은 전날 만든 "내일 14:00"이 당일에 그대로 나가고 그 사이 보이게 된 팀이 "미공개"로 나갔다(2026-10-11 실기기). |
 | `raw jsonb` on evaluations | 없음 | API 동작을 아직 다 모르는 단계의 보험. 안정되면 제거 가능. |
 
 ## 9. 실제 42 API 응답으로 확인할 것

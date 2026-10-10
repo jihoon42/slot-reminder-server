@@ -116,3 +116,59 @@ FROM notifications
 WHERE user_id = sqlc.arg(user_id)
 ORDER BY created_at DESC
 LIMIT sqlc.arg(max_rows)::int OFFSET sqlc.arg(skip)::int;
+
+-- Window rows (data-model.md §6): a slot reminder or a window conflict
+-- notice is keyed on the window's begin time. After a sync, the hook cancels
+-- the pending ones whose window is no longer open under that time.
+
+-- name: ListPendingWindowNotifications :many
+SELECT id, dedupe_key
+FROM notifications
+WHERE user_id = sqlc.arg(user_id)
+  AND status = 'pending'
+  AND (kind = 'slot_reminder' OR (kind = 'conflict' AND evaluation_id IS NULL))
+ORDER BY id;
+
+-- name: CancelNotifications :execrows
+-- Pending rows only: a sent or failed row is history.
+UPDATE notifications
+SET status = 'cancelled'
+WHERE id = ANY(sqlc.arg(ids)::bigint[])
+  AND status = 'pending';
+
+-- Send-time rendering (architecture.md §5.4): just before a row goes out,
+-- the dispatcher renders it again from the mirror as it is now and keeps
+-- the words it sent.
+
+-- name: UpdateNotificationText :exec
+UPDATE notifications
+SET title = sqlc.arg(title), body = sqlc.arg(body)
+WHERE id = sqlc.arg(id);
+
+-- name: GetUserEvaluation :one
+-- One evaluation the user takes part in, with what its text is made of
+-- (the same pieces ListUserEvaluations gives the planner). No row when the
+-- user is no longer a participant.
+SELECT ue.id,
+       ue.role,
+       ue.begin_at,
+       ue.end_at,
+       ue.cancelled_at,
+       p.name AS project_name,
+       COALESCE((SELECT iu.login
+                   FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+                  WHERE ep.evaluation_id = ue.id AND ep.role = 'corrector'), '')::text AS corrector_login,
+       (SELECT array_agg(iu.login ORDER BY iu.login)
+          FROM evaluation_participants ep JOIN intra_users iu ON iu.id = ep.intra_user_id
+         WHERE ep.evaluation_id = ue.id AND ep.role = 'corrected')::text[]        AS corrected_logins
+FROM user_evaluations ue
+LEFT JOIN projects p ON p.id = ue.project_id
+WHERE ue.user_id = sqlc.arg(user_id)
+  AND ue.id = sqlc.arg(evaluation_id);
+
+-- name: GetOpenSlotWindow :one
+-- The open window that begins exactly at begin_at, if the user still has one.
+SELECT begin_at::timestamptz AS begin_at, end_at::timestamptz AS end_at, chunk_count::int AS chunk_count
+FROM open_slot_windows
+WHERE user_id = sqlc.arg(user_id)
+  AND begin_at = sqlc.arg(begin_at)::timestamptz;

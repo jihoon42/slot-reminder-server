@@ -234,17 +234,30 @@ sequenceDiagram
 | `daily_digest` | 설정됨, **보낼 시각까지 90분 이내**일 때만 만들고, 그날 평가·창이 하나도 없으면 만들지 않는다 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
 | `intra_token_invalid` | 이벤트 | now (방해금지 적용) |
 
-지평선을 두는 이유: 동기화 창은 30일이지만 리마인더를 30일 치 미리 쌓아 두면 대기 큐만 커진다; 매 동기화마다 다시 계획되므로 7일이면 충분하다. 다이제스트를 90분 전에야 만드는 이유: 제목·본문은 생성 시점에 렌더링되므로 하루 전에 만들면 내용이 낡는다 — 동기화 간격(최대 60분) 안에서 만들어 신선하게 둔다.
+지평선을 두는 이유: 동기화 창은 30일이지만 리마인더를 30일 치 미리 쌓아 두면 대기 큐만 커진다; 매 동기화마다 다시 계획되므로 7일이면 충분하다. 다이제스트를 90분 전에야 만드는 이유: 내용은 보낼 때 다시 렌더링되므로(5.4절) 신선도 문제는 아니고, 하루 전에 만들면 "그날 아무것도 없는" 날마다 행을 만들었다가 보낼 때 취소하게 돼 이력에 `cancelled` 행이 쌓인다 — 동기화 간격(최대 60분) 안에서, 그날 뭔가 있을 때만 만든다.
 
 같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다(pgx의 `ErrNoRows`가 "이미 있음"). 단, **`cancelled` 상태의 같은 키는 되살린다**(`ON CONFLICT … DO UPDATE … WHERE status = 'cancelled'`): 평가가 API 딸꾹질로 잠깐 사라졌다가 같은 시각으로 돌아오면 리마인더도 돌아와야 한다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다). 이벤트가 가리키는 평가가 목록에 없어도(창 밖) 이벤트 자체의 시각·역할로 문구를 만든다 — 과제명만 "평가"로 뭉뚱그려진다.
 
-방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 렌더링한다 — `internal/i18n`의 메시지 카탈로그(언어 × 35키 — 알림 26, ICS 9 —, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
+방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 **한 번 렌더링해 저장**하고(대기 중인 행도 알림 센터가 읽을 수 있게), 보낼 때 디스패처가 **같은 코드(`notify/render.go`의 `renderer`)로 다시 렌더링해 덮어쓴다**(5.4절) — `internal/i18n`의 메시지 카탈로그(언어 × 35키 — 알림 26, ICS 9 —, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
 
-`notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → `EnqueueNotification` 순으로 적는다. 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
+`notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → **열린 창에 없는 창 행 취소** → `EnqueueNotification` 순으로 적는다(`Apply`). 창 행 취소: `Plan`은 자기가 본 열린 창의 시작 시각 집합(`Output.OpenWindows`)을 돌려주고, `Apply`는 그 사용자의 대기 중 `slot_reminder`와 창 `conflict`(`evaluation_id IS NULL`) 가운데 키의 `t`/`w` 시각이 집합에 없는 것을 취소한다(`ListPendingWindowNotifications` → `CancelNotifications`) — 사용자가 인트라에서 슬롯을 닫았거나 앞쪽 청크를 닫아 창의 시작이 바뀐 경우(새 시작 시각으로 새 행이 생긴다; 뒤쪽만 줄어든 창은 키가 같아 그대로 두고 보낼 때 새 길이로 렌더링된다). 창이 돌아오면 같은 키의 enqueue가 되살린다. 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
 
 ### 5.4 알림 전송 (`notify.Dispatcher`)
 
-15초 틱, 한 번에 50행. `ListDueNotifications(50)` → 각 행에 대해 `ListPushTargets(user)` → 기기마다 어댑터 `Push` → `RecordDelivery` → 결과 판정. 50행이 꽉 찼으면 틱을 기다리지 않고 바로 다음 패스(밀린 큐는 제공자 속도로 빠진다). 판정 규칙:
+15초 틱, 한 번에 50행. `ListDueNotifications(50)` → 각 행에 대해 **보내기 직전 새로고침**(아래) → `ListPushTargets(user)` → 기기마다 어댑터 `Push` → `RecordDelivery` → 결과 판정. 50행이 꽉 찼으면 틱을 기다리지 않고 바로 다음 패스(밀린 큐는 제공자 속도로 빠진다).
+
+**보내기 직전 새로고침**(`notify/refresh.go`, 2026-10-11): 행은 하루(리마인더)에서 일주일(충돌) 전에 계획되고 그 사이 세상이 바뀐다 — "내일 14:00"이 당일이 되고, 인트라가 숨기던 팀이 보이게 되고, 창이 줄거나 닫힌다. 그래서 디스패처는 보내기 직전에 `GetUser`(지금의 시간대·언어)와 행의 주제를 DB에서 다시 읽어 계획기와 **같은 `renderer`**로 제목·본문을 다시 만들고(`{when}`은 보내는 시각 기준), 달라졌으면 `UpdateNotificationText`로 행에 덮어쓴 뒤 푸시한다 — **저장된 글자가 곧 보낸 글자**다(알림 이력 API가 그걸 보여 준다). 주제는 dedupe_key의 `t`/`w`(시각)·`l`(리드)·`d`(날짜) 조각(data-model §6, 형식은 그대로)과 `evaluation_id`로 찾는다. 주제가 더는 맞지 않으면 보내지 않고 `cancelled`로 마감한다(로그 `notify.cancelled`, `reason`):
+
+| kind | 다시 읽는 것 | 취소하는 경우(`reason`) |
+|---|---|---|
+| `eval_reminder`, `eval_created`, `conflict`(평가) | `GetUserEvaluation`: 역할·과제·상대(미공개 여부)·취소·시각 | 취소됨(`evaluation_cancelled`), 키의 시각과 다름(`evaluation_moved`, `eval_created`는 키에 시각이 없어 제외), 이미 끝남(`evaluation_over`), 참여자가 아님(`not_a_participant`) |
+| `slot_reminder`, `conflict`(창) | `GetOpenSlotWindow(키의 시각)`: 지금의 길이 | 그 시각에 시작하는 열린 창이 없음(`window_closed`), 이미 끝남(`window_over`) |
+| `conflict` | 위에 더해 그 구간의 수업·일정(`loadBusy`)으로 겹침 재계산 | 겹치는 것이 없음(`no_conflict`) |
+| `daily_digest` | 키의 날짜(사용자 시간대)의 평가·창 | 그날 아무것도 없음(`nothing_to_digest`) |
+| `intra_token_invalid` | — | — (문구만 지금 언어로) |
+| `eval_cancelled`, `eval_rescheduled` | 안 읽는다 | — 사건 자체를 전하는 문구이고 즉시 전송된다; 이동 전 시각은 미러에 없다 |
+
+주제를 식별할 수 없는 행(`evaluation_id` 없음, 키에 시각 없음)은 잃어버리지 않고 계획 때 문구 그대로 보낸다(경고 로그). 새로고침의 DB 오류는 전송 실패와 같이 다룬다(`MarkNotificationFailed`, 재시도). 평가 리마인더 쪽 확인은 훅의 `CancelPendingForEvaluation`이 이미 하는 일의 보험이고, 창 쪽 확인은 훅의 창 행 취소(5.3절)와 짝이다 — 동기화와 전송 사이에 닫힌 슬롯은 미러에 아직 없으므로 다음 동기화 전까지는 어느 쪽도 못 막는다. 판정 규칙:
 
 - 실패 0 → `MarkNotificationSent`. 대상 기기가 없거나(로그인만 하고 기기 등록 전), 해당 플랫폼 어댑터가 설정돼 있지 않아도 같다 — 행은 끝나고 앱 내 알림 센터(`GET /me/notifications`)에는 남는다.
 - 실패가 전부 죽은 토큰(`PushError.Invalid`)인데 살아 있는 기기에는 갔다 → `sent`. 살아 있는 기기가 하나도 없다 → 재시도해도 소용없으므로 즉시 `failed`(남은 시도 소모 안 함).

@@ -28,8 +28,10 @@ const (
 	DefaultRetryBase   = time.Minute
 )
 
-// Dispatcher drains the notifications outbox: due rows go to every push
-// target of their user, and the outcome is recorded per device. There is
+// Dispatcher drains the notifications outbox: each due row is rendered
+// again from the database as of now (refresh.go) — or cancelled when its
+// subject is gone — then goes to every push target of its user, and the
+// outcome is recorded per device. There is
 // exactly one dispatcher process (no lease column; architecture.md §3):
 // a push in flight when the process dies is simply retried, so delivery is
 // at-least-once and the collapse id hides duplicates on the phone.
@@ -39,6 +41,7 @@ type Dispatcher struct {
 	o       DispatchOptions
 	log     *slog.Logger
 	now     func() time.Time
+	zones   *zoneCache
 }
 
 // NewDispatcher wires the loop. A nil adapter means that platform's devices
@@ -66,7 +69,7 @@ func NewDispatcher(db dbgen.DBTX, apns, fcm Pusher, o DispatchOptions) *Dispatch
 	if fcm != nil {
 		pushers["android"] = fcm
 	}
-	return &Dispatcher{q: dbgen.New(db), pushers: pushers, o: o, log: o.Logger, now: time.Now}
+	return &Dispatcher{q: dbgen.New(db), pushers: pushers, o: o, log: o.Logger, now: time.Now, zones: newZoneCache(o.Logger)}
 }
 
 // Run polls until ctx is cancelled. A full batch is followed by another
@@ -117,6 +120,29 @@ type outcome struct {
 }
 
 func (d *Dispatcher) dispatch(ctx context.Context, row dbgen.ListDueNotificationsRow) {
+	rf, err := d.refresh(ctx, row)
+	if err != nil {
+		d.log.Error("dispatch: refresh", "notification_id", row.ID, "kind", row.Kind, "err", err)
+		d.fail(ctx, row, "refresh: "+err.Error(), d.o.MaxAttempts)
+		return
+	}
+	if rf.cancel != "" {
+		if _, err := d.q.CancelNotifications(ctx, []int64{row.ID}); err != nil {
+			d.log.Error("dispatch: cancel", "notification_id", row.ID, "err", err)
+			return
+		}
+		d.log.Info("notify.cancelled", "notification_id", row.ID, "kind", row.Kind, "user_id", row.UserID, "reason", rf.cancel)
+		return
+	}
+	if rf.text.Title != row.Title || rf.text.Body != row.Body {
+		// The row keeps the words that went out: the in-app history shows them.
+		if err := d.q.UpdateNotificationText(ctx, dbgen.UpdateNotificationTextParams{ID: row.ID, Title: rf.text.Title, Body: rf.text.Body}); err != nil {
+			d.log.Error("dispatch: update text", "notification_id", row.ID, "err", err)
+			d.fail(ctx, row, "update text: "+err.Error(), d.o.MaxAttempts)
+			return
+		}
+		row.Title, row.Body = rf.text.Title, rf.text.Body
+	}
 	targets, err := d.q.ListPushTargets(ctx, row.UserID)
 	if err != nil {
 		d.log.Error("dispatch: list targets", "notification_id", row.ID, "err", err)
