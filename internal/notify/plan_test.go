@@ -216,7 +216,7 @@ func TestSlotReminders(t *testing.T) {
 	}
 	c := cs[0]
 	if c.DedupeKey != "slot_reminder:u212606:t"+itoa(w1.Unix())+":l30" || !c.ScheduledFor.Equal(w1.Add(-30*time.Minute)) ||
-		c.Title != "Open slot in 30 min" || c.Body != "Your open slot starting today 3:00 PM (2 h) is still unbooked" ||
+		c.Title != "Open slot in 30 min" || c.Body != "You have a slot open for 2 h from today 3:00 PM. If you can't be at the cluster, close it now." ||
 		c.EvaluationID != nil || c.Data["window_begin"] != w1.UTC().Format(time.RFC3339) {
 		t.Errorf("slot reminder: %+v", c)
 	}
