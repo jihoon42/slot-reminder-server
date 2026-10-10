@@ -15,7 +15,7 @@
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
 | 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
-| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때 |
+| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
 | 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
@@ -94,6 +94,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 13. **평가자 쪽 예정 평가의 과제가 비어 있다**(2026-10-08 프로브 4차, 브랜치 `scale-projects`, PR #11 머지·미배포) **+ 이력 읽기 D가 실패하면 동기화 전체가 실패했다**(2026-10-09, 브랜치 `fix-harvest-nonfatal`): corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 `/v2/scales/:id`·`/v2/evaluations/:id`·`/v2/projects/:id/scales`가 전부 403이라 과제를 물을 수 없다(data-model §9-12). 고침: `team`이 보이는 객체의 `(scale.id, team.project_id)` 쌍(1:1)을 공유 표 `scale_projects`(마이그레이션 00007)에 수확하고, 팀 없는 예정 평가는 업서트 때 거기서 `project_id`를 채우며, 새 쌍이 들어오면 같은 scale의 NULL 줄을 소급한다(누구의 줄이든, 알림 없음). 쌍의 원천은 매 동기화의 A·B 객체와 **사용자당 한 번** 읽는 완료 이력 D(최대 5페이지, 옛 평가는 미러에 안 넣음 — data-model §5). 처음 구현(PR #11)은 D가 실패하면 — 5xx, 429, 또는 옛 객체 하나가 엄격한 디코더(`begin_at`·`scale.duration` 필수)에 걸려도 — `run()`이 "scale team history" 오류로 끝나 A·B·C 결과(예정 평가·슬롯)까지 버리고, `scales_harvested_at`이 NULL이라 다음 동기화도 D를 다시 불러 **그 사용자의 동기화가 영영 멈출 수 있었다**(신규 가입자의 첫 동기화도 같다). `fix-harvest-nonfatal`(마이그레이션 00008 `sync_states.scales_harvest_attempted_at`): D 실패는 경고 로그(`sync: scale team history failed, harvest postponed`, `user_id`·`err`)만 남기고 A·B·C로 정상 마감하며 `scales_harvested_at`은 성공했을 때만 적는다; D를 부르기 전에 시도 시각을 적고(`ClaimScalesHarvest`) 24시간 안에는 다시 부르지 않는다(매 동기화마다 최대 5페이지를 태우지 않게); 이력 디코더는 수확 전용으로 느슨해서 `scale.id`·`team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면 그 객체만 건너뛴다(건너뛴 수는 로그 `skipped`). **한계: 처음 보는 scale 버전은 누군가 그 scale로 평가를 끝낼 때까지 모른다**(앱은 `scale.name` "scale 6.3"만 보여 준다). 머지 뒤 재배포(`migrate`가 00007·00008 적용) 후 §7의 "scale-projects · fix-harvest-nonfatal 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
+14. **알림 문구가 계획 시점에 굳고, 지운 슬롯에 리마인더가 왔다**(2026-10-11 실기기, 브랜치 `fix-notify-render`): (1) 전날 동기화가 만든 "내일 14:00"이 당일 15분 전에 그대로 나갔고, 계획 때 숨겨져 있던 팀이 그 뒤 보이게 됐는데도 "미공개 팀"으로 나갔다 — 제목·본문을 생성 시점에만 렌더링했기 때문. (2) 인트라에서 지운 슬롯 창에 리마인더가 왔다 — 평가에는 `CancelPendingForEvaluation`이 있지만 창 행을 취소하는 길이 없었다. (3) `slot_reminder` 본문에서 "못 갈 시간에 열어 둔 슬롯을 예약되기 전에 닫게 한다"(roadmap §1)는 의도가 안 읽혔다. 고침: 디스패처가 **보내기 직전** 그때의 DB(평가 행·팀·상대 가시성·창 모양·사용자 시간대·언어)로 계획기와 같은 `renderer`(`notify/render.go`)로 제목·본문을 다시 만들어 행에 덮어쓰고 보낸다(`{when}`은 보내는 시각 기준; 종류별 규칙은 architecture §5.4 표, 코드는 `notify/refresh.go`). 주제가 사라진 행 — 취소·이동·종료된 평가, 닫힌 창, 비어 버린 요약, 사라진 겹침 — 은 보내지 않고 `cancelled`로 마감한다(로그 `"msg":"notify.cancelled"`, `reason`). 훅은 동기화 뒤 열린 창의 시작 시각 집합에 없는 대기 중 `slot_reminder`·창 `conflict`를 취소한다(`Plan`의 `Output.OpenWindows` → `Apply`의 `ListPendingWindowNotifications`·`CancelNotifications`; 로그 `notify: planned`의 `cancelled_windows`; data-model §6). 슬롯 리마인더 본문은 4개 언어 모두 "…클러스터에 못 가면 지금 닫아 주세요" 꼴로(제목은 그대로). `eval_cancelled`·`eval_rescheduled`만 계획 때 문구 그대로 나간다(사건 자체의 문구, 즉시 전송, 이전 시각은 미러에 없음). 스키마 변경 없음(마이그레이션 없음), dedupe_key 형식·at-least-once·collapse id·이력 API 모양 그대로. 일일 요약을 90분 전에야 만드는 규칙은 유지했다 — 이유가 신선도에서 "빈 날에 `cancelled` 행을 남기지 않기"로 바뀌었을 뿐(architecture §5.3). 머지 뒤 재배포 후 §7의 "fix-notify-render 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+
 ## 7. 다음 단계 체크리스트
 
 ### §13-8 — ics, 데모 시드, 정리 (완료, 2026-09-15)
@@ -165,6 +167,33 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 
   기대: `pairs` ≈ 사용자들의 완료 이력에 나온 scale 수(프로브 기준 한 계정에 14), `harvested_users` = 동기화된 사용자 수, `postponed_users` 0(D가 실패한 사용자 수 — 하루 뒤 다시 시도되므로 다음 날에는 0이어야 한다), `hidden_with_project`는 그 scale이 표에 있는 예정 평가 수(처음 보는 scale 버전이면 0이 정상). 어느 줄이 비었는지: `SELECT id, scale_id, begin_at, project_id FROM evaluations WHERE begin_at > now() AND cancelled_at IS NULL ORDER BY begin_at`. 어느 사용자가 미뤄졌는지: `SELECT user_id, scales_harvest_attempted_at, last_success_at, last_error FROM sync_states WHERE scales_harvested_at IS NULL`(`last_error`는 NULL이어야 한다 — D 실패는 거기 적히지 않는다).
 - [ ] 앱 아젠다·`GET /v1/me/agenda`에서 숨겨진 팀의 예정 평가에 `project`가 채워졌는지(표에 있는 scale일 때).
+
+### fix-notify-render 배포 뒤 확인 (2026-10-11, §6-14)
+
+마이그레이션은 없다. 배포 전에 계획돼 이미 대기 중인 행도 새 디스패처가 보낼 때 다시 렌더링하므로 재계획할 것은 없다; 배포 전에 닫힌 창의 대기 행은 다음 동기화의 훅이(또는 보낼 때 디스패처가) 취소한다.
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`(`current version: 8` 그대로), `app: healthy`.
+- [ ] 리마인더가 하나 나간 뒤 로그(운영 로그는 JSON):
+
+```sh
+docker compose logs --since 24h app | grep -E '"msg":"notify\.(sent|cancelled)"'
+```
+
+  `notify.sent` 줄의 `notification_id`를 이력 API(`GET /v1/me/notifications`)에서 찾으면 `title`/`body`가 **보낸 시각 기준**("오늘 14:00")이고, 팀이 보였으면 로그인이 적혀 있어야 한다. `notify.cancelled`에는 `reason`(`window_closed`, `evaluation_cancelled`, `nothing_to_digest`, …)이 붙는다 — 지운 슬롯에는 더 이상 리마인더가 가지 않는다.
+- [ ] 슬롯을 닫은 뒤 첫 동기화의 `"msg":"notify: planned"` 줄에 `cancelled_windows`가 0이 아니어야 한다:
+
+```sh
+docker compose logs --since 24h app | grep '"msg":"notify: planned"'
+```
+
+- [ ] DB 한 줄(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
+
+```sh
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT kind, status, count(*) FROM notifications WHERE created_at > now() - interval '7 days' GROUP BY 1, 2 ORDER BY 1, 2"
+```
+
+  기대: `slot_reminder`의 `cancelled`는 닫은 창 수만큼, `sent`는 실제로 열려 있던 창만. `failed`가 늘었으면 `last_error`가 `refresh: …`로 시작하는지 본다(새로고침의 DB 오류는 전송 실패처럼 재시도된다).
+- [ ] 실기기: 슬롯을 열어 두고 30분 전 알림이 새 문구("…클러스터에 못 가면 지금 닫아 주세요.")로 오는지, 인트라에서 지운 뒤에는 안 오는지, 전날 잡힌 평가의 당일 리마인더가 "오늘 …"로 오는지.
 
 ### 앱이 붙을 때
 
