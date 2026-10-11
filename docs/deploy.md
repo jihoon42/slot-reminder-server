@@ -22,7 +22,7 @@ flowchart LR
 | 파일 (`deploy/`) | 역할 |
 |---|---|
 | `docker-compose.yml` | 서비스 5개: `postgres`, `migrate`(한 번 돌고 종료), `app`, `caddy`, `backup`. 메모리 상한(app 256 MB, postgres 320 MB, caddy 128 MB, backup 64 MB)으로 1 GB VM을 지킨다 |
-| `Caddyfile` | `{$DOMAIN}` → `app:8080`, Let's Encrypt 자동, JSON 접근 로그 |
+| `Caddyfile` | `{$DOMAIN}` → `app:8080`, Let's Encrypt 자동, JSON 접근 로그. 경로 규칙은 없다 — 개인정보 처리방침·지원 페이지(`/privacy`, `/support`)도 앱이 서빙한다(`internal/api/site/`의 HTML을 바이너리에 임베드; 바꾸면 이미지 재배포가 곧 반영이다) |
 | `.env.example` | `.env`의 견본. `DATABASE_URL`·`PUBLIC_BASE_URL`·`LISTEN_ADDR`·`TRUST_PROXY`·`LOG_FORMAT`은 compose가 채우므로 여기엔 없다 |
 | `backup.sh` | backup 컨테이너 안에서 도는 루프: 시작 시 1회 + 매일 `BACKUP_HOUR`(`TZ`) → `backups/slotreminder-YYYYMMDD-HHMM.dump`(custom 포맷, 압축), `latest.dump` 링크, `BACKUP_KEEP`개 보존 |
 | `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음. 문제 있을 때만 출력하고 1로 끝난다 |

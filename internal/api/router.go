@@ -54,6 +54,14 @@ func New(d Deps) http.Handler {
 	r.Get("/healthz", health)
 	r.Head("/healthz", health)
 
+	// The privacy policy and the support page (site.go): public, static,
+	// linked from the App Store listing on this host.
+	for path, body := range map[string][]byte{"/privacy": privacyPage, "/support": supportPage} {
+		page := servePage(body)
+		r.Get(path, page)
+		r.Head(path, page)
+	}
+
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
 		publicBaseURL: d.PublicBaseURL, now: d.Now}
 	if h.now == nil {

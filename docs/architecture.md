@@ -109,7 +109,7 @@ internal/
   ics/         ICS 피드 렌더링(RFC 5545, 라이브러리 없음) — `schedule.Merge` 결과를 VEVENT로, 순수 함수 (5.6절)
   i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그(언어 × 35키: 알림 26 + ICS 9), 상대 날짜·시각·기간 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
-  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
+  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑, 공개 페이지 `/privacy`·`/support`(`site/`의 HTML을 임베드)
   demo/        데모 계정 시드(`seed-demo`): 음수 id, 실행 시점 상대 시각, 재실행 가능 (5.7절)
 ```
 
