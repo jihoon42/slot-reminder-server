@@ -64,7 +64,7 @@ erDiagram
 
 ### 3.1 계정·인증
 
-**`intra_users`** — 우리가 아는 모든 42 사용자. 앱 사용자뿐 아니라 평가자·팀원으로 등장하는 사람도 포함된다(로그인, 표시 이름, 이미지). PK는 42 user id 그대로. **음수 id는 합성 계정(데모)용으로 예약.**
+**`intra_users`** — 우리가 아는 모든 42 사용자. 앱 사용자뿐 아니라 평가자·팀원으로 등장하는 사람도 포함된다(로그인, 표시 이름, 이미지). PK는 42 user id 그대로. **음수 id는 합성 계정(데모)용으로 예약.** 계정도 아니고 어느 평가의 참여자도 아닌 줄은 매일 정리 작업이 지운다(`synced_at`이 1시간 넘은 것만; architecture §10) — 탈퇴한 사용자의 프로필도 다른 사용자의 평가에 이름이 남아 있는 동안만 산다.
 
 **`users`** — 앱 계정. `intra_users`의 서브타입으로 PK를 공유한다(`users.id = 42 user id`). 42 계정 하나 = 앱 계정 하나이므로 별도 내부 id를 둘 이유가 없었다. `timezone`(IANA, 기본 `Asia/Seoul`, 가입 시 캠퍼스의 `time_zone`으로 초기화)과 `locale`(서버가 만드는 문구의 언어, ko/en/fr/pt 중 하나, 기본 `en`, 가입 시 캠퍼스 `language.identifier`로 초기화)을 가진다. 지원 언어 목록은 DB 제약이 아니라 앱 코드에 둔다 — 언어를 추가할 때 마이그레이션이 필요 없도록. `CHECK (is_demo = (id < 0))`로 데모 계정 불변식을 DB가 지킨다.
 
@@ -80,7 +80,7 @@ erDiagram
 
 **`projects`** — 42 project id, 이름, slug. 처음 보는 project_id가 나오면 조회해서 넣고 영구 캐시한다. 가입 직후 `/v2/me`의 `projects_users`에서 사용자가 등록한 과제를 한 번에 채우면 대부분의 조회가 필요 없어진다.
 
-**`evaluations`** — 42 `scale_team`(예약된 평가 하나)의 미러. **사용자별이 아니라 전역**이다: 평가자와 피평가자가 둘 다 앱 사용자면 같은 줄을 공유한다. 컬럼은 알림·캘린더에 필요한 것만 골랐다.
+**`evaluations`** — 42 `scale_team`(예약된 평가 하나)의 미러. **사용자별이 아니라 전역**이다: 평가자와 피평가자가 둘 다 앱 사용자면 같은 줄을 공유한다. 컬럼은 알림·캘린더에 필요한 것만 골랐다. 줄은 참여한 앱 사용자가 한 명이라도 있는 동안 산다: 참여자가 전부 탈퇴 계정·동료뿐이고 어느 사용자의 예약 청크(`slots.evaluation_id`)도 알림(`notifications.evaluation_id`)도 가리키지 않으면 매일 정리 작업이 지운다(`last_seen_at`이 1시간 넘은 것만; architecture §10).
 
 - `begin_at`, `duration_seconds`(= `scale.duration`), `end_at`(동기화가 계산해 저장; `timestamptz + interval`은 STABLE이라 생성 컬럼으로 못 만든다).
 - `team_id`, `team_name`, `project_id` — 팀 테이블을 따로 두지 않고 접었다. 우리가 쓰는 팀 속성은 이름과 과제뿐이고 둘 다 불변이라, 이름 하나 보관하려고 테이블과 조인을 늘릴 가치가 없었다. **`team_id`는 NULL일 수 있다**(마이그레이션 00006): corrector 쪽에서 보는 예정 평가에는 42가 `team`을 아예 주지 않는다(9절, 2026-10-08). 완료 객체가 오면 채워지고 그 뒤로는 유지된다(`UpsertEvaluation`의 COALESCE). API는 그동안 `team.id = 0`으로 낸다(`api/openapi.yaml`).
@@ -281,7 +281,7 @@ erDiagram
 - 뷰: 14:00–16:00(8청크) 중 14:30–15:00이 예약된 경우 `open_slot_windows`가 14:00–14:30(2청크), 15:00–16:00(4청크)의 두 창을 낸다. 삭제된 청크와 다른 날 청크는 창에 합쳐지지 않는다.
 - 시간표 펼치기: KST 월 09:00 → `2026-09-14T00:00Z`, 두 세트 합집합, 주간 4회 발생.
 - 충돌 감지: 평가(수 14:00–15:00 KST)와 개인 일정(수 13:30–15:00) 겹침 1건만 검출, 수업(수 09:00–10:30)은 미검출.
-- 알림 dedupe(같은 키 2회 삽입 → 1줄), `updated_at` 트리거, 동기화 리스 획득(`FOR UPDATE SKIP LOCKED`), 사라진 평가 취소 판정, 계정 삭제 시 캐스케이드(슬롯·시간표·칸·알림·기기·동기화 상태가 함께 삭제되고, 공유 미러(`evaluations`, `evaluation_participants`)와 `intra_users`는 생존).
+- 알림 dedupe(같은 키 2회 삽입 → 1줄), `updated_at` 트리거, 동기화 리스 획득(`FOR UPDATE SKIP LOCKED`), 사라진 평가 취소 판정, 계정 삭제 시 캐스케이드(슬롯·시간표·칸·알림·기기·동기화 상태가 함께 삭제되고, 공유 미러(`evaluations`, `evaluation_participants`)와 `intra_users`는 생존 — 그중 다른 사용자가 뒤에 없는 줄은 다음 정리 작업이 지운다, `internal/cleanup` 테스트).
 - `db/queries/*.sql`의 24개 쿼리 전부 스키마에 대해 `PREPARE` 통과. `UpsertEvaluation`의 `previous_begin_at`(스냅샷 서브쿼리)이 신규 삽입에서 NULL, 갱신에서 이전 값을 돌려주는 것을 확인.
 
 sqlc 바이너리는 샌드박스 네트워크 정책으로 받지 못해 `sqlc generate`는 돌리지 못했다. 쿼리는 sqlc가 요구하는 형태(`-- name:` 주석, 파라미터 명시 캐스트)로 써 두었으니 로컬에서 한 번 돌려 볼 것.

@@ -355,7 +355,7 @@ sequenceDiagram
 - 배포 절차: `migrate up` → `serve` 재시작(`deploy/docker-compose.yml`의 `migrate` 서비스가 `app`보다 먼저 돌고 끝나야 `app`이 뜬다; `docker compose pull && up -d`가 전부). 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서) — 그래야 `IMAGE=…:sha-<이전>`으로 롤백이 된다.
 - 백업: `deploy/backup.sh`(사이드카) `pg_dump -Fc` 일 1회, 14개 보존, `latest.dump` 링크; 주 1회 `deploy/fetch-backup.sh`로 맥에 사본. 복구는 `pg_restore`(새 DB 검증 / `--clean --if-exists`로 덮어쓰기) — 2026-09-15 로컬에서 연습(`docs/deploy.md` §6).
 - 경보: `deploy/check-sync.sh`(cron 10분): `/healthz` 200, 컨테이너 healthy, `sync_states`에 10분 이상 밀린 행 없음.
-- 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
+- 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일, 그리고 **앱 사용자가 아무도 뒤에 없는 공유 미러 줄**(2026-10-11, 개인정보 처리방침 4항): 참여자가 전부 탈퇴 계정·동료뿐이고 어느 사용자의 예약 청크도 알림도 가리키지 않는 `evaluations`(참여자 줄은 캐스케이드), 그다음 계정도 아니고 남은 평가의 참여자도 아닌 `intra_users`. 두 삭제는 동기화가 마지막으로 만진 지(`last_seen_at`·`synced_at`) 1시간이 지난 줄만 건드린다 — 동기화는 평가·프로필을 먼저 업서트하고 참여자를 넣으므로, 그 행 잠금을 기다린 뒤 다시 평가하는 조건이 그 새 시각을 보고 물러난다. 순서는 슬롯·알림 → 평가 → 프로필. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
 
 ## 11. 테스트 전략
 

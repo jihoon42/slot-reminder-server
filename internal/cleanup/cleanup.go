@@ -1,6 +1,8 @@
 // Package cleanup is the worker's daily janitor (docs/architecture.md §10):
 // it deletes what nothing reads any more — old slot chunks, old
-// notification history, expired login codes and sessions, revoked feeds.
+// notification history, expired login codes and sessions, revoked feeds,
+// and the shared 42 mirror rows no app user is behind any longer
+// (evaluations nobody takes part in, intra_users nothing references).
 // Retention lives in db/queries/cleanup.sql (and auth.sql for the two
 // auth tables); this package only decides when to run.
 package cleanup
@@ -29,7 +31,7 @@ const (
 
 // Report counts what one pass deleted.
 type Report struct {
-	Slots, Notifications, LoginCodes, Sessions, Feeds int64
+	Slots, Notifications, LoginCodes, Sessions, Feeds, Evaluations, IntraUsers int64
 }
 
 // Janitor runs the passes. Deletes are idempotent, so two processes running
@@ -73,7 +75,7 @@ func (j *Janitor) Run(ctx context.Context) error {
 		}
 		if err == nil {
 			j.log.Info("cleanup", "slots", r.Slots, "notifications", r.Notifications, "login_codes", r.LoginCodes,
-				"sessions", r.Sessions, "feeds", r.Feeds)
+				"sessions", r.Sessions, "feeds", r.Feeds, "evaluations", r.Evaluations, "intra_users", r.IntraUsers)
 		}
 		timer.Reset(j.o.Interval)
 	}
@@ -81,7 +83,10 @@ func (j *Janitor) Run(ctx context.Context) error {
 
 // Once runs every delete and reports the counts. Each statement is its own
 // transaction; a failing one does not stop the others, and every failure is
-// reported together.
+// reported together. The order matters for the mirror rows: slots and
+// notifications first (an evaluation they point at is not orphaned yet),
+// then evaluations (their participants cascade), then the profiles left
+// without a reference.
 func (j *Janitor) Once(ctx context.Context) (Report, error) {
 	var r Report
 	var errs []error
@@ -98,5 +103,7 @@ func (j *Janitor) Once(ctx context.Context) (Report, error) {
 	run("login codes", &r.LoginCodes, j.q.DeleteExpiredLoginCodes)
 	run("sessions", &r.Sessions, j.q.DeleteExpiredSessions)
 	run("feeds", &r.Feeds, j.q.DeleteOldRevokedFeeds)
+	run("evaluations", &r.Evaluations, j.q.DeleteOrphanEvaluations)
+	run("intra users", &r.IntraUsers, j.q.DeleteUnreferencedIntraUsers)
 	return r, errors.Join(errs...)
 }
