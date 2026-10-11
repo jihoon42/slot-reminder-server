@@ -78,7 +78,7 @@ func TestFeedLifecycle(t *testing.T) {
 	}
 	lines := icsLines(rec.Body.String())
 	for _, want := range []string{
-		"BEGIN:VCALENDAR", "X-WR-CALNAME:42 슬롯 리마인더", "X-WR-TIMEZONE:Asia/Seoul", "DTSTAMP:20260915T000000Z",
+		"BEGIN:VCALENDAR", "X-WR-CALNAME:Telecadeta", "X-WR-TIMEZONE:Asia/Seoul", "DTSTAMP:20260915T000000Z",
 		"UID:eval-9000001@api.example.com", "SUMMARY:Philosophers · 피평가", "DESCRIPTION:평가자: user02\\n팀: user01's group", "STATUS:CONFIRMED",
 		"UID:eval-9000002@api.example.com", "SUMMARY:[취소됨] Philosophers · 피평가", "STATUS:CANCELLED",
 		"UID:slot-100001-1789632000@api.example.com", "SUMMARY:열린 슬롯 (2시간)", "TRANSP:TRANSPARENT",

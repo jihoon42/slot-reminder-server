@@ -139,7 +139,7 @@ func unfold(out []byte) []string {
 func TestRenderProperties(t *testing.T) {
 	lines := unfold(Render(sample(t)))
 	want := []string{
-		"X-WR-CALNAME:42 슬롯 리마인더",
+		"X-WR-CALNAME:Telecadeta",
 		"X-WR-TIMEZONE:Asia/Seoul",
 		"DTSTAMP:20260915T010203Z",
 		// class occurrence: local date in the UID, UTC instants
@@ -206,7 +206,7 @@ func TestRenderOtherLocalesAndDefaults(t *testing.T) {
 	c := sample(t)
 	c.Locale = "en"
 	lines := unfold(Render(c))
-	for _, w := range []string{"X-WR-CALNAME:42 Slot Reminder", "SUMMARY:Philosophers · evaluated", "SUMMARY:[cancelled] Philosophers · evaluated",
+	for _, w := range []string{"X-WR-CALNAME:Telecadeta", "SUMMARY:Philosophers · evaluated", "SUMMARY:[cancelled] Philosophers · evaluated",
 		"SUMMARY:evaluation · evaluator", `DESCRIPTION:You evaluate user03\, user04\nResult: 100 (Outstanding project)`, "SUMMARY:Open slot (2 h)",
 		`DESCRIPTION:Evaluator: hidden`} {
 		if !contains(lines, w) {
@@ -216,14 +216,14 @@ func TestRenderOtherLocalesAndDefaults(t *testing.T) {
 	// Unknown locale falls back to English; nil location to UTC; empty host to a fixed name.
 	c.Locale, c.Location, c.Host = "ja", nil, ""
 	lines = unfold(Render(c))
-	for _, w := range []string{"X-WR-CALNAME:42 Slot Reminder", "X-WR-TIMEZONE:UTC", "UID:eval-9000001@slotreminder",
+	for _, w := range []string{"X-WR-CALNAME:Telecadeta", "X-WR-TIMEZONE:UTC", "UID:eval-9000001@slotreminder",
 		"UID:class-5-20260916@slotreminder", "DTSTART;VALUE=DATE:20260917", "DTEND;VALUE=DATE:20260918"} {
 		if !contains(lines, w) {
 			t.Errorf("defaults: missing %q", w)
 		}
 	}
 	if out := Render(Calendar{}); !bytes.Equal(out, []byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:"+prodID+"\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n"+
-		"X-WR-CALNAME:42 Slot Reminder\r\nX-WR-TIMEZONE:UTC\r\nX-PUBLISHED-TTL:PT15M\r\nREFRESH-INTERVAL;VALUE=DURATION:PT15M\r\nEND:VCALENDAR\r\n")) {
+		"X-WR-CALNAME:Telecadeta\r\nX-WR-TIMEZONE:UTC\r\nX-PUBLISHED-TTL:PT15M\r\nREFRESH-INTERVAL;VALUE=DURATION:PT15M\r\nEND:VCALENDAR\r\n")) {
 		t.Errorf("empty calendar:\n%s", out)
 	}
 }
