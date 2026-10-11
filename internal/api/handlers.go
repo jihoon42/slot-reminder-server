@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -27,6 +28,8 @@ type handlers struct {
 	limiter *ipLimiter
 	log     *slog.Logger
 	now     func() time.Time
+
+	demoReset func(ctx context.Context) error // nil when not wired: the demo account's DELETE /me answers 503
 
 	publicBaseURL *url.URL // nil when PUBLIC_BASE_URL is not configured
 
@@ -155,6 +158,22 @@ func (h *handlers) UpdateMe(ctx context.Context, req apigen.UpdateMeRequestObjec
 
 func (h *handlers) DeleteMe(ctx context.Context, _ apigen.DeleteMeRequestObject) (apigen.DeleteMeResponseObject, error) {
 	p, _ := principalFrom(ctx)
+	if p.IsDemo {
+		// The shared review account is reset, not deleted, so the next
+		// reviewer can still log in (docs/architecture.md §5.7). Only the
+		// session that asked is revoked: another reviewer may be logged in.
+		if h.demoReset == nil {
+			return nil, errDemoResetOffline
+		}
+		if err := h.demoReset(ctx); err != nil {
+			return nil, fmt.Errorf("demo reset: %w", err)
+		}
+		if err := h.auth.Logout(ctx, p.SessionID); err != nil {
+			return nil, err
+		}
+		h.log.Info("demo account reset", "user_id", p.UserID, "session_id", p.SessionID)
+		return apigen.DeleteMe204Response{}, nil
+	}
 	if err := h.auth.DeleteUser(ctx, p.UserID); err != nil {
 		return nil, err
 	}

@@ -50,6 +50,8 @@ func unauthorized(msg string) *HTTPError {
 
 var errAuthOffline = &HTTPError{Status: http.StatusServiceUnavailable, Code: CodeInternal, Message: "login is not configured on this server"}
 
+var errDemoResetOffline = &HTTPError{Status: http.StatusServiceUnavailable, Code: CodeInternal, Message: "the demo account cannot be reset on this server"}
+
 // httpErrorFor maps any error to what the client sees. Unknown errors are
 // 500s and are logged with the request id; their text never leaves the server.
 func httpErrorFor(ctx context.Context, err error) *HTTPError {

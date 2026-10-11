@@ -116,7 +116,7 @@ internal/
 의존 방향(화살표 방향으로만 import):
 
 ```
-api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
+api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store   (데모 재시드는 `Deps.DemoReset` 함수로 주입 — `cmd`가 `demo.Seed`를 묶고 `api`는 `demo`를 모른다)
 worker ─▶ syncer, notify, notify/apns, notify/fcm, cleanup, intra, config, store
 syncer ─▶ intra, dbgen, store   (알림기는 `syncer.Notifier` 인터페이스; 구현은 notify.Hook)
 notify ─▶ syncer(Result·Event 타입), schedule(충돌 판정 `Collides`), i18n, dbgen
@@ -289,7 +289,9 @@ sequenceDiagram
 
 ### 5.7 계정 삭제와 데모
 
-`DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401.
+`DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401. 공유 미러(`evaluations`·`evaluation_participants`)와 `intra_users` 줄은 그 자리에서는 남고, 다른 앱 사용자가 아무도 참여하지 않는 평가와 어디서도 참조하지 않는 프로필은 다음 정리 작업이 지운다(10절).
+
+**데모 계정의 `DELETE /me`는 삭제가 아니라 재시드다**(2026-10-11, 심사 노트 "resets the demo data"): 세션의 `is_demo`가 참이면 핸들러는 `api.Deps.DemoReset`(`cmd/slotreminder/serve.go`가 `demo.Seed`로 묶는다)을 불러 아래 시드를 오늘 기준으로 다시 깔고, **요청한 세션 하나만** 폐기한 뒤 204를 돌려준다 — 심사자는 로그아웃된 것처럼 보이지만 공유 계정은 남아 다음 심사자가 바로 로그인할 수 있고, 같은 계정으로 로그인 중인 다른 세션은 끊기지 않는다. 시드가 실패하면 500이고 세션은 그대로다; `DemoReset`이 안 묶인 서버(테스트)에서는 503.
 
 데모: `slotreminder seed-demo`(`internal/demo.Seed`, 한 트랜잭션)가 `intra_users(-1, 'demo')`와 합성 동료 3명(`demo_*` — 실제 42 로그인에는 없는 `_`를 넣어 `intra_users.login` 충돌을 피한다), `users(-1, is_demo, Asia/Seoul, en)`, 설정 행, 음수 id 과제 4개를 넣고, 데모의 이전 데이터(시간표·일정·슬롯·알림·음수 평가)를 지운 뒤 **실행 시점 기준 상대 시각**으로 다시 깐다: 시간표 1개(과목 3개, 요일을 실행일 기준으로 잡아 2일 뒤 평가가 항상 수업과 겹친다), 일정 3개(내일 치과 — 열린 슬롯과 겹침, 시간 일정, 종일), 평가 5개(내일 피평가, 2일 뒤 평가자, 4일 뒤 평가자 미공개, 3일 전 완료 100점, 5일 뒤 취소), 슬롯 청크 24개(열린 창 + 예약 청크 3개가 창을 가른다). 알림은 실제 동기화와 같은 `notify.Hook`으로 계획한다(생성·취소 알림은 바로, 리마인더·충돌은 제때). 재실행하면 오늘 기준으로 재배치되고 세션·기기·피드는 남는다. `POST /auth/demo {code}`는 `DEMO_ENABLED=true`일 때만 열리고 `DEMO_CODE`와 비교한다. 데모 사용자는 `intra_tokens`·`sync_states` 행이 없어 워커가 건드리지 않는다(`GET /me/sync`는 404, 아젠다의 `last_sync_at`은 null).
 

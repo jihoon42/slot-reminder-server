@@ -60,7 +60,7 @@ DEMO_ENABLED=true DEMO_CODE=<8자 이상> ./bin/slotreminder serve
 curl -s localhost:8080/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
 ```
 
-데모 사용자는 42 토큰·동기화 상태가 없어 워커가 건드리지 않는다(`GET /v1/me/sync` 는 404). ICS 피드는 `POST /v1/me/feeds {}` 의 `url` 을 캘린더 앱에 구독 URL로 넣는다(세션 불필요, 지난 30일~앞 90일, 5분 캐시).
+데모 사용자는 42 토큰·동기화 상태가 없어 워커가 건드리지 않는다(`GET /v1/me/sync` 는 404). 데모 계정의 `DELETE /v1/me`(앱의 계정 삭제)는 계정을 지우지 않고 `seed-demo`와 같은 재시드를 한 뒤 그 세션만 폐기한다 — 심사자가 눌러도 다음 심사자의 데모 로그인이 막히지 않는다(architecture.md §5.7). ICS 피드는 `POST /v1/me/feeds {}` 의 `url` 을 캘린더 앱에 구독 URL로 넣는다(세션 불필요, 지난 30일~앞 90일, 5분 캐시).
 
 ## 검사
 
