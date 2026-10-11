@@ -15,7 +15,7 @@
 | `cmd/slotreminder` | 바이너리: `serve` / `worker` / `migrate` / `seed-demo` / `healthcheck` |
 | `Dockerfile`, `deploy/` | 배포 이미지(distroless, nonroot)와 VM용 Compose 스택(Caddy·PostgreSQL·백업·경보 스크립트). 절차는 `docs/deploy.md` |
 | `docs/deploy.md` | 배포 런북 — VM 준비, 첫 배포, 업데이트·롤백, 백업·복구, 경보, APNs 키, 문제 해결 |
-| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정·ICS 피드), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `ics` (ICS 피드 렌더링, RFC 5545, 순수 함수), `demo` (심사용 데모 계정 시드), `cleanup` (하루 1회 정리 작업), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림·ICS 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB) |
+| `internal/` | `config`, `store`, `migrate`, `intra` (42 API 클라이언트), `auth` (로그인 흐름·세션·계정), `api` (생성된 핸들러 구현, 인증 미들웨어, 에러 매핑; 계정·기기·알림 설정·알림 이력·아젠다·평가·슬롯 창·동기화·시간표·일정·ICS 피드; 공개 페이지 `/privacy`·`/support`는 `internal/api/site/`의 HTML을 임베드), `syncer` (동기화 엔진·스케줄러·간격/백오프), `notify` (알림 계획·엔진 훅·디스패처, `apns`·`fcm` 어댑터), `schedule` (아젠다 병합·충돌, 순수 함수), `ics` (ICS 피드 렌더링, RFC 5545, 순수 함수), `demo` (심사용 데모 계정 시드), `cleanup` (하루 1회 정리 작업), `worker` (백그라운드 루프 조립), `i18n` (언어 매칭, 알림·ICS 문구 카탈로그, 날짜 포맷), `testdb` (테스트용 전용 DB) |
 | `scripts/` | `vm-go.sh` (Claude VM 툴체인), `anonymize_probe.py` (프로브 캡처 → `internal/intra/testdata`) |
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 | `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
@@ -28,7 +28,7 @@ make db-up                      # docker compose: postgres:16 (+ slotreminder_te
 set -a; source .env; set +a
 make vendor                     # go mod tidy && go mod vendor
 make build && ./bin/slotreminder migrate up
-./bin/slotreminder serve        # http://localhost:8080/healthz
+./bin/slotreminder serve        # http://localhost:8080/healthz · /privacy · /support
 ```
 
 코드 생성(스키마나 스펙을 바꿨을 때) — 생성물(`internal/dbgen`, `internal/apigen`)은 커밋한다:
@@ -60,7 +60,7 @@ DEMO_ENABLED=true DEMO_CODE=<8자 이상> ./bin/slotreminder serve
 curl -s localhost:8080/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
 ```
 
-데모 사용자는 42 토큰·동기화 상태가 없어 워커가 건드리지 않는다(`GET /v1/me/sync` 는 404). ICS 피드는 `POST /v1/me/feeds {}` 의 `url` 을 캘린더 앱에 구독 URL로 넣는다(세션 불필요, 지난 30일~앞 90일, 5분 캐시).
+데모 사용자는 42 토큰·동기화 상태가 없어 워커가 건드리지 않는다(`GET /v1/me/sync` 는 404). 데모 계정의 `DELETE /v1/me`(앱의 계정 삭제)는 계정을 지우지 않고 `seed-demo`와 같은 재시드를 한 뒤 그 세션만 폐기한다 — 심사자가 눌러도 다음 심사자의 데모 로그인이 막히지 않는다(architecture.md §5.7). ICS 피드는 `POST /v1/me/feeds {}` 의 `url` 을 캘린더 앱에 구독 URL로 넣는다(세션 불필요, 지난 30일~앞 90일, 5분 캐시).
 
 ## 검사
 

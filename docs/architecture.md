@@ -109,14 +109,14 @@ internal/
   ics/         ICS 피드 렌더링(RFC 5545, 라이브러리 없음) — `schedule.Merge` 결과를 VEVENT로, 순수 함수 (5.6절)
   i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그(언어 × 35키: 알림 26 + ICS 9), 상대 날짜·시각·기간 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
-  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑
+  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑, 공개 페이지 `/privacy`·`/support`(`site/`의 HTML을 임베드)
   demo/        데모 계정 시드(`seed-demo`): 음수 id, 실행 시점 상대 시각, 재실행 가능 (5.7절)
 ```
 
 의존 방향(화살표 방향으로만 import):
 
 ```
-api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store
+api ──▶ auth(인터페이스로), schedule, ics, notify(읽기 전용: 이력 조회), dbgen, store   (데모 재시드는 `Deps.DemoReset` 함수로 주입 — `cmd`가 `demo.Seed`를 묶고 `api`는 `demo`를 모른다)
 worker ─▶ syncer, notify, notify/apns, notify/fcm, cleanup, intra, config, store
 syncer ─▶ intra, dbgen, store   (알림기는 `syncer.Notifier` 인터페이스; 구현은 notify.Hook)
 notify ─▶ syncer(Result·Event 타입), schedule(충돌 판정 `Collides`), i18n, dbgen
@@ -289,7 +289,9 @@ sequenceDiagram
 
 ### 5.7 계정 삭제와 데모
 
-`DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401.
+`DELETE /me` → 세션 검증 → `DELETE FROM users WHERE id = $1` → 캐스케이드. 42 토큰은 42 쪽에서 폐기할 API가 없으므로 그냥 버린다(암호화된 채로 삭제됨). 응답은 204, 이후 그 세션은 401. 공유 미러(`evaluations`·`evaluation_participants`)와 `intra_users` 줄은 그 자리에서는 남고, 다른 앱 사용자가 아무도 참여하지 않는 평가와 어디서도 참조하지 않는 프로필은 다음 정리 작업이 지운다(10절).
+
+**데모 계정의 `DELETE /me`는 삭제가 아니라 재시드다**(2026-10-11, 심사 노트 "resets the demo data"): 세션의 `is_demo`가 참이면 핸들러는 `api.Deps.DemoReset`(`cmd/slotreminder/serve.go`가 `demo.Seed`로 묶는다)을 불러 아래 시드를 오늘 기준으로 다시 깔고, **요청한 세션 하나만** 폐기한 뒤 204를 돌려준다 — 심사자는 로그아웃된 것처럼 보이지만 공유 계정은 남아 다음 심사자가 바로 로그인할 수 있고, 같은 계정으로 로그인 중인 다른 세션은 끊기지 않는다. 시드가 실패하면 500이고 세션은 그대로다; `DemoReset`이 안 묶인 서버(테스트)에서는 503.
 
 데모: `slotreminder seed-demo`(`internal/demo.Seed`, 한 트랜잭션)가 `intra_users(-1, 'demo')`와 합성 동료 3명(`demo_*` — 실제 42 로그인에는 없는 `_`를 넣어 `intra_users.login` 충돌을 피한다), `users(-1, is_demo, Asia/Seoul, en)`, 설정 행, 음수 id 과제 4개를 넣고, 데모의 이전 데이터(시간표·일정·슬롯·알림·음수 평가)를 지운 뒤 **실행 시점 기준 상대 시각**으로 다시 깐다: 시간표 1개(과목 3개, 요일을 실행일 기준으로 잡아 2일 뒤 평가가 항상 수업과 겹친다), 일정 3개(내일 치과 — 열린 슬롯과 겹침, 시간 일정, 종일), 평가 5개(내일 피평가, 2일 뒤 평가자, 4일 뒤 평가자 미공개, 3일 전 완료 100점, 5일 뒤 취소), 슬롯 청크 24개(열린 창 + 예약 청크 3개가 창을 가른다). 알림은 실제 동기화와 같은 `notify.Hook`으로 계획한다(생성·취소 알림은 바로, 리마인더·충돌은 제때). 재실행하면 오늘 기준으로 재배치되고 세션·기기·피드는 남는다. `POST /auth/demo {code}`는 `DEMO_ENABLED=true`일 때만 열리고 `DEMO_CODE`와 비교한다. 데모 사용자는 `intra_tokens`·`sync_states` 행이 없어 워커가 건드리지 않는다(`GET /me/sync`는 404, 아젠다의 `last_sync_at`은 null).
 
@@ -353,7 +355,7 @@ sequenceDiagram
 - 배포 절차: `migrate up` → `serve` 재시작(`deploy/docker-compose.yml`의 `migrate` 서비스가 `app`보다 먼저 돌고 끝나야 `app`이 뜬다; `docker compose pull && up -d`가 전부). 마이그레이션은 앞으로만 호환되게(컬럼 추가는 nullable로, 삭제는 두 배포에 나눠서) — 그래야 `IMAGE=…:sha-<이전>`으로 롤백이 된다.
 - 백업: `deploy/backup.sh`(사이드카) `pg_dump -Fc` 일 1회, 14개 보존, `latest.dump` 링크; 주 1회 `deploy/fetch-backup.sh`로 맥에 사본. 복구는 `pg_restore`(새 DB 검증 / `--clean --if-exists`로 덮어쓰기) — 2026-09-15 로컬에서 연습(`docs/deploy.md` §6).
 - 경보: `deploy/check-sync.sh`(cron 10분): `/healthz` 200, 컨테이너 healthy, `sync_states`에 10분 이상 밀린 행 없음.
-- 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
+- 정리 작업(`internal/cleanup`, 워커 고루틴, 시작 1분 뒤 첫 실행 후 24시간마다, 결과는 `msg=cleanup` 한 줄): `slots`는 `deleted_at` 또는 `end_at`이 90일 지난 청크, `notifications`는 180일 지난 것(전송 기록 캐스케이드), `login_codes` 만료 후 1일, `sessions` 만료·폐기 후 30일, `calendar_feeds` 폐기 후 90일, 그리고 **앱 사용자가 아무도 뒤에 없는 공유 미러 줄**(2026-10-11, 개인정보 처리방침 4항): 참여자가 전부 탈퇴 계정·동료뿐이고 어느 사용자의 예약 청크도 알림도 가리키지 않는 `evaluations`(참여자 줄은 캐스케이드), 그다음 계정도 아니고 남은 평가의 참여자도 아닌 `intra_users`. 두 삭제는 동기화가 마지막으로 만진 지(`last_seen_at`·`synced_at`) 1시간이 지난 줄만 건드린다 — 동기화는 평가·프로필을 먼저 업서트하고 참여자를 넣으므로, 그 행 잠금을 기다린 뒤 다시 평가하는 조건이 그 새 시각을 보고 물러난다. 순서는 슬롯·알림 → 평가 → 프로필. 보존 기간은 `db/queries/cleanup.sql`(·`auth.sql`)에 상수로 있다. 문장마다 독립 실행이라 하나가 실패해도 나머지는 돌고, 삭제는 멱등이라 배포 겹침으로 둘이 돌아도 무해하다.
 
 ## 11. 테스트 전략
 

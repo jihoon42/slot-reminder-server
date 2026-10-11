@@ -4,6 +4,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -29,6 +30,10 @@ type Deps struct {
 
 	PublicBaseURL *url.URL         // where this server is reachable: feed URLs are minted from it; nil answers 503 on feed creation
 	Now           func() time.Time // the clock (nil = time.Now); tests pin it for the feed's date window
+
+	// DemoReset re-seeds the review account (internal/demo.Seed): DELETE /me on
+	// it resets the data instead of deleting the account. nil answers 503.
+	DemoReset func(ctx context.Context) error
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB; timetables and settings are tiny
@@ -54,8 +59,16 @@ func New(d Deps) http.Handler {
 	r.Get("/healthz", health)
 	r.Head("/healthz", health)
 
+	// The privacy policy and the support page (site.go): public, static,
+	// linked from the App Store listing on this host.
+	for path, body := range map[string][]byte{"/privacy": privacyPage, "/support": supportPage} {
+		page := servePage(body)
+		r.Get(path, page)
+		r.Head(path, page)
+	}
+
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
-		publicBaseURL: d.PublicBaseURL, now: d.Now}
+		publicBaseURL: d.PublicBaseURL, now: d.Now, demoReset: d.DemoReset}
 	if h.now == nil {
 		h.now = time.Now
 	}

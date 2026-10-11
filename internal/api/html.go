@@ -7,13 +7,14 @@ import (
 	"strings"
 )
 
-// The two browser-facing pages (GET /auth/login, GET /auth/callback) are the
-// only HTML this server serves, and only when something went wrong before
-// the browser could be sent back to the app.
+// The two browser-facing login pages (GET /auth/login, GET /auth/callback)
+// render this when something went wrong before the browser could be sent
+// back to the app. The only other HTML the server serves is the two static
+// pages in site.go.
 var errorPage = template.Must(template.New("error").Parse(`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · 42 Slot Reminder</title>
+<title>{{.Title}} · Telecadeta</title>
 <style>
 body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;margin:0;padding:2rem;
      max-width:32rem;color:#1a1a1a;background:#fafafa}

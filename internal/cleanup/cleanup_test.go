@@ -26,6 +26,7 @@ func TestOnceKeepsRecentRowsAndDeletesOldOnes(t *testing.T) {
 		`INSERT INTO intra_users (id, login) VALUES (100001, 'user01')`,
 		`INSERT INTO users (id) VALUES (100001)`,
 		`INSERT INTO evaluations (id, team_id, begin_at, duration_seconds, end_at) VALUES (9000001, 8000001, now() - interval '100 days', 1800, now() - interval '100 days' + interval '30 minutes')`,
+		`INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role) VALUES (9000001, 100001, 'corrector')`, // the user takes part: the row is not an orphan
 		// slots: ended 100 days ago (booked, evaluation stays) / closed 100 days ago / closed yesterday / upcoming
 		`INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id) VALUES (1, 100001, now() - interval '100 days', now() - interval '100 days' + interval '15 minutes', 'booked', 9000001)`,
 		`INSERT INTO slots (id, user_id, begin_at, end_at, booking, deleted_at) VALUES (2, 100001, now() + interval '1 day', now() + interval '1 day' + interval '15 minutes', 'free', now() - interval '100 days')`,
@@ -109,4 +110,77 @@ func TestRunPassesOnScheduleAndStops(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not stop")
 	}
+}
+
+// Shared mirror rows go once no app user is behind them: an evaluation whose
+// participants are all deleted accounts or peers, then the profiles nothing
+// references. Rows another user takes part in, a user's booked chunk points
+// at or a user's notification refers to stay, and so does anything a sync
+// touched in the last hour.
+func TestOnceDeletesOrphanMirrorRows(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	for _, stmt := range []string{
+		// user01 is an app user; user02 deleted the account (no users row); peer03–05 only ever appeared as participants.
+		`INSERT INTO intra_users (id, login, synced_at) VALUES (100001, 'user01', now() - interval '2 hours'), (100002, 'user02', now() - interval '2 hours'),
+		   (100003, 'peer03', now() - interval '2 hours'), (100004, 'peer04', now() - interval '2 hours'), (100005, 'peer05', now())`,
+		`INSERT INTO users (id) VALUES (100001)`,
+		// e1: user01 takes part → stays. e2: only user02 and peer04 → orphan.
+		// e3: only user02, but user01's notification refers to it → stays.
+		// e4: only user02, but user01's booked chunk points at it → stays.
+		// e5: only user02, and a sync saw it a minute ago → stays this pass.
+		`INSERT INTO evaluations (id, team_id, begin_at, duration_seconds, end_at, last_seen_at)
+		 SELECT id, id - 1000000, now() + interval '1 day', 1800, now() + interval '1 day' + interval '30 minutes', now() - interval '2 hours'
+		 FROM unnest(ARRAY[9000001, 9000002, 9000003, 9000004]::bigint[]) AS id`,
+		`INSERT INTO evaluations (id, team_id, begin_at, duration_seconds, end_at, last_seen_at) VALUES (9000005, 8000005, now() + interval '1 day', 1800, now() + interval '1 day' + interval '30 minutes', now() - interval '1 minute')`,
+		`INSERT INTO evaluation_participants (evaluation_id, intra_user_id, role) VALUES
+		   (9000001, 100001, 'corrector'), (9000001, 100002, 'corrected'), (9000001, 100003, 'corrected'),
+		   (9000002, 100002, 'corrector'), (9000002, 100004, 'corrected'),
+		   (9000003, 100002, 'corrected'), (9000004, 100002, 'corrected'), (9000005, 100002, 'corrected')`,
+		`INSERT INTO notifications (user_id, kind, dedupe_key, scheduled_for, title, body, status, evaluation_id) VALUES (100001, 'eval_reminder', 'e3', now() + interval '1 day', 't', 'b', 'pending', 9000003)`,
+		`INSERT INTO slots (id, user_id, begin_at, end_at, booking, evaluation_id) VALUES (1, 100001, now() + interval '1 day', now() + interval '1 day' + interval '15 minutes', 'booked', 9000004)`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	pass := func(want Report, counts map[string]int) {
+		t.Helper()
+		r, err := New(pool, Options{}).Once(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r != want {
+			t.Errorf("report: %+v, want %+v", r, want)
+		}
+		for table, n := range counts {
+			if got := count(t, pool, table); got != n {
+				t.Errorf("%s: %d rows, want %d", table, got, n)
+			}
+		}
+	}
+
+	// Only e2 and peer04 go; user02's profile stays because e1 still names it.
+	pass(Report{Evaluations: 1, IntraUsers: 1}, map[string]int{
+		"evaluations": 4, "evaluations WHERE id = 9000002": 0, "evaluation_participants WHERE evaluation_id = 9000002": 0,
+		"evaluation_participants": 6, "intra_users": 4, "intra_users WHERE id = 100004": 0, "notifications": 1, "slots": 1,
+	})
+	// An hour later the sync's grace is over for e5 and peer05.
+	for _, stmt := range []string{
+		`UPDATE evaluations SET last_seen_at = now() - interval '2 hours' WHERE id = 9000005`,
+		`UPDATE intra_users SET synced_at = now() - interval '2 hours' WHERE id = 100005`,
+	} {
+		if _, err := pool.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass(Report{Evaluations: 1, IntraUsers: 1}, map[string]int{"evaluations": 3, "intra_users": 3, "intra_users WHERE id IN (100001, 100002, 100003)": 3})
+	// When user01 deletes the account (notification and chunk cascade with
+	// it), the rows that only user01 was behind follow on the next pass,
+	// user01's own profile included.
+	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = 100001`); err != nil {
+		t.Fatal(err)
+	}
+	pass(Report{Evaluations: 3, IntraUsers: 3}, map[string]int{"evaluations": 0, "evaluation_participants": 0, "intra_users": 0, "notifications": 0, "slots": 0})
+	pass(Report{}, nil)
 }

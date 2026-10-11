@@ -239,7 +239,10 @@ paths:
       tags: [me]
       operationId: deleteMe
       summary: Delete the account and everything it owns
-      description: Cascades through every user-owned table; shared 42 mirror rows are kept.
+      description: >-
+        Cascades through every user-owned table; shared 42 mirror rows are kept.
+        On the demo account nothing is deleted — its data is re-seeded (what `seed-demo` does)
+        and the calling session is revoked, so later reviews still work.
       responses:
         "204": { description: Account deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }

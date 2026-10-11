@@ -17,7 +17,7 @@
 | 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
-| 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤 |
+| 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤. 2026-10-11 `release-prep`(App Store 제출용): 데모 `DELETE /me`는 재시드, 정리 작업에 고아 평가·프로필 삭제, `/privacy`·`/support` 임베드 서빙 — **배포·확인 대기**(§6-15) |
 | 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
 
 API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다).
@@ -67,7 +67,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 | 항목 | 어디서 | 상태 |
 |---|---|---|
-| `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "42 Slot Reminder (dev)". redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
+| `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "Telecadeta"(2026-10-11까지의 이름은 "42 Slot Reminder (dev)"; `../ios/docs/release.md` §1). redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
 | `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN=api.slotremind.com`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `slotremind.com`, A 레코드 `api` → `52.231.68.106`(2026-09-15) |
 | `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
@@ -95,6 +95,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 13. **평가자 쪽 예정 평가의 과제가 비어 있다**(2026-10-08 프로브 4차, 브랜치 `scale-projects`, PR #11 머지·미배포) **+ 이력 읽기 D가 실패하면 동기화 전체가 실패했다**(2026-10-09, 브랜치 `fix-harvest-nonfatal`): corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 `/v2/scales/:id`·`/v2/evaluations/:id`·`/v2/projects/:id/scales`가 전부 403이라 과제를 물을 수 없다(data-model §9-12). 고침: `team`이 보이는 객체의 `(scale.id, team.project_id)` 쌍(1:1)을 공유 표 `scale_projects`(마이그레이션 00007)에 수확하고, 팀 없는 예정 평가는 업서트 때 거기서 `project_id`를 채우며, 새 쌍이 들어오면 같은 scale의 NULL 줄을 소급한다(누구의 줄이든, 알림 없음). 쌍의 원천은 매 동기화의 A·B 객체와 **사용자당 한 번** 읽는 완료 이력 D(최대 5페이지, 옛 평가는 미러에 안 넣음 — data-model §5). 처음 구현(PR #11)은 D가 실패하면 — 5xx, 429, 또는 옛 객체 하나가 엄격한 디코더(`begin_at`·`scale.duration` 필수)에 걸려도 — `run()`이 "scale team history" 오류로 끝나 A·B·C 결과(예정 평가·슬롯)까지 버리고, `scales_harvested_at`이 NULL이라 다음 동기화도 D를 다시 불러 **그 사용자의 동기화가 영영 멈출 수 있었다**(신규 가입자의 첫 동기화도 같다). `fix-harvest-nonfatal`(마이그레이션 00008 `sync_states.scales_harvest_attempted_at`): D 실패는 경고 로그(`sync: scale team history failed, harvest postponed`, `user_id`·`err`)만 남기고 A·B·C로 정상 마감하며 `scales_harvested_at`은 성공했을 때만 적는다; D를 부르기 전에 시도 시각을 적고(`ClaimScalesHarvest`) 24시간 안에는 다시 부르지 않는다(매 동기화마다 최대 5페이지를 태우지 않게); 이력 디코더는 수확 전용으로 느슨해서 `scale.id`·`team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면 그 객체만 건너뛴다(건너뛴 수는 로그 `skipped`). **한계: 처음 보는 scale 버전은 누군가 그 scale로 평가를 끝낼 때까지 모른다**(앱은 `scale.name` "scale 6.3"만 보여 준다). 머지 뒤 재배포(`migrate`가 00007·00008 적용) 후 §7의 "scale-projects · fix-harvest-nonfatal 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 14. **알림 문구가 계획 시점에 굳고, 지운 슬롯에 리마인더가 왔다**(2026-10-11 실기기, 브랜치 `fix-notify-render`): (1) 전날 동기화가 만든 "내일 14:00"이 당일 15분 전에 그대로 나갔고, 계획 때 숨겨져 있던 팀이 그 뒤 보이게 됐는데도 "미공개 팀"으로 나갔다 — 제목·본문을 생성 시점에만 렌더링했기 때문. (2) 인트라에서 지운 슬롯 창에 리마인더가 왔다 — 평가에는 `CancelPendingForEvaluation`이 있지만 창 행을 취소하는 길이 없었다. (3) `slot_reminder` 본문에서 "못 갈 시간에 열어 둔 슬롯을 예약되기 전에 닫게 한다"(roadmap §1)는 의도가 안 읽혔다. 고침: 디스패처가 **보내기 직전** 그때의 DB(평가 행·팀·상대 가시성·창 모양·사용자 시간대·언어)로 계획기와 같은 `renderer`(`notify/render.go`)로 제목·본문을 다시 만들어 행에 덮어쓰고 보낸다(`{when}`은 보내는 시각 기준; 종류별 규칙은 architecture §5.4 표, 코드는 `notify/refresh.go`). 주제가 사라진 행 — 취소·이동·종료된 평가, 닫힌 창, 비어 버린 요약, 사라진 겹침 — 은 보내지 않고 `cancelled`로 마감한다(로그 `"msg":"notify.cancelled"`, `reason`). 훅은 동기화 뒤 열린 창의 시작 시각 집합에 없는 대기 중 `slot_reminder`·창 `conflict`를 취소한다(`Plan`의 `Output.OpenWindows` → `Apply`의 `ListPendingWindowNotifications`·`CancelNotifications`; 로그 `notify: planned`의 `cancelled_windows`; data-model §6). 슬롯 리마인더 본문은 4개 언어 모두 "…클러스터에 못 가면 지금 닫아 주세요" 꼴로(제목은 그대로). `eval_cancelled`·`eval_rescheduled`만 계획 때 문구 그대로 나간다(사건 자체의 문구, 즉시 전송, 이전 시각은 미러에 없음). 스키마 변경 없음(마이그레이션 없음), dedupe_key 형식·at-least-once·collapse id·이력 API 모양 그대로. 일일 요약을 90분 전에야 만드는 규칙은 유지했다 — 이유가 신선도에서 "빈 날에 `cancelled` 행을 남기지 않기"로 바뀌었을 뿐(architecture §5.3). 머지 뒤 재배포 후 §7의 "fix-notify-render 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+
+15. **App Store 제출 준비**(2026-10-11, 브랜치 `release-prep`, 기준은 `../ios/docs/release.md` §6 — 거기 적힌 문장들이 이 변경에 기댄다): (1) 개인정보 처리방침·지원 페이지를 앱이 `/privacy`·`/support`로 서빙한다(`internal/api/site/`의 HTML을 임베드, GET·HEAD, `text/html; charset=utf-8`, `Cache-Control: public, max-age=3600`; 운영자 이름·연락 이메일을 채웠다). Caddy·compose는 손대지 않아 운영 반영은 `docker compose pull && up -d`로 끝나고 Caddy 설정 실수로 API가 내려갈 길이 없다. (2) 데모 계정의 `DELETE /me`는 삭제 대신 재시드 + **요청한 세션만** 폐기(`api.Deps.DemoReset` ← `demo.Seed`, architecture §5.7, 스펙 설명 갱신) — 전에는 사용자 행이 통째로 지워져 `seed-demo` 전까지 데모 로그인이 막혔다. (3) 정리 작업이 앱 사용자가 아무도 뒤에 없는 `evaluations`(참여자 전부 탈퇴 계정·동료뿐, 어느 사용자의 예약 청크·알림도 가리키지 않음)와 계정도 참여자도 아닌 `intra_users`를 지운다(동기화가 1시간 안에 만진 줄은 다음 날; architecture §10, data-model §3.1·§3.2; 마이그레이션 없음). (4) `deploy/fetch-backup.sh`가 맥 사본을 최근 8개만 남기고, 심사 기간에는 매일 KST 16:00(UTC 07:00)에 `seed-demo`를 돌리는 cron(deploy.md §8). (5) 사용자에게 보이는 이름은 Telecadeta — ICS 캘린더 이름(4개 언어)·PRODID·로그인 오류 페이지 제목(roadmap §6 결정). OpenAPI 제목·README·설계 문서 제목·CLI 도움말의 "42 Slot Reminder"는 개발자용이라 그대로. (6) `slot_reminder` 문구: ko 본문 "…있습니다", en 제목 "Your open slot starts in {lead}". 머지 뒤 재배포 후 §7의 "release-prep 배포 뒤 확인"을 돌리고 이 항목을 지운다. iOS 쪽 숙제: `../ios/docs/release.md` §0의 "서버 Caddy가 `server/deploy/site/`를 서빙"은 이제 "앱 바이너리가 서빙"으로 고친다(`deploy/site/`는 없어졌다).
 
 ## 7. 다음 단계 체크리스트
 
@@ -194,6 +196,33 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 
   기대: `slot_reminder`의 `cancelled`는 닫은 창 수만큼, `sent`는 실제로 열려 있던 창만. `failed`가 늘었으면 `last_error`가 `refresh: …`로 시작하는지 본다(새로고침의 DB 오류는 전송 실패처럼 재시도된다).
 - [ ] 실기기: 슬롯을 열어 두고 30분 전 알림이 새 문구("…클러스터에 못 가면 지금 닫아 주세요.")로 오는지, 인트라에서 지운 뒤에는 안 오는지, 전날 잡힌 평가의 당일 리마인더가 "오늘 …"로 오는지.
+
+### release-prep 배포 뒤 확인 (2026-10-11, §6-15)
+
+마이그레이션은 없다(`current version: 8` 그대로). 제출 전날(10/12 오전) iOS `release-prep`과 함께 머지하고 아래를 돈다.
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `app: healthy`.
+- [ ] 페이지: 밖에서 `curl -sI https://api.slotremind.com/privacy | head -3`과 `/support`가 `200`, `content-type: text/html; charset=utf-8`. 브라우저로 열어 한국어·영어 두 절, 운영자 이름·연락 이메일, 지원 페이지의 `/privacy#ko` 링크가 보이는지. App Store Connect의 지원 URL·개인정보 처리방침 URL은 이 둘이다(`release.md` §2).
+- [ ] 데모 재시드: `.env`에 `DEMO_ENABLED=true`·`DEMO_CODE`가 있는 상태에서
+
+```sh
+curl -s https://api.slotremind.com/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'   # session_token을 받는다 — 붙여넣을 때 그 값은 지운다
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE https://api.slotremind.com/v1/me -H 'authorization: Bearer <session_token>'   # 204
+curl -s -o /dev/null -w '%{http_code}\n' https://api.slotremind.com/v1/me -H 'authorization: Bearer <session_token>'             # 401
+curl -s -o /dev/null -w '%{http_code}\n' https://api.slotremind.com/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'   # 200 — 다음 심사자도 로그인된다
+docker compose logs --since 10m app | grep '"msg":"demo account reset"'
+```
+
+- [ ] cron: `crontab -l`에 `0 7 * * * … seed-demo` 줄(deploy.md §8); 다음 날 `tail -2 ~/slotreminder/seed-demo.log`에 `demo account seeded`.
+- [ ] 정리 작업(시작 1분 뒤 첫 실행): `docker compose logs --since 5m app | grep '"msg":"cleanup"'` 줄에 `evaluations`·`intra_users` 필드가 있다. DB(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
+
+```sh
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT (SELECT count(*) FROM evaluations e WHERE NOT EXISTS (SELECT 1 FROM evaluation_participants p JOIN users u ON u.id = p.intra_user_id WHERE p.evaluation_id = e.id)) AS orphan_evaluations, (SELECT count(*) FROM intra_users iu WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = iu.id) AND NOT EXISTS (SELECT 1 FROM evaluation_participants p WHERE p.intra_user_id = iu.id)) AS unreferenced_profiles"
+```
+
+  기대: 첫 실행 뒤 둘 다 0이거나, 0이 아니면 그 줄의 `last_seen_at`·`synced_at`이 한 시간 안(다음 날 실행에서 지워진다).
+- [ ] ICS: 구독 중인 캘린더 앱에서 피드 이름이 "Telecadeta"로 바뀌는지(다음 새로고침 뒤).
+- [ ] 맥: 다음 월요일 `~/Backups/slotreminder/fetch.log`에 `fetched …`, 사본이 8개를 넘는 주부터 `removed …`.
 
 ### 앱이 붙을 때
 

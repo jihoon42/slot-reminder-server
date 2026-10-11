@@ -25,6 +25,7 @@ type fakeAuth struct {
 
 const (
 	goodToken = "tok-good"
+	demoToken = "tok-demo" // what DemoLogin issues: the demo principal
 	goodCode  = "code-good"
 )
 
@@ -73,6 +74,9 @@ func (f *fakeAuth) DemoLogin(_ context.Context, code string) (auth.Session, erro
 }
 
 func (f *fakeAuth) Authenticate(_ context.Context, token string) (auth.Principal, error) {
+	if token == demoToken {
+		return auth.Principal{SessionID: 8, UserID: -1, IsDemo: true, Platform: "web", Timezone: "Asia/Seoul", Locale: "en"}, nil
+	}
 	if token != goodToken {
 		return auth.Principal{}, auth.ErrUnauthorized
 	}
@@ -328,5 +332,33 @@ func TestIPLimiter(t *testing.T) {
 	now = now.Add(20 * time.Minute) // idle buckets are swept, budget is full again
 	if !l.Allow("a") || len(l.buckets) != 1 {
 		t.Fatalf("sweep: %d buckets", len(l.buckets))
+	}
+}
+
+// DELETE /me on the demo account re-seeds it and revokes the session that
+// asked; a real account is deleted. Without a seeder the demo account
+// answers 503 and nothing is touched.
+func TestDeleteMeResetsTheDemoAccount(t *testing.T) {
+	fa := &fakeAuth{}
+	resets := 0
+	h := New(Deps{DB: fakeDB{}, Version: "test", Auth: fa, DemoReset: func(context.Context) error { resets++; return nil }})
+	rec, _ := request(t, h, "DELETE", "/v1/me", demoToken, "")
+	if rec.Code != 204 || resets != 1 || len(fa.deleted) != 0 || len(fa.loggedOut) != 1 || fa.loggedOut[0] != 8 {
+		t.Errorf("demo: %d resets %d deleted %v logged out %v", rec.Code, resets, fa.deleted, fa.loggedOut)
+	}
+	rec, _ = request(t, h, "DELETE", "/v1/me", goodToken, "")
+	if rec.Code != 204 || resets != 1 || len(fa.deleted) != 1 || fa.deleted[0] != 100001 || len(fa.loggedOut) != 1 {
+		t.Errorf("real account: %d resets %d deleted %v logged out %v", rec.Code, resets, fa.deleted, fa.loggedOut)
+	}
+
+	fa = &fakeAuth{}
+	rec, body := request(t, newTestServer(t, fa), "DELETE", "/v1/me", demoToken, "")
+	if rec.Code != 503 || body["code"] != "internal" || len(fa.loggedOut) != 0 || len(fa.deleted) != 0 {
+		t.Errorf("no seeder: %d %v logged out %v deleted %v", rec.Code, body, fa.loggedOut, fa.deleted)
+	}
+	h = New(Deps{DB: fakeDB{}, Version: "test", Auth: fa, DemoReset: func(context.Context) error { return errors.New("boom") }})
+	rec, body = request(t, h, "DELETE", "/v1/me", demoToken, "")
+	if rec.Code != 500 || body["code"] != "internal" || len(fa.loggedOut) != 0 {
+		t.Errorf("failed reset: %d %v logged out %v", rec.Code, body, fa.loggedOut)
 	}
 }

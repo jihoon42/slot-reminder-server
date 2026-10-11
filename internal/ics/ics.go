@@ -27,7 +27,7 @@ type Calendar struct {
 }
 
 const (
-	prodID = "-//slotreminder//42 Slot Reminder//EN"
+	prodID = "-//Telecadeta//Telecadeta//EN"
 	// maxLineOctets is RFC 5545 §3.1's limit for a content line, line
 	// break excluded. Continuation lines start with a space that counts.
 	maxLineOctets = 75

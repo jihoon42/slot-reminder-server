@@ -22,11 +22,11 @@ flowchart LR
 | 파일 (`deploy/`) | 역할 |
 |---|---|
 | `docker-compose.yml` | 서비스 5개: `postgres`, `migrate`(한 번 돌고 종료), `app`, `caddy`, `backup`. 메모리 상한(app 256 MB, postgres 320 MB, caddy 128 MB, backup 64 MB)으로 1 GB VM을 지킨다 |
-| `Caddyfile` | `{$DOMAIN}` → `app:8080`, Let's Encrypt 자동, JSON 접근 로그 |
+| `Caddyfile` | `{$DOMAIN}` → `app:8080`, Let's Encrypt 자동, JSON 접근 로그. 경로 규칙은 없다 — 개인정보 처리방침·지원 페이지(`/privacy`, `/support`)도 앱이 서빙한다(`internal/api/site/`의 HTML을 바이너리에 임베드; 바꾸면 이미지 재배포가 곧 반영이다) |
 | `.env.example` | `.env`의 견본. `DATABASE_URL`·`PUBLIC_BASE_URL`·`LISTEN_ADDR`·`TRUST_PROXY`·`LOG_FORMAT`은 compose가 채우므로 여기엔 없다 |
 | `backup.sh` | backup 컨테이너 안에서 도는 루프: 시작 시 1회 + 매일 `BACKUP_HOUR`(`TZ`) → `backups/slotreminder-YYYYMMDD-HHMM.dump`(custom 포맷, 압축), `latest.dump` 링크, `BACKUP_KEEP`개 보존 |
 | `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음. 문제 있을 때만 출력하고 1로 끝난다 |
-| `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사 |
+| `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사, 최근 8개만 보존 |
 | `fetch-backup.launchd.plist` | 위 스크립트를 월요일 09:00에 돌리는 macOS LaunchAgent 견본(`__REPO__`·`__HOST__`·`__HOME__` 치환) |
 
 이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다).
@@ -131,7 +131,7 @@ docker compose ps && docker compose logs --since 5m app
 ## 6. 백업
 
 - **VM 안**: `backup` 서비스가 시작 시 1회, 이후 매일 `BACKUP_HOUR`(기본 04:00 `TZ`)에 `~/slotreminder/backups/slotreminder-YYYYMMDD-HHMM.dump`를 만들고 `latest.dump`를 갱신하며 `BACKUP_KEEP`(기본 14)개만 남긴다. 확인: `docker compose logs backup`, `ls -l backups`. 수동: `docker compose exec backup bash /backup.sh once`.
-- **맥으로(주 1회)**: `deploy/fetch-backup.sh azureuser@api.<도메인>` → `~/Backups/slotreminder/`. 자동화는 cron이 아니라 **launchd**(`deploy/fetch-backup.launchd.plist`, 월요일 09:00) — 맥이 자고 있어 놓친 회차를 깨어난 뒤 한 번 돌려 주기 때문이다. 설치 명령은 plist 머리의 주석에 있고, 로그는 `~/Backups/slotreminder/fetch.log`. SSH 키가 암호 없이(또는 키체인·agent로) 쓰여야 하고, `api.<도메인>`의 호스트 키가 `known_hosts`에 있어야 한다(첫 수동 실행에서 확인).
+- **맥으로(주 1회)**: `deploy/fetch-backup.sh azureuser@api.<도메인>` → `~/Backups/slotreminder/`. 맥 쪽 사본은 **최근 8개만** 남기고 더 오래된 것은 스크립트가 지운다(`KEEP`으로 조정; 개인정보 처리방침 3항의 "최근 8주분"이 이 숫자다). 자동화는 cron이 아니라 **launchd**(`deploy/fetch-backup.launchd.plist`, 월요일 09:00) — 맥이 자고 있어 놓친 회차를 깨어난 뒤 한 번 돌려 주기 때문이다. 설치 명령은 plist 머리의 주석에 있고, 로그는 `~/Backups/slotreminder/fetch.log`. SSH 키가 암호 없이(또는 키체인·agent로) 쓰여야 하고, `api.<도메인>`의 호스트 키가 `known_hosts`에 있어야 한다(첫 수동 실행에서 확인).
 - **복구** (2026-09-15 로컬에서 연습함 — 두 경로 모두 성공):
 
 ```sh
@@ -163,6 +163,15 @@ nano .env                                     # DEMO_ENABLED=true, DEMO_CODE=<�
 docker compose up -d app
 curl -s https://api.<도메인>/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
 ```
+
+심사 기간에는 **매일 재시드**해서 데이터가 늘 "오늘" 기준이게 한다(시드는 서울 날짜로 오늘을 잡는다). 시각은 **KST 16:00 = 미국 서부 자정**: 이때 돌려야 미국 심사자의 하루 도중에 데이터가 하루 밀리지 않는다. 호스트 crontab은 VM 시계 기준이고 Azure 기본은 UTC이므로(`timedatectl`로 확인) `0 7 * * *`:
+
+```sh
+crontab -e   # 한 줄 추가; 심사가 끝나면 지운다
+0 7 * * * cd /home/azureuser/slotreminder && docker compose run --rm -T app seed-demo >> seed-demo.log 2>&1
+```
+
+`docker compose run`은 `migrate`를 먼저 돌리고(멱등) 끝나면 컨테이너를 지운다. 로그인 중인 심사자의 세션은 남고(재시드는 세션·기기·피드를 보존한다), 앱의 "계정 삭제"도 데모 계정에서는 같은 재시드다(architecture §5.7). 확인: `tail -2 seed-demo.log`에 `demo account seeded`.
 
 ## 9. APNs 키 (iOS 푸시)
 
