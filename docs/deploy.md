@@ -164,6 +164,15 @@ docker compose up -d app
 curl -s https://api.<도메인>/v1/auth/demo -H 'content-type: application/json' -d '{"code":"<DEMO_CODE>"}'
 ```
 
+심사 기간에는 **매일 재시드**해서 데이터가 늘 "오늘" 기준이게 한다(시드는 서울 날짜로 오늘을 잡는다). 시각은 **KST 16:00 = 미국 서부 자정**: 이때 돌려야 미국 심사자의 하루 도중에 데이터가 하루 밀리지 않는다. 호스트 crontab은 VM 시계 기준이고 Azure 기본은 UTC이므로(`timedatectl`로 확인) `0 7 * * *`:
+
+```sh
+crontab -e   # 한 줄 추가; 심사가 끝나면 지운다
+0 7 * * * cd /home/azureuser/slotreminder && docker compose run --rm -T app seed-demo >> seed-demo.log 2>&1
+```
+
+`docker compose run`은 `migrate`를 먼저 돌리고(멱등) 끝나면 컨테이너를 지운다. 로그인 중인 심사자의 세션은 남고(재시드는 세션·기기·피드를 보존한다), 앱의 "계정 삭제"도 데모 계정에서는 같은 재시드다(architecture §5.7). 확인: `tail -2 seed-demo.log`에 `demo account seeded`.
+
 ## 9. APNs 키 (iOS 푸시)
 
 iOS 푸시는 APNs **토큰 인증**(.p8 키 + Key ID + Team ID)으로 보낸다(architecture §5.4). 키 하나로 sandbox·production 게이트웨이를 다 쓰고, 기기마다 `devices.push_env`가 어느 쪽인지 정한다. `APNS_*` 네 값은 **함께 있거나 함께 비어** 있어야 한다 — 일부만 있으면 앱이 시작하지 않는다(아래 "되돌리기"). 운영 `.env`에는 2026-10-09에 넣었다. **Key ID·Team ID 값은 문서·채팅에 적지 않는다** — VM의 `.env`와 맥의 비밀번호 관리자에만 있다.
