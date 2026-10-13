@@ -260,7 +260,7 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose 
 
 켜기는 계정 단위다(`architecture.md` §5.5, §8): 데모 계정은 항상(시드된 이달 치), `LOGTIME_PILOT_LOGINS`의 42 로그인은 스위치와 무관하게, `LOGTIME_ENABLED=true`면 전원. 켜진 계정은 워커가 한 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) `/v2/users/:id/locations`를 읽어 날짜별 합계만 저장하고, `GET /v1/me/logtime`이 그것을 돌려준다(`architecture.md` §5.2 2-E). 42 호출 예산에 미치는 영향은 `data-model.md` §5 예산 문단(60분 간격 사용자 기준 2 → 3 호출/h). 기준치 `LOGTIME_BASELINES`는 캠퍼스별이고 기본값이 없다: `69:40/80`은 경산의 월 지원 기준이라 다른 캠퍼스에는 보이지 않는다(빈 배열). 데모 계정은 합성 캠퍼스 `-1`에 있으므로 `-1:40/80`을 더하면 데모에도 보인다. 하루 상한 `LOGTIME_DAILY_CAP_HOURS`(2026-10-14)도 캠퍼스별이고 기본값이 없다: `69:12`는 경산이 지원금 산정 때 하루 12시간까지만 인정하는 규칙이다. 저장된 값은 자르지 않고 `GET /v1/me/logtime`이 `daily_cap_hours`와 날짜별·달 `counted_seconds`를 더해 돌려준다(원값 `seconds`·`total_seconds`는 그대로). 데모에는 `-1:12`. 상한을 넣거나 바꾸는 것은 `.env` 수정 뒤 `docker compose up -d app`뿐이다(마이그레이션 없음, 저장된 값은 그대로).
 
-순서는 둘이다. 개인정보 처리방침의 접속 시간 항목은 2026-10-20 시행이라(10/13 배포, 10항의 7일 공지) 그 전에는 운영자 본인 계정만 파일럿으로 받아 인트라 프로필의 로그타임 달력과 대조한다.
+순서는 둘이다. 개인정보 처리방침의 접속 시간 항목은 2026-10-22 시행이라(시험 신청 항목과 한 개정으로 합쳤다; 10항의 7일 공지, §12) 그 전에는 운영자 본인 계정만 파일럿으로 받아 인트라 프로필의 로그타임 달력과 대조한다.
 
 ```sh
 nano .env                     # LOGTIME_PILOT_LOGINS=<운영자 42 로그인>, LOGTIME_BASELINES=69:40/80,-1:40/80, LOGTIME_DAILY_CAP_HOURS=69:12,-1:12
@@ -269,7 +269,7 @@ docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logti
 docker compose logs --since 1h app | grep '"msg":"sync"' | tail -3      # 파일럿 계정만 logtime_call=true, 시간에 한 번
 ```
 
-전체 켜기는 시행일(2026-10-20) 이후, iOS 1.1 출시에 맞춰. 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다.
+전체 켜기는 시행일(2026-10-22) 이후, iOS 1.1 출시에 맞춰. 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다.
 
 ```sh
 nano .env                     # LOGTIME_ENABLED=true  (LOGTIME_PILOT_LOGINS 줄은 지워도 된다)
@@ -278,3 +278,29 @@ docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logti
 ```
 
 끄기는 `LOGTIME_ENABLED=false`(또는 줄 삭제) 뒤 `docker compose up -d app`. 저장된 합계는 남지만 파일럿이 아닌 계정의 API는 `enabled: false`에 빈 달을 돌려준다. 확인 절차는 `handover.md` §7 "logtime-mirror 배포 뒤 확인".
+
+## 12. 시험 미러 (iOS 1.1, 2026-10-14)
+
+사용자가 인트라에서 신청한 시험을 평가처럼 받아 온다(`architecture.md` §5.2 2-F, §5.5, §8; `data-model.md` §5 F, §9-14). 학생 토큰으로는 시험이 403이라 **앱 토큰**(client_credentials; `INTRA_CLIENT_ID`·`INTRA_CLIENT_SECRET`으로 서버가 직접 받아 만료 전까지 캐시)으로 `/v2/users/:id/exams`를 읽는다. 앱 토큰은 남의 시험도 읽히는 권한이라 코드가 동기화 중인 사용자 본인의 42 id로만 부르고 시험 목록 말고는 아무것도 읽지 않는다. 켜기는 로그타임과 같은 계정 단위다: 데모 계정은 항상(시드된 시험), `EXAMS_PILOT_LOGINS`의 42 로그인은 스위치와 무관하게, `EXAMS_ENABLED=true`면 전원. 켜진 계정은 워커가 여섯 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) 신청 목록을 읽어 `exams`·`exam_registrations`에 넣고, `GET /v1/me/exams?from&to`가 그것을 돌려준다(시험마다 겹치는 수업·일정과 시험 시간에 열려 있는 슬롯 창). 42가 앱 토큰의 권한을 거둬 가 403이 반복돼도 동기화는 경고 로그만 남기고 정상이다. 예산은 `data-model.md` §5(60분 간격 사용자 기준 시간당 1/6 호출). 추가 비밀은 없다(앱 토큰은 기존 클라이언트 id·시크릿으로 받는다).
+
+알림 종류 셋(`exam_reminder`·`exam_conflict`·`exam_slot_open`)은 **앱 1.1.0 이상인 기기가 하나라도 있는 계정에만** 계획된다(iOS 1.0은 모르는 종류를 받으면 알림 이력 화면이 깨진다). 1.0만 있는 계정은 미러와 API만 받고 알림은 받지 않는다.
+
+순서는 로그타임과 같다. 개인정보 처리방침의 시험 신청 항목은 2026-10-22 시행이라(접속 시간 항목과 한 개정; 10항의 7일 공지) 그 전에는 운영자 본인 계정만 파일럿으로 받아 인트라의 시험 페이지와 대조한다.
+
+```sh
+nano .env                     # EXAMS_PILOT_LOGINS=<운영자 42 로그인>
+docker compose up -d app
+docker compose logs --since 2m app | grep '"msg":"worker started"'      # "exams":false,"exam_pilots":1
+docker compose logs --since 1h app | grep '"msg":"sync"' | tail -3      # 파일럿 계정만 exams_call=true, 여섯 시간에 한 번
+docker compose logs --since 1h app | grep '"msg":"sync: exams failed'   # 비어 있어야 한다; status=403이면 42가 앱 토큰의 시험 읽기를 막은 것(동기화는 정상)
+```
+
+전체 켜기는 시행일(2026-10-22) 이후, iOS 1.1 출시에 맞춰.
+
+```sh
+nano .env                     # EXAMS_ENABLED=true  (EXAMS_PILOT_LOGINS 줄은 지워도 된다)
+docker compose up -d app
+docker compose logs --since 2m app | grep '"msg":"worker started"'      # "exams":true
+```
+
+끄기는 `EXAMS_ENABLED=false`(또는 줄 삭제) 뒤 `docker compose up -d app`. 저장된 시험·신청은 남고(끝난 지 7일이 지난 시험은 정리 작업이 지운다) 파일럿이 아닌 계정의 API는 `enabled: false`에 빈 목록을 돌려준다. 확인 절차는 `handover.md` §7 "exam-mirror 배포 뒤 확인".

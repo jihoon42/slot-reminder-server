@@ -96,20 +96,20 @@ internal/
   config/      환경변수 → Config 구조체, 시작 시 검증 (키 길이, URL, 필수값)
   dbgen/       sqlc 생성물. 손대지 않는다
   store/       pgxpool 열기, 트랜잭션 헬퍼 `store.Tx(ctx, func(q *dbgen.Queries) error)`
-  intra/       42 API 클라이언트: OAuth, 레이트 리미터, 타입, 페이지네이션, 에러 분류, 픽스처 클라이언트
+  intra/       42 API 클라이언트: OAuth(사용자 토큰 + 앱 토큰 client_credentials), 레이트 리미터, 타입, 페이지네이션, 에러 분류, 픽스처 클라이언트
   auth/        state 서명, 콜백 처리, login_codes, 세션 발급/검증, 토큰 암호화(AES-GCM), /me 계정 작업
   testdb/      테스트 전용: 테스트마다 마이그레이션된 전용 DB 하나 (TEST_DATABASE_URL 서버 안에 생성·삭제)
-  syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 + 로그타임 미러 단계 E(`logtime.go`: 세션 → 캠퍼스 날짜별 합계, 순수 함수 `perDay`) (`sync`는 표준 라이브러리 이름이라 `syncer`)
+  syncer/      사용자 한 명 동기화 엔진 + 스케줄러 루프 + 이벤트 타입 + 간격·백오프 계산 + 로그타임 미러 단계 E(`logtime.go`: 세션 → 캠퍼스 날짜별 합계, 순수 함수 `perDay`) + 시험 미러 단계 F(`exams.go`: 앱 토큰으로 신청 읽기, 본인 42 id로만) (`sync`는 표준 라이브러리 이름이라 `syncer`)
   worker/      백그라운드 루프 조립: 디스패처·정리 작업은 항상, 42 앱이 설정돼 있으면 스케줄러, 아니면 DB ping만 하며 대기
   cleanup/     하루 1회 정리 작업: 오래된 슬롯·알림·로그인 코드·세션·폐기 피드 삭제 (10절)
   schedule/    아젠다 병합(`Merge`)과 충돌 계산(`Conflicts`; 판정 규칙 `Collides`는 notify도 쓴다) — 순수 함수. 시간표 펼치기는 DB 쿼리가 한다(data-model.md §4)
-  notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록)
+  notify/      Plan(이벤트·상태 → notifications 행 후보, 순수) / Hook(syncer.Notifier: 트랜잭션 안에서 입력 수집 → Plan → 적재) / Dispatcher(마감 행 → 기기별 전송·기록) / versions.go(시험 종류를 받을 수 있는 앱 버전 판정)
   notify/apns  APNs HTTP/2 + 토큰(.p8, ES256 JWT) 인증 어댑터 — 표준 라이브러리만
   notify/fcm   FCM HTTP v1 + 서비스 계정(RS256 JWT → 액세스 토큰) 어댑터 — 표준 라이브러리만
   ics/         ICS 피드 렌더링(RFC 5545, 라이브러리 없음) — `schedule.Merge` 결과를 VEVENT로, 순수 함수 (5.6절)
-  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그(언어 × 35키: 알림 26 + ICS 9), 상대 날짜·시각·기간 포맷
+  i18n/        지원 언어 목록·매칭(ko/en/fr/pt; `pt-BR`→`pt`, 미지원→`en`), 메시지 카탈로그(언어 × 42키: 알림 33 + ICS 9), 상대 날짜·시각·기간 포맷
   apigen/      oapi-codegen 이 만든 ServerInterface·타입 (generate 대상)
-  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑, 공개 페이지 `/privacy`·`/support`(`site/`의 HTML을 임베드), `GET /me/logtime`(`logtime.go`, 설정 `LogtimeConfig`는 `cmd`가 `config`에서 옮겨 준다)
+  api/         핸들러(ServerInterface 구현), 미들웨어(세션, 로깅, 복구, 요청 크기), 에러 매핑, 공개 페이지 `/privacy`·`/support`(`site/`의 HTML을 임베드), `GET /me/logtime`(`logtime.go`, 설정 `LogtimeConfig`는 `cmd`가 `config`에서 옮겨 준다), `GET /me/exams`(`exams.go`, `ExamsConfig`도 같은 식)
   demo/        데모 계정 시드(`seed-demo`): 음수 id, 실행 시점 상대 시각, 재실행 가능 (5.7절)
 ```
 
@@ -131,7 +131,7 @@ intra ─▶ (표준 라이브러리만)
 
 `syncer`가 `api`를 모르고, `api`가 `syncer`를 모른다. 앱이 "지금 동기화해 줘"라고 하면 `api`는 `sync_states.next_sync_at`을 당겨 놓을 뿐이고, 워커가 다음 틱에 집어 간다. 둘 사이의 유일한 통로는 DB다. 둘은 `intra.Client` 하나를 **공유**한다(`cmd/slotreminder/serve.go`의 `intraDeps`) — 레이트 예산이 프로세스에 하나이기 때문이다.
 
-`syncer.Engine`은 42를 두 인터페이스로만 본다: `Intra{Refresh, WithToken}`(토큰 갱신과 사용자 토큰 묶기)과, `WithToken`이 돌려주는 `intra.Source`(실제 호출).
+`syncer.Engine`은 42를 세 인터페이스로만 본다: `Intra{Refresh, WithToken, App}`(토큰 갱신, 사용자 토큰 묶기, 앱 자신의 시야), `WithToken`이 돌려주는 `intra.Source`(사용자 토큰 호출), `App`이 돌려주는 `intra.AppSource`(앱 토큰 호출, 시험뿐).
 
 ```go
 type Source interface {
@@ -143,9 +143,13 @@ type Source interface {
     Locations(ctx, userID int64, from, to time.Time) (List[Location], error)   // /v2/users/{id}/locations?range[begin_at]: 세션(접속 중이면 EndAt nil, host 없음), 느슨한 디코더
     Project(ctx, id int64) (Project, error)
 }
+
+type AppSource interface {
+    UserExams(ctx, userID int64, from, to time.Time) (List[Exam], error)       // /v2/users/{id}/exams?range[begin_at]: 앱 토큰, 그 사용자의 신청 목록, 느슨한 디코더
+}
 ```
 
-`List[T]`는 항목과 `X-Total`, 그리고 페이지 상한에 잘렸는지(`Truncated`)를 함께 돌려준다 — 잘린 목록으로는 "사라진 것" 처리를 하면 안 되기 때문이다(5.2절 4단계). `Skipped`는 느슨한 디코더가 건너뛴 객체 수다(`ScaleTeamHistory`와 `Locations`; 다른 디코더는 첫 이상한 객체에서 실패한다). 실제 구현은 `Client.WithToken(token)`이 돌려주는 HTTP 클라이언트, 테스트 구현은 `intra-probe` 캡처를 익명화한 `testdata/`를 읽는 `intra.Fixture`다(호출 기록, 예약된 실패, `Shift`로 시각 이동). 엔진 테스트는 네트워크 없이 돈다(11절).
+`AppSource`는 앱 토큰(client_credentials)으로 하는 읽기다. 학생 토큰이 거부하는 시험 목록 하나를 위해 있고, **앱 토큰은 아무 사용자의 시험도 읽히므로 동기화 중인 사용자 본인의 42 id로만 부르며 그 밖의 것은 읽지 않는다**. 이 원칙은 `intra.AppSource`와 `syncer/exams.go`의 주석에도 있다. `List[T]`는 항목과 `X-Total`, 그리고 페이지 상한에 잘렸는지(`Truncated`)를 함께 돌려준다 — 잘린 목록으로는 "사라진 것" 처리를 하면 안 되기 때문이다(5.2절 4단계). `Skipped`는 느슨한 디코더가 건너뛴 객체 수다(`ScaleTeamHistory`, `Locations`, `UserExams`; 다른 디코더는 첫 이상한 객체에서 실패한다). 실제 구현은 `Client.WithToken(token)`이 돌려주는 HTTP 클라이언트, 테스트 구현은 `intra-probe` 캡처를 익명화한 `testdata/`를 읽는 `intra.Fixture`다(호출 기록, 예약된 실패, `Shift`로 시각 이동). 엔진 테스트는 네트워크 없이 돈다(11절).
 
 ## 5. 핵심 흐름
 
@@ -200,8 +204,10 @@ sequenceDiagram
     E->>I: D. ScaleTeamHistory(userID) — 완료 이력에서 (scale, project) 쌍만, 느슨한 디코더; 실패해도 경고만 남기고 계속
     E->>DB: ClaimLogtimeRead: LOGTIME_ENABLED 이고 마지막 시도가 1h(앱이 청했으면 15m) 전이면 시도 시각을 적고 E
     E->>I: E. Locations(userID, 이달 1일-2일, now+1일): 캠퍼스 시간대(campuses; 모르면 Me() 한 번) 자정 기준 날짜별 합계로 줄임; 실패해도 경고만 남기고 계속
+    E->>DB: ClaimExamsRead: EXAMS_ENABLED(또는 파일럿)이고 마지막 시도가 6h(앱이 청했으면 15m) 전이면 시도 시각을 적고 F
+    E->>I: F. App().UserExams(userID, now-1일, now+60일): 앱 토큰(캐시, 401이면 한 번 재발급), 본인 id로만; 실패(403 포함)해도 경고만 남기고 계속
     E->>I: Project(id) — 모르는 프로젝트만 (프로세스 캐시; 수확한 쌍의 프로젝트 포함)
-    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListScaleProjects → UpsertScaleProject*(새 쌍이면 BackfillEvaluationProjects), MarkScalesHarvested(D가 성공했을 때), ListEvaluationStates(이벤트 판정), UpsertEvaluation*(알려진 값은 COALESCE, 팀 없으면 scale_projects 에서 project), 참여자 재작성, UpsertSlot*, DeleteLogtimeDays → InsertLogtimeDays → MarkLogtimeSynced(E가 성공했을 때)
+    E->>DB: Tx: UpsertIntraUser*, UpsertProject*, ListScaleProjects → UpsertScaleProject*(새 쌍이면 BackfillEvaluationProjects), MarkScalesHarvested(D가 성공했을 때), ListEvaluationStates(이벤트 판정), UpsertEvaluation*(알려진 값은 COALESCE, 팀 없으면 scale_projects 에서 project), 참여자 재작성, UpsertSlot*, DeleteLogtimeDays → InsertLogtimeDays → MarkLogtimeSynced(E가 성공했을 때), UpsertExam* → UpsertExamRegistration* → DeleteVanishedExamRegistrations(잘리지 않았을 때) → MarkExamsSynced(F가 성공했을 때)
     E->>DB: Tx: CancelVanishedEvaluations(start+2m ~, 상한 없음), MarkVanishedSlots — 잘리지 않았을 때만
     E->>N: AfterSync(tx, Result{이벤트, 관찰 집합}) — 같은 트랜잭션 안
     E->>DB: commit, FinishSyncOK(next_sync_at = 적응형)
@@ -213,11 +219,12 @@ sequenceDiagram
 2. **수집.** 호출 셋, 보통은 둘만 나간다(데이터 모델 5절). **A** `UpcomingScaleTeams()` = `/v2/me/scale_teams?filter[future]=true`: 예정(미완료) 평가 전부, 양쪽 역할, 상한 없음 — 2026-10-08 프로브로 **이 목록만 예정 평가를 준다**는 것이 확인됐다(`users/{id}` 쪽은 범위가 덮어도 완료분만 준다). corrector 쪽 객체에는 `team`이 없고 `correcteds`는 `"invisible"`이다. **B** `ScaleTeams(userID, now-2h, now)` = `/v2/users/{id}/scale_teams?range[begin_at]`: 완료(filled) 객체만 오는 목록이라 결과 관찰용이고, **DB에 그 창 안에 시작했는데 `filled_at`·`cancelled_at`이 모두 NULL인 평가가 있을 때만**(`CountUnfilledEvaluations`) 부른다 — 완료 객체가 team·project·mark·flag와 피평가자 참여자를 가져온다. **C** `Slots(now, now+30d)` = `/v2/me/slots?range[begin_at]`: 파라미터 없이 부르면 전체 이력이 와서 예산을 태운다(프로브에서 860청크). 관찰 집합은 A∪B(A를 먼저, B를 뒤에 써서 두 호출 사이에 채워진 평가는 완료 객체가 이긴다). 단건 조회 `/v2/scale_teams/:id`는 학생 토큰으로 403이라 쓰지 않는다. 응답이 페이지 상한(5)을 넘으면 `List.Truncated`가 서고 경고 로그가 남는다 — A가 잘렸으면 4단계(사라진 평가)를, C가 잘렸으면 사라진 청크 처리를 건너뛴다. 500청크는 30일 안에 125시간을 여는 양이라 실제로는 닿지 않는다.
 2-D. **scale → 과제 수확(D).** corrector 쪽 예정 객체에는 `team`이 없고 학생 토큰으로는 scale의 과제를 물을 수 없다(data-model §9-12, 전부 403). 그래서 `team`이 보이는 객체마다 `(scale.id, team.project_id)` 쌍을 `scale_projects`에 적는다(`learnScaleProjects`: `ListScaleProjects`로 아는 쌍을 읽고 `UpsertScaleProject`; **처음 보는 쌍**이면 `BackfillEvaluationProjects`로 같은 scale의 `project_id IS NULL` 줄을 — 누구의 줄이든 — 소급해 채운다, 이벤트 없음). 팀 없는 객체는 업서트 때 이 표에서 과제를 찾는다. 쌍의 원천은 A·B의 객체와, **사용자당 평생 한 번** 읽는 완료 이력 **D** `ScaleTeamHistory(userID)` = `/v2/users/{id}/scale_teams`(range 없음, 최대 5페이지): `sync_states.scales_harvested_at IS NULL`이고 마지막 시도로부터 24시간(`Options.HarvestRetry`)이 지났을 때만 C 뒤에 부른다(`ClaimScalesHarvest`가 `scales_harvest_attempted_at`을 적으면서 판정, 마이그레이션 00008). 쌍만 수확한 뒤 같은 트랜잭션에서 `MarkScalesHarvested`(성공한 읽기만). 이력의 옛 평가는 미러에 넣지 않는다. **D의 실패는 동기화의 실패가 아니다**(`harvestHistory`): 경고 로그 `sync: scale team history failed, harvest postponed`(`user_id`, `err`)만 남기고 A·B·C 결과로 정상 마감하며, 하루 뒤 다시 시도한다 — 예외는 D 도중 토큰이 죽은 경우(`ErrTokenInvalid`, 일시정지). 디코더도 수확 전용으로 느슨하다(`intra.decodeScalePairs`): `scale.id`·`team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면 그 객체만 건너뛴다(`List.Skipped`, 경고 로그 `skipped`); `begin_at`·`duration`은 보지 않는다. 엄격한 디코더(`decodeScaleTeams`)로 이력 전체를 읽던 처음 구현은 옛 객체 하나만 이상해도 매번 실패해 그 사용자의 동기화를 영영 멈출 수 있었다(2026-10-09 `fix-harvest-nonfatal`). 한계: 처음 보는 scale 버전은 누군가 완료할 때까지 과제를 모른다(`project_id NULL`, 앱은 `scale.name`).
 2-E. **로그타임 미러(E).** 켜진 계정만: `Options.Logtime`(`LOGTIME_ENABLED`, 기본 꺼짐)이면 전원, 아니면 `Options.LogtimePilotLogins`(`LOGTIME_PILOT_LOGINS`, 소문자 42 로그인)에 있는 사용자(`GetUserCampusZone`이 돌려주는 `login`으로 판정; 데모 계정은 동기화가 없고 시드가 이달 치를 넣는다). 호출 전에 `ClaimLogtimeRead`가 `sync_states.logtime_attempted_at`을 적으면서 간격을 판정한다: 마지막 시도로부터 `LogtimeRefresh`(1시간)가 지났을 때, 앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화(`sync_requested_at > last_success_at`)에서는 `LogtimeRefreshRequested`(15분)가 지났을 때. 날짜를 자르는 시간대는 캠퍼스의 것(`campusZone`: `GetUserCampusZone`으로 `campuses.time_zone`; 표에 줄이 없는 옛 계정은 `Me()`를 한 번 불러 `UpsertCampus`·`intra_users.campus_id`를 적는다; 캠퍼스 시간대가 없거나 못 읽으면 `users.timezone`). 범위는 캠퍼스 시간대 이달 1일 0시의 이틀 전부터 지금 + 1일(`logtimeRange`), 세션을 자정에서 잘라 날짜별로 더하고(`perDay`, 접속 중 세션은 동기화 시작 시각까지) 범위 시작 다음 날부터 오늘까지만 남긴다(`reduceLogtime`: 그 앞날은 범위 밖에서 시작한 세션이 빠졌을 수 있다). 트랜잭션 안에서 그 구간의 줄을 지우고 다시 넣은 뒤 `MarkLogtimeSynced(as_of)`. **E의 실패는 동기화의 실패가 아니다**(`readLogtime`): `/v2/me`·locations의 5xx·429, 잘린 목록(5페이지 = 500세션 초과)은 경고 로그(`sync: campus zone unknown, logtime postponed` / `sync: locations failed, logtime postponed` / `sync: locations truncated, logtime not written`)만 남기고 다음 간격에 다시 시도하며, 예외는 토큰이 죽은 경우(`ErrTokenInvalid`, 일시정지). 디코더는 느슨하다(`intra.decodeLocations`: id·`begin_at` 없음, `end_at < begin_at`만 건너뛴다, `host`는 읽지 않는다). 저장하는 것은 날짜별 합계뿐이다(data-model §3.2 `logtime_days`, 개인정보 처리방침 1절).
+2-F. **시험 미러(F).** 켜진 계정만: `Options.Exams`(`EXAMS_ENABLED`, 기본 꺼짐)면 전원, 아니면 `Options.ExamPilotLogins`(`EXAMS_PILOT_LOGINS`)에 있는 사용자(`GetUser`의 `login`으로 판정; 데모 계정은 시드가 시험 하나를 넣는다). 학생 토큰으로는 `/v2/users/:id/exams`가 403이라(data-model §9-14) **앱 토큰**으로 읽는다: `e.intra.App().UserExams(userID, now-1일, now+60일)`. 앱 토큰은 남의 시험도 읽히므로 **동기화 중인 사용자 본인의 42 id로만** 부른다. 호출 전에 `ClaimExamsRead`가 `sync_states.exams_attempted_at`을 적으면서 간격을 판정한다: 마지막 시도로부터 `ExamsRefresh`(6시간; 신청은 며칠 전에 하고 알림은 미러에서 계획되므로 자주 읽을 이유가 없다)가 지났을 때, 앱이 청한 뒤 처음 도는 동기화에서는 `ExamsRefreshRequested`(15분). 트랜잭션 안에서 `UpsertExam`·`UpsertExamRegistration`, 잘리지 않았으면 범위 안의 사라진 신청 삭제(`DeleteVanishedExamRegistrations`), `MarkExamsSynced(as_of)`; 훅이 같은 트랜잭션에서 사라진 신청의 대기 행을 취소한다(5.3절). **F의 실패는 동기화의 실패가 아니다**(`readExams`): 토큰 발급 실패, 5xx·429, 그리고 42가 권한을 거둬 간 **403이 반복돼도** 경고 로그(`sync: exams failed, mirror postponed`, `status`)만 남기고 A·B·C로 정상 마감한다; 토큰이 사용자 것이 아니라 일시정지로 이어질 길이 없다. 디코더는 느슨하다(`intra.decodeExams`).
 3. **관찰 집합 → DB.** 모르는 프로젝트(평가의 것과 수확한 쌍의 것)는 트랜잭션 **앞에서** `Project(id)`로 채운다(`ListKnownProjectIDs`로 거르고, 한 번 본 id는 프로세스 캐시; 조회 실패는 `project_id NULL`로 넘어가고 다음 동기화가 다시 시도한다). 트랜잭션 안에서 참여자 `intra_users` upsert(`COALESCE`로 더 풍부한 값을 유지), `UpsertProject`, 그다음 `ListEvaluationStates(seenIDs)`로 **쓰기 전 상태**(있었는지, `begin_at`, 취소됐었는지)를 한 번에 읽고 `UpsertEvaluation` + 참여자 삭제 후 재삽입, 슬롯은 `UpsertSlot`(`evaluation_id`는 그 scale_team을 이번에 관찰했을 때만 연결 — 남의 예약은 우리 평가 행이 없다). `UpsertEvaluation`은 `team_id`·`team_name`·`project_id`·`filled_at`·`final_mark`·`flag_name`에 대해 **새 값이 NULL이면 기존 값을 유지**한다(COALESCE): 예정 객체(team 없음, 결과 없음)와 완료 객체(둘 다 있음)가 같은 줄을 번갈아 쓰기 때문이다. `team_id`는 그래서 NULL일 수 있다(마이그레이션 00006).
 4. **사라진 것.** `CancelVanishedEvaluations(user, start + 2m, seenIDs)`와 `MarkVanishedSlots(user, from, to, seenIDs)`. 평가의 하한은 "동기화 시작 직후"라 진행 중이던(곧 예정 목록에서 빠질) 평가를 취소로 오해하지 않고, 상한은 없다 — 예정 목록(A)에 상한이 없으니 그 밖이라는 것이 없다. 슬롯은 조회 창 안만. 사라진 평가는 이벤트가 된다. **성공한 수집 뒤에만, 해당 목록이 잘리지 않았을 때만** 실행한다.
 5. **이벤트.** 엔진이 만드는 이벤트는 넷: `EvaluationCreated{eval, role}`, `EvaluationCancelled{eval, role}`, `EvaluationRescheduled{eval, role, previousBegin}`, `TokenInvalid`. 첫 동기화(`sync_states.last_success_at IS NULL`)에서는 생성·재조정 이벤트를 만들지 않는다(이력 40건이 "새 평가"로 울리면 안 된다). 이미 지난 평가도 마찬가지. 취소됐던 평가가 다시 보이면 생성 이벤트다. 슬롯에는 이벤트가 없다(창 리마인더는 상태로부터 계획된다).
 6. **계획과 적재.** `Notifier.AfterSync(ctx, txQueries, result)`를 **같은 트랜잭션 안에서** 부른다 — 알림기가 실패하면 미러도 롤백되어 "이벤트는 봤는데 알림은 없는" 상태가 남지 않는다. 지금은 `NopNotifier`, 5.3절이 붙는 자리다.
-7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first recent_call harvest_call logtime_call logtime_days truncated next_in duration_ms`(`recent_call=true`는 B를, `harvest_call=true`는 D를, `logtime_call=true`는 E를 부른 동기화; D·E는 성패 무관, `logtime_days`는 E가 쓴 날 수).
+7. **마감.** 성공: `FinishSyncOK(NextInterval)`. 실패: `FinishSyncFailed(err, Backoff, paused)`. 어느 쪽이든 리스는 풀린다. 로그 한 줄: `msg=sync user_id calls evaluations slots events first recent_call harvest_call logtime_call logtime_days exams_call exams truncated next_in duration_ms`(`recent_call=true`는 B를, `harvest_call=true`는 D를, `logtime_call=true`는 E를, `exams_call=true`는 F를 부른 동기화; D·E·F는 성패 무관, `logtime_days`는 E가 쓴 날 수, `exams`는 F가 쓴 신청 수).
 
 에러 분류는 `intra` 패키지가 하고, 백오프는 `syncer.Backoff(err, consecutiveFailures)`가 정한다: `ErrUnauthorized`(401 → refresh 경로, 두 번째 401은 그대로 실패), `ErrRateLimited`(429 → 리미터가 쿨다운, 사용자는 `max(Retry-After, 60s)` 뒤), `ErrTransient`(네트워크, 5xx → `min(60s·2^n, 1h)`), `ErrPermanent`(그 밖의 4xx → 1h), `ErrTokenInvalid`(1h + 일시정지). 사용자 하나의 실패가 다른 사용자를 막지 않는다.
 
@@ -225,7 +232,7 @@ sequenceDiagram
 
 ### 5.3 알림 계획 (`notify.Plan`)
 
-입력은 전부 값이다(`notify.Input`): 이벤트 목록, 사용자의 평가(동기화 창 전체, 취소된 것 포함 — 이벤트가 가리킬 수 있으므로), 열린 창(48시간 이내), 시간표 발생·개인 일정(7일 이내), `notification_settings`, `users.timezone`, `users.locale`, `now`. 출력은 `notifications` 행 후보 목록과, 미발송 리마인더를 취소할 `evaluation_id` 목록. DB를 모르므로 테이블로 테스트한다. 같은 입력이면 같은 순서로 같은 출력이다.
+입력은 전부 값이다(`notify.Input`): 이벤트 목록, 사용자의 평가(동기화 창 전체, 취소된 것 포함 — 이벤트가 가리킬 수 있으므로), 열린 창(48시간 이내; 신청한 시험이 있으면 마지막 시험의 끝까지), 시간표 발생·개인 일정(7일 이내), 신청한 시험(진행 중이거나 30일 이내)과 그 행을 계획해도 되는지(`ExamNotices`: 앱 1.1.0 이상 기기가 있는 계정), `notification_settings`, `users.timezone`, `users.locale`, `now`. 출력은 `notifications` 행 후보 목록과, 미발송 리마인더를 취소할 `evaluation_id` 목록, 그리고 창 행·시험 행의 취소 판정 재료(본 창·시험). DB를 모르므로 테이블로 테스트한다. 같은 입력이면 같은 순서로 같은 출력이다.
 
 | 후보 | 조건 | `scheduled_for` |
 |---|---|---|
@@ -237,14 +244,19 @@ sequenceDiagram
 | `conflict` | `notify_conflict`, 평가(7일)/창(48시간)이 수업·일정과 겹침(`schedule.Collides`: 반개구간 `[a,b)` 교차, 종일 일정 제외; 같은 제목은 한 번) | now (방해금지 적용) |
 | `daily_digest` | 설정됨, **보낼 시각까지 90분 이내**일 때만 만들고, 그날 평가·창이 하나도 없으면 만들지 않는다 | 오늘 현지 `daily_digest_minute` (지났으면 내일) |
 | `intra_token_invalid` | 이벤트 | now (방해금지 적용) |
+| `exam_reminder` × 리드 | `ExamNotices`, 신청한 시험(**7일 이내**)마다 `eval_reminder_leads`로, `begin - lead > now` | `begin - lead` |
+| `exam_conflict` | `ExamNotices`, `notify_conflict`, 시험(7일)이 수업·일정과 겹침(같은 `schedule.Collides`) | now (방해금지 적용) |
+| `exam_slot_open` | `ExamNotices`, 진행 중이거나 30일 이내의 시험 × 그 구간과 겹치는 열린 창마다(토글 없음: 예약되면 평가자 취소로 이어진다, roadmap §1) | now (방해금지 적용) |
+
+시험 종류 셋은 iOS 1.0이 모르는 종류라(생성 클라이언트가 `kind`를 닫힌 열거형으로 디코딩해 이력 페이지가 통째로 실패한다; 푸시는 Week 탭으로 떨어져 무해) `Input.ExamNotices`가 참일 때만 계획한다. 훅이 `ListDeviceAppVersions`로 계정의 기기 가운데 `app_version`이 1.1.0 이상인 것이 하나라도 있는지 본다(`notify/versions.go`, "1.1.0 (3)" 꼴의 앞 숫자만 읽는다). 일일 요약의 시험 줄은 문구뿐이라 모든 계정에 들어간다.
 
 지평선을 두는 이유: 동기화 창은 30일이지만 리마인더를 30일 치 미리 쌓아 두면 대기 큐만 커진다; 매 동기화마다 다시 계획되므로 7일이면 충분하다. 다이제스트를 90분 전에야 만드는 이유: 내용은 보낼 때 다시 렌더링되므로(5.4절) 신선도 문제는 아니고, 하루 전에 만들면 "그날 아무것도 없는" 날마다 행을 만들었다가 보낼 때 취소하게 돼 이력에 `cancelled` 행이 쌓인다 — 동기화 간격(최대 60분) 안에서, 그날 뭔가 있을 때만 만든다.
 
 같은 사실이 매 동기화마다 다시 계획되지만 `dedupe_key`가 같아 `EnqueueNotification`은 두 번째부터 아무것도 하지 않는다(pgx의 `ErrNoRows`가 "이미 있음"). 단, **`cancelled` 상태의 같은 키는 되살린다**(`ON CONFLICT … DO UPDATE … WHERE status = 'cancelled'`): 평가가 API 딸꾹질로 잠깐 사라졌다가 같은 시각으로 돌아오면 리마인더도 돌아와야 한다. 취소·재조정 이벤트는 `CancelPendingForEvaluation`을 먼저 호출한 뒤 새 후보를 넣는다(재조정은 새 `begin_at`이 키에 들어가므로 새 리마인더가 생긴다). 이벤트가 가리키는 평가가 목록에 없어도(창 밖) 이벤트 자체의 시각·역할로 문구를 만든다 — 과제명만 "평가"로 뭉뚱그려진다.
 
-방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 **한 번 렌더링해 저장**하고(대기 중인 행도 알림 센터가 읽을 수 있게), 보낼 때 디스패처가 **같은 코드(`notify/render.go`의 `renderer`)로 다시 렌더링해 덮어쓴다**(5.4절) — `internal/i18n`의 메시지 카탈로그(언어 × 35키 — 알림 26, ICS 9 —, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`.
+방해금지: `scheduled_for`가 현지 방해금지 구간(자정 넘김 허용)에 들면 구간 끝으로 미룬다. **예외**: 리마인더 둘(15분 전 알림을 아침으로 미루면 의미가 없다), 취소·재조정(늦게 알수록 손해), 다이제스트(사용자가 고른 시각). 제목·본문은 여기서 `locale`로 **한 번 렌더링해 저장**하고(대기 중인 행도 알림 센터가 읽을 수 있게), 보낼 때 디스패처가 **같은 코드(`notify/render.go`의 `renderer`)로 다시 렌더링해 덮어쓴다**(5.4절) — `internal/i18n`의 메시지 카탈로그(언어 × 42키 — 알림 33, ICS 9 —, `{when}`·`{project}`·`{who}` 자리표시자; 네 언어가 같은 자리표시자를 쓰는지 테스트가 확인)와 `i18n.When`(오늘/내일/요일/날짜 + 시각, 사용자 시간대), `i18n.Duration`(15분·1시간·하루). 평가자 미공개(`corrector = "invisible"`)면 "미공개"로 적는다. `data`에는 딥링크 재료만 넣는다: 평가는 `{"evaluation_id"}`, 창은 `{"window_begin","window_end"}`(RFC 3339 UTC), 토큰 무효는 `{"action":"login"}`, 다이제스트는 `{"date"}`, 시험은 `{"exam_id"}`(`exam_slot_open`은 창 재료도 함께).
 
-`notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → **열린 창에 없는 창 행 취소** → `EnqueueNotification` 순으로 적는다(`Apply`). 창 행 취소: `Plan`은 자기가 본 열린 창의 시작 시각 집합(`Output.OpenWindows`)을 돌려주고, `Apply`는 그 사용자의 대기 중 `slot_reminder`와 창 `conflict`(`evaluation_id IS NULL`) 가운데 키의 `t`/`w` 시각이 집합에 없는 것을 취소한다(`ListPendingWindowNotifications` → `CancelNotifications`) — 사용자가 인트라에서 슬롯을 닫았거나 앞쪽 청크를 닫아 창의 시작이 바뀐 경우(새 시작 시각으로 새 행이 생긴다; 뒤쪽만 줄어든 창은 키가 같아 그대로 두고 보낼 때 새 길이로 렌더링된다). 창이 돌아오면 같은 키의 enqueue가 되살린다. 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
+`notify.Hook`이 이 함수를 엔진에 잇는다(`syncer.Notifier`): 미러가 갱신된 **같은 트랜잭션** 안에서 `GetUser`·`GetNotificationSettings`·`ListUserEvaluations(now-2h, now+30d, 취소 포함)`·`ListOpenSlotWindows(48h)`·(충돌 켜졌을 때만) `ListTimetableOccurrences`·`ListPersonalEvents`로 입력을 모으고, `Plan`을 돌리고, `CancelPendingForEvaluation` → **열린 창에 없는 창 행 취소** → `EnqueueNotification` 순으로 적는다(`Apply`). 창 행 취소: `Plan`은 자기가 본 열린 창의 시작 시각 집합(`Output.OpenWindows`)을 돌려주고, `Apply`는 그 사용자의 대기 중 `slot_reminder`와 창 `conflict`(`evaluation_id IS NULL`) 가운데 키의 `t`/`w` 시각이 집합에 없는 것을 취소한다(`ListPendingWindowNotifications` → `CancelNotifications`) — 사용자가 인트라에서 슬롯을 닫았거나 앞쪽 청크를 닫아 창의 시작이 바뀐 경우(새 시작 시각으로 새 행이 생긴다; 뒤쪽만 줄어든 창은 키가 같아 그대로 두고 보낼 때 새 길이로 렌더링된다). 창이 돌아오면 같은 키의 enqueue가 되살린다. 시험 행도 같은 식이다(`cancelVanishedExams`): `ListUserExams(now, now+30d)`로 모은 신청과 창 목록을 `Output.Exams`·`Output.Windows`로 되돌려 받아, 대기 중 시험 행(`ListPendingExamNotifications`) 가운데 키의 `x`가 신청 목록에 없거나(철회), `t`가 지금의 `begin_at`과 다르거나(이동; 새 시각의 행이 새로 생긴다), `exam_slot_open`은 `w` 시각의 열린 창이 시험과 더는 겹치지 않는 것을 취소한다(`vanishedExamRows`; 로그 `notify: planned`의 `cancelled_exams`·`exam_notices`). 알림기가 실패하면 미러도 롤백된다(5.2절 6단계). 토큰 무효 경로는 트랜잭션 밖에서 같은 훅을 부른다.
 
 ### 5.4 알림 전송 (`notify.Dispatcher`)
 
@@ -260,6 +272,8 @@ sequenceDiagram
 | `daily_digest` | 키의 날짜(사용자 시간대)의 평가·창 | 그날 아무것도 없음(`nothing_to_digest`) |
 | `intra_token_invalid` | — | — (문구만 지금 언어로) |
 | `eval_cancelled`, `eval_rescheduled` | 안 읽는다 | — 사건 자체를 전하는 문구이고 즉시 전송된다; 이동 전 시각은 미러에 없다 |
+| `exam_reminder`, `exam_conflict` | `GetUserExam(키의 x)`: 이름·시각·장소, 신청 여부 | 신청 철회(`exam_unregistered`), 키의 시각과 다름(`exam_moved`), 이미 끝남(`exam_over`); `exam_conflict`는 겹치는 것이 없음(`no_conflict`) |
+| `exam_slot_open` | `GetUserExam` + `GetOpenSlotWindow(키의 w)` | 신청 철회·시험 종료, 창 없음(`window_closed`)·끝남(`window_over`), 창이 시험과 안 겹침(`window_outside_exam`) |
 
 주제를 식별할 수 없는 행(`evaluation_id` 없음, 키에 시각 없음)은 잃어버리지 않고 계획 때 문구 그대로 보낸다(경고 로그). 새로고침의 DB 오류는 전송 실패와 같이 다룬다(`MarkNotificationFailed`, 재시도). 평가 리마인더 쪽 확인은 훅의 `CancelPendingForEvaluation`이 이미 하는 일의 보험이고, 창 쪽 확인은 훅의 창 행 취소(5.3절)와 짝이다 — 동기화와 전송 사이에 닫힌 슬롯은 미러에 아직 없으므로 다음 동기화 전까지는 어느 쪽도 못 막는다. 판정 규칙:
 
@@ -283,6 +297,8 @@ sequenceDiagram
 
 `GET /me/logtime?month=YYYY-MM`(`internal/api/logtime.go`, 2026-10-13)은 로그타임 미러 한 달치다: `ListLogtimeDays`의 날짜별 합계(있는 날만, 오름차순)와 합계, `as_of`(`sync_states.logtime_synced_at`; 데모 계정은 시드가 실행 시점 상대이므로 요청 시각), 날짜를 자른 시간대(`GetUserCampusZone`: 캠퍼스 시간대, 모르면 사용자 시간대, 동기화와 같은 선택), 캠퍼스 기준치 `baseline_hours`(`LOGTIME_BASELINES`의 그 캠퍼스 항목, 없으면 빈 배열; 기본값은 두지 않는다. 기준치는 캠퍼스마다 다른 규칙이라 다른 캠퍼스에 보이면 틀린 값이다), 하루 상한 `daily_cap_hours`(`LOGTIME_DAILY_CAP_HOURS`의 그 캠퍼스 항목, 없으면 null)와 `counted_seconds`(날짜별과 달 합계: 날마다 `min(seconds, 상한)`, 상한이 없으면 `seconds`·`total_seconds`와 같다. 상한은 읽을 때만 적용하고 저장된 원값은 자르지 않는다, data-model §3.2; 2026-10-14). `month`를 생략하면 그 시간대의 이달. **`enabled`는 계정 단위다**(`LogtimeConfig.enabledFor`, 동기화와 같은 판정): 데모 계정은 항상(42에서 받는 값이 아니라 시드라 처리방침 시행일과 무관하고, 본선 시연과 1.1 심사가 데모로 홈 탭을 본다), `LOGTIME_PILOT_LOGINS`의 로그인은 스위치와 무관하게, `LOGTIME_ENABLED`면 전원. 나머지 계정은 404가 아니라 `enabled: false`에 빈 달: 앱이 "이 계정에는 없음"(카드를 숨김)과 "아직 못 받음"(`enabled: true`, `as_of: null`)을 구분할 수 있게. 42 호출은 없다(워커만 부른다).
 
+`GET /me/exams?from&to`(`internal/api/exams.go`, 2026-10-14)는 시험 미러의 범위 조회다: `ListUserExams`의 신청한 시험(구간 `[from, to)`와 겹치는 것, 시작순; 범위 규칙은 아젠다와 같이 최대 62일)에 시험마다 겹치는 수업·일정(`conflicts`, `schedule.Conflicts`: 종일 제외)과 **시험 시간에 열려 있는 슬롯 창**(`open_slot_windows`, 반개구간 겹침)을 붙인다. 재료는 아젠다와 같은 `sources`를 시험들이 덮는 구간 전체에 대해 읽는다. `as_of`는 `sync_states.exams_synced_at`(데모는 요청 시각). **`enabled`는 로그타임과 같은 계정 단위 판정이다**(`ExamsConfig.enabledFor`: 데모 항상, `EXAMS_PILOT_LOGINS`, 전원은 `EXAMS_ENABLED`; 꺼진 계정은 `enabled: false`에 빈 목록). **시험은 `GET /me/agenda`에 섞지 않는다**: 이미 심사에 낸 iOS 1.0이 `AgendaItem`을 닫힌 discriminator로 디코딩해 모르는 종류를 받으면 아젠다 해석이 깨진다. 아젠다에 넣는 것은 1.0이 사라진 뒤 스펙 범프 때(12절).
+
 시간표 API(`/me/timetables…`)는 sqlc 쿼리 위의 얇은 핸들러다. 규칙: 세트(`timetables`)는 이름·기간, 과목(`timetable_items`)은 제목·색·장소·메모 + 칸 1~14개, 칸은 요일·현지 분. `POST …/items`와 `PUT …/items/{id}`는 **한 트랜잭션**에서 과목을 쓰고 칸을 전부 지운 뒤 다시 넣는다 — 칸을 옮겨도 자기 옛 자리와 부딪히지 않고, 하나라도 겹치면(`EXCLUDE` 위반, SQLSTATE `23P01`) 전체가 롤백되고 409 `overlap`이 돌아간다. PATCH는 스펙의 입력 스키마가 필수 필드를 다 요구하므로 전체 교체다. 일정(`/me/events`)도 같은 식이고, `all_day`면 사용자 시간대의 자정 경계인지 검증한다(앱이 계산해 보낸다, data-model.md §4). 동기화 상태(`GET/POST /me/sync`)는 `sync_states`를 그대로 비추고, `POST`는 `RequestSyncNow`(60초 안에 돈 적 있으면 안 당김)의 결과로 `requested`를 채우며, 일시정지면 409 `sync_paused`, 데모 계정(행 없음)은 404다.
 
 ### 5.6 ICS 피드
@@ -303,9 +319,10 @@ sequenceDiagram
 
 ## 6. 42 API 클라이언트 (`internal/intra`)
 
-- 인터페이스는 4절의 `Source`. `intra.New(clientID, secret, opts...)`으로 프로세스에 하나 만들고, 사용자 토큰은 `client.WithToken(token)`으로 묶어 `Source`를 얻는다 — 토큰이 갱신되면 다시 묶는다. `WithBaseURL`은 `INTRA_BASE_URL`(기본 `https://api.intra.42.fr`)에서 오고, 바꾸는 경우는 `tools/fake-intra`를 향할 때뿐이다(서버가 시작 로그에 경고를 남긴다). 표준 라이브러리만 쓴다: OAuth는 `AuthorizeURL`·`Exchange`·`Refresh` 세 함수(리프레시 토큰 회전을 DB에 즉시 저장해야 하므로 `x/oauth2`의 자동 갱신은 오히려 방해다), 리미터는 응답 헤더로 보정해야 해서 직접 만들었다.
+- 인터페이스는 4절의 `Source`와 `AppSource`. `intra.New(clientID, secret, opts...)`으로 프로세스에 하나 만들고, 사용자 토큰은 `client.WithToken(token)`으로 묶어 `Source`를 얻는다 — 토큰이 갱신되면 다시 묶는다. **앱 토큰**(2026-10-14, `oauth.go`의 `appAccessToken`): `client.App()`이 돌려주는 `AppSource`는 client_credentials 그랜트로 받은 앱 자신의 토큰을 쓴다. 토큰은 클라이언트 안에 하나를 캐시해 만료 5분 전까지 쓰고, 그때 새로 받으며, 호출이 401을 돌려주면(일찍 폐기됨) **한 번만** 새로 받아 다시 부른다(다른 호출자가 이미 바꿔 둔 토큰이면 다시 받지 않는다; 거듭 거부되면 401이 호출자 것). 리프레시 토큰은 없다. 같은 리미터(시간당 1,200은 애플리케이션 단위)를 타고, 토큰은 로그·에러 문자열에 들어가지 않는다. 앱 토큰은 아무 사용자의 시험도 읽히므로 **동기화 중인 사용자 본인의 42 id로만, 시험 목록만** 읽는다(4절). `tools/fake-intra`도 client_credentials를 받아 `fake-app-` 토큰을 주고 `/v2/users/{id}/exams`는 그 토큰에만 200(학생 토큰에는 403)을 준다. `WithBaseURL`은 `INTRA_BASE_URL`(기본 `https://api.intra.42.fr`)에서 오고, 바꾸는 경우는 `tools/fake-intra`를 향할 때뿐이다(서버가 시작 로그에 경고를 남긴다). 표준 라이브러리만 쓴다: OAuth는 `AuthorizeURL`·`Exchange`·`Refresh` 세 함수(리프레시 토큰 회전을 DB에 즉시 저장해야 하므로 `x/oauth2`의 자동 갱신은 오히려 방해다), 리미터는 응답 헤더로 보정해야 해서 직접 만들었다.
 - **에러 분류**: 모든 실패는 `*intra.Error{Kind, Op, Status, RetryAfter}`이고 `errors.Is(err, intra.ErrUnauthorized | ErrRateLimited | ErrTransient | ErrPermanent | ErrInvalidGrant)`로 분기한다. 401→Unauthorized, 429와 리미터 거부→RateLimited, 네트워크·5xx→Transient, 그 밖의 4xx와 디코딩 실패→Permanent, 토큰 엔드포인트의 `invalid_grant`→InvalidGrant. 에러 문자열에 토큰은 들어가지 않는다.
 - **레이트 리미터** (`intra.Limiter`): 초당 한도는 슬라이딩 윈도(1초 안에 시작 2회)로 예약제 — 호출자는 예약된 시각까지만 잔다. 시간당 한도는 로컬 계수기로 시작(1200)하고 응답의 `X-Hourly-Ratelimit-Remaining`으로 매번 덮어쓴다(재시작 뒤 첫 응답이면 정확). 계수기가 0이 되거나 429를 받으면 쿨다운(`Retry-After` > 시간당 잔여가 남았으면 1초(초당 한도) > 60초)에 들어가고, 그동안 `Acquire`는 자지 않고 `RetryAfter`를 담은 RateLimited 에러를 즉시 돌려준다 — 동기화는 빨리 실패하고 다음 틱에 재시도한다. 42는 리셋 시각을 알려주지 않으므로 쿨다운이 끝나면 **탐침 한 건**만 내보내고 그 응답 헤더로 시간이 넘어갔는지 안다. `Budget()`이 남은 예산이고, 스케줄러는 예산이 여유분(20)까지 내려가면 클레임을 멈춘다(7절).
+- **시험 디코더**(`decodeExams`, 느슨): `/v2/users/{id}/exams`의 객체에서 id·`name`·`begin_at`·`end_at`·`location`·`campus{id,name}`만 읽고 `ip_range`·`max_people`·`nbr_subscribers`·`cursus`·`projects`는 버린다; id·시각이 없거나 끝이 앞선 객체만 건너뛴다(`Skipped`), `campus`가 객체가 아니면 캠퍼스만 비운다.
 - **타입**: 42의 다형 필드는 경계에서 평평하게 만든다. `corrector`는 객체 또는 `"invisible"`·null → `Corrector *UserRef` + `CorrectorHidden bool`, `correcteds`도 같은 식, `truant: {}`는 없음. `team` 키가 없으면(corrector 쪽 예정 평가) `Team`은 0값이고, `filled_at`이 없으면 `final_mark`·`flag`는 버린다 — 미완료 객체에도 기본 flag "Ok"가 실려 온다(2026-10-08 프로브). `scale.duration`(초, 프로브 확인; 900도 있다) → `time.Duration`과 `EndAt`. `/v2/me`는 email·phone·wallet을 포함하지만 `Me`에는 옮기지 않는다. id·`begin_at`·양수 `scale.duration`이 없는 scale_team은 디코딩 에러(Permanent)다 — 조용한 0이 끝나지 않는 평가가 되는 것보다 낫다.
 - **페이지네이션**: `page[size]=100`, `page[number]` 반복. `X-Total`이 있으면 그것으로 끝을 알고, 없으면 짧은 페이지로 안다. 상한은 5페이지(슬롯 500청크 = 30일 안에 125시간 열기)이고 넘치면 `Truncated`와 경고 로그. 프로브에서 본 헤더 `X-Page`/`X-Per-Page`/`X-Total`이 그대로 테스트 서버에도 있다.
 - **픽스처**: `scripts/anonymize_probe.py probe-out internal/intra/testdata`가 `intra-probe` 캡처(완료 scale_team 42건, 슬롯 500청크 중 예약 30 + 빈 60, 그리고 캡처에 `raw/scale_teams_future.json`이 있으면 예정 평가 → `scale_teams_future.json`)를 익명화한다: 사람은 id·로그인을 다시 매기고(user01…, 100001…) 이름·이메일·전화·이미지·코멘트·피드백·저장소 필드는 지우거나 가짜로, 사람에게 닿는 id(scale_team·team·slot)도 다시 매긴다(예정분은 완료분 뒤 번호를 받아 함께 읽힌다). `team` 키가 없던 객체는 없는 채로 둔다. 원래 로그인이 하나라도 남으면 쓰기를 거부한다. `intra.LoadFixture`는 HTTP 클라이언트와 같은 디코더로 읽으므로 "픽스처가 읽히면 서버도 읽는다"; `Fixture`는 42처럼 완료 여부로 목록을 가른다(`UpcomingScaleTeams` = 미완료, `ScaleTeams` = 완료). 골든 테스트가 완료 42건·15 corrector·27 corrected·30분 33건·60분 9건에 더해 예정 2건(2026-10-08 캡처: corrector, 15분·30분, team 없음·correcteds 숨김)을 박아 두어 42가 응답 모양을 바꾸면 테스트가 먼저 안다.
@@ -339,10 +356,12 @@ sequenceDiagram
 | `SYNC_TICK`, `SYNC_LEASE`, `SYNC_CONCURRENCY`, `SYNC_SLOT_HORIZON_DAYS` | 워커 튜닝(기본 10s / 120s / 2 / 30) |
 | `TRUST_PROXY` | `true`면 `X-Forwarded-For`를 믿는다(리버스 프록시 뒤에서만) |
 | `DEMO_ENABLED`, `DEMO_CODE` | 심사용 데모 |
-| `LOGTIME_ENABLED` | 기본 `false`. `true`면 전원에게 동기화 E가 붙고(5.2절 2-E) `GET /me/logtime`이 미러를 돌려준다. `false`여도 데모 계정과 `LOGTIME_PILOT_LOGINS`의 사용자는 켜져 있고, 나머지는 API가 `enabled: false`에 빈 달. 전체 켜기는 처리방침 시행일(2026-10-20) 이후 iOS 1.1 출시에 맞춘다 |
+| `LOGTIME_ENABLED` | 기본 `false`. `true`면 전원에게 동기화 E가 붙고(5.2절 2-E) `GET /me/logtime`이 미러를 돌려준다. `false`여도 데모 계정과 `LOGTIME_PILOT_LOGINS`의 사용자는 켜져 있고, 나머지는 API가 `enabled: false`에 빈 달. 전체 켜기는 처리방침 시행일(2026-10-22) 이후 iOS 1.1 출시에 맞춘다 |
 | `LOGTIME_PILOT_LOGINS` | 쉼표로 구분한 42 로그인(대소문자 무관). 스위치와 무관하게 E가 돌고 `enabled: true`. 시행일 전에 운영자 본인 계정으로만 실데이터를 받아 인트라 달력과 대조하는 용도 |
 | `LOGTIME_BASELINES` | 캠퍼스별 월 기준치(접속 시간), 시간 단위 오름차순: `<campus_id>:<h>/<h>[,...]`. 경산은 `69:40/80`(월 지원 기준 40h·80h). 와일드카드는 없다: 다른 캠퍼스의 기준은 다르므로 목록에 없는 캠퍼스의 `baseline_hours`는 빈 배열. 데모 계정의 합성 캠퍼스 `-1`에 `-1:40/80`을 더하면 데모에도 보인다. 캠퍼스를 코드에 박지 않는다 |
 | `LOGTIME_DAILY_CAP_HOURS` | 캠퍼스별 하루 상한(접속 시간), 시간 단위 정수 1~24: `<campus_id>:<h>[,...]`. 경산은 `69:12`(지원금 산정 때 하루 최대 12시간까지만 인정). 기준치와 같은 규칙: 와일드카드 없음, 목록에 없는 캠퍼스는 상한 없음(`daily_cap_hours: null`), 데모의 합성 캠퍼스는 `-1:12`, 사용자 설정은 없다. 저장된 `logtime_days.seconds`는 자르지 않고 `GET /me/logtime`이 읽을 때만 `counted_seconds`로 적용한다(data-model §3.2) |
+| `EXAMS_ENABLED` | 기본 `false`. `true`면 전원에게 동기화 F가 붙고(5.2절 2-F) `GET /me/exams`가 미러를 돌려준다. `false`여도 데모 계정(시드된 시험)과 `EXAMS_PILOT_LOGINS`의 사용자는 켜져 있고, 나머지는 API가 `enabled: false`에 빈 목록. 전체 켜기는 처리방침 시행일(2026-10-22) 이후, iOS 1.1 출시에 맞춘다. 42가 앱 토큰의 시험 읽기를 막으면 동기화는 경고만 남기고 정상이다 |
+| `EXAMS_PILOT_LOGINS` | 쉼표로 구분한 42 로그인(대소문자 무관). 스위치와 무관하게 F가 돌고 `enabled: true`. 시행일 전에 운영자 본인 계정으로만 인트라의 시험 페이지와 대조하는 용도 |
 | `LOG_LEVEL`, `LOG_FORMAT` | slog (`info`, `json`) |
 
 암호화: AES-256-GCM, 행마다 12바이트 랜덤 nonce를 암호문 앞에 붙이고, AAD로 `user_id`를 넣어 다른 사용자 행에 잘라 붙여도 복호화되지 않게 한다.
@@ -406,9 +425,13 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 | 로그타임은 세션이 아니라 **날짜별 합계만** 저장 | 세션(자리·시작·종료) 미러 | 홈 탭은 합계만 쓰고, 계획서와 개인정보 처리방침이 "자리·출입 기록을 모으지 않는다"고 약속한다. 디코더가 `host`를 읽지 않으므로 코드 어디에도 자리가 없다. 지난달 합계가 그 달 말 상태로 굳는 것은 감수한다(2026-10-13). |
 | 로그타임의 날짜 경계는 `campuses.time_zone` | `users.timezone` | 인트라의 로그타임 달력과 날짜가 맞아야 하는데 `users.timezone`은 사용자가 바꿀 수 있다. 표가 생기기 전 계정은 동기화가 `/v2/me`를 한 번 더 불러 채운다(호출 1회, 평생 한 번). |
 | 로그타임 읽기는 시간당 1회, 앱이 청하면 15분 | 매 동기화마다 / 하루 1회 | 홈 탭은 "오늘 몇 시간"이 분 단위로 틀려도 되지만 앱을 연 직후는 신선해야 한다. 예산 식(data-model §5)에서 60분 간격 사용자의 비용이 2 → 3 호출/h로 늘 뿐이다. |
-| 로그타임은 **계정 단위**로 켠다: 데모 항상, `LOGTIME_PILOT_LOGINS`, 전원은 `LOGTIME_ENABLED`; 꺼진 계정은 `enabled: false` | 서버 전체 스위치 하나 / 꺼지면 404 | 처리방침 시행일(2026-10-20) 전에 운영자 계정만 실데이터를 받아 인트라 달력과 대조하고, 데모는 시드라 처리방침과 무관하게 시연·심사에 쓴다. 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없어 전체 켜기는 iOS 1.1 출시에 맞춘다. 404는 앱에서 "서버 고장"과 구분이 안 된다. |
+| 로그타임은 **계정 단위**로 켠다: 데모 항상, `LOGTIME_PILOT_LOGINS`, 전원은 `LOGTIME_ENABLED`; 꺼진 계정은 `enabled: false` | 서버 전체 스위치 하나 / 꺼지면 404 | 처리방침 시행일(2026-10-22) 전에 운영자 계정만 실데이터를 받아 인트라 달력과 대조하고, 데모는 시드라 처리방침과 무관하게 시연·심사에 쓴다. 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없어 전체 켜기는 iOS 1.1 출시에 맞춘다. 404는 앱에서 "서버 고장"과 구분이 안 된다. |
 | 캠퍼스 기준치에 기본값(`*`)을 두지 않는다 | 모든 캠퍼스에 40/80 | 40·80은 경산의 월 지원 기준이라 다른 캠퍼스에 보이면 틀린 값이다. 목록에 없으면 빈 배열이고, 데모는 합성 캠퍼스 `-1`에 항목을 준다(2026-10-13). |
 | 하루 상한은 저장이 아니라 **읽을 때** 적용(`LOGTIME_DAILY_CAP_HOURS`, 캠퍼스별 설정) | 동기화가 자르고 저장 / 사용자 설정 | 인트라의 로그타임 달력은 원값(10/9의 12.90h)을 보여 주므로 미러도 원값이어야 대조가 된다. 하루 12시간은 경산의 지원금 규칙이라 사용자가 고를 것이 아니고 캠퍼스마다 다르며, 바뀌어도 다시 쓸 줄이 없다. API가 `seconds`와 `counted_seconds`를 둘 다 주면 앱이 "12.9h 접속, 12h 인정"을 보여 줄 수 있다(2026-10-14). |
+| 시험은 **앱 토큰**(client_credentials)으로, **본인 42 id로만** 읽는다 | 학생 토큰 / 캠퍼스 목록 `/v2/campus/:id/exams`에서 걸러내기 | 학생 토큰으로는 시험이 403이고 이벤트 목록에도 안 나온다(data-model §9-14). 앱 토큰은 남의 시험도 읽히는 권한이라 사용 범위를 시험 목록 하나, 동기화 중인 사용자의 id 하나로 못 박고 코드 주석과 이 문서에 적는다. 캠퍼스 목록은 누가 신청했는지 말해 주지 않는다(2026-10-14). |
+| 시험 읽기는 **6시간에 1회**(앱이 청하면 15분), 실패(403 포함)는 동기화 실패가 아님 | 매 동기화 / 로그타임처럼 1시간 | 신청은 며칠 전에 하고 알림은 미러에서 계획되므로 신선도가 급하지 않다. 42가 앱 토큰의 권한을 언제든 바꿀 수 있으니 403이 반복돼도 A·B·C는 정상이어야 한다(D·E와 같은 원칙). |
+| 시험은 `GET /me/agenda`가 아니라 **`GET /me/exams`**로 | `AgendaItem`에 `exam` 종류 추가 | 이미 심사에 낸 iOS 1.0이 `AgendaItem`을 닫힌 discriminator로 디코딩한다. 모르는 종류 하나가 아젠다 전체를 깨뜨리므로 새 엔드포인트로 내고, 꺼진 계정은 `enabled: false`. 아젠다 합류는 1.0이 사라진 뒤 스펙 범프 때. |
+| 시험 알림 종류 셋(`exam_reminder`·`exam_conflict`·`exam_slot_open`)은 **앱 1.1.0 이상 기기가 있는 계정에만** | 기존 종류 재사용 / 모든 계정 | iOS 1.0의 생성 클라이언트는 `kind`를 닫힌 열거형으로 디코딩해 모르는 종류가 이력에 섞이면 그 페이지가 통째로 실패한다(푸시는 Week 탭으로 떨어져 무해). 기존 종류를 재사용하면 1.1이 시험을 구분할 수 없다. `devices.app_version`으로 판정하고, 1.0과 1.1 기기를 함께 쓰는 계정은 1.0 쪽 이력이 깨지는 것을 감수한다(2026-10-14). |
 
 ## 13. 다음 단계 (구현 순서)
 
@@ -421,4 +444,5 @@ CI: `go vet`, `go test ./...`(DB 서비스 포함), `sqlc vet`, `redocly lint ap
 7. `schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API. — 완료(5.5절). 이 시점에 iOS 앱이 붙을 수 있다(`docs/handover.md` 7절에 앱 쪽 순서).
 8. `ics`, 데모 시드, 정리 작업. — 완료(5.6절, 5.7절, 10절). 남은 것: 실제 캘린더 앱(iOS 캘린더·Google Calendar)에 피드 URL을 구독해 한 번 확인.
 9. 배포 형태 결정 → Compose 파일 또는 PaaS 설정, 백업. — 결정·파일·런북 완료(3절, 10절, `deploy/`, `docs/deploy.md`): Dockerfile, CI 이미지 잡(GHCR, amd64+arm64), compose(5 서비스), 백업·복구(연습 완료)·경보 스크립트. **남은 것은 실행**: VM·도메인 준비 → 첫 배포 → 42 앱 redirect URI → 실제 로그인 왕복(`docs/handover.md` 7절).
-10. **로그타임 미러 + `GET /me/logtime`**(v1.1 순서 ④의 서버 쪽, roadmap §2). 완료(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009; 5.2절 2-E, 5.5절, 8절). 남은 것: 머지·재배포 뒤 운영자 계정만 `LOGTIME_PILOT_LOGINS`로 먼저 켜 인트라 프로필의 로그타임 달력과 대조하고(deploy.md §11), 전체(`LOGTIME_ENABLED=true`)는 처리방침 시행일 2026-10-20 이후 iOS 1.1 출시에 맞춰 켜기, 2026-10-14 클러스터에서 프로브 재실행으로 접속 중 세션의 `end_at: null` 확인(handover §6-16), iOS 1.1 홈 탭.
+10. **로그타임 미러 + `GET /me/logtime`**(v1.1 순서 ④의 서버 쪽, roadmap §2). 완료(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009; 5.2절 2-E, 5.5절, 8절). 남은 것: 머지·재배포 뒤 운영자 계정만 `LOGTIME_PILOT_LOGINS`로 먼저 켜 인트라 프로필의 로그타임 달력과 대조하고(deploy.md §11), 전체(`LOGTIME_ENABLED=true`)는 처리방침 시행일 2026-10-22 이후 iOS 1.1 출시에 맞춰 켜기, 2026-10-14 클러스터에서 프로브 재실행으로 접속 중 세션의 `end_at: null` 확인(handover §6-16), iOS 1.1 홈 탭.
+11. **시험 미러 + `GET /me/exams` + 시험 알림**(roadmap §2 "42 이벤트·시험 미러링"의 시험 반쪽, 서버 쪽). 완료(2026-10-14, 브랜치 `exam-mirror`, 마이그레이션 00010; 4절 `AppSource`, 5.2절 2-F, 5.3절·5.4절의 시험 행, 5.5절, 6절 앱 토큰, 8절 `EXAMS_*`, 12절). 남은 것: 머지·재배포 뒤 운영자 계정만 `EXAMS_PILOT_LOGINS`로 먼저 켜 인트라의 시험 페이지와 대조(deploy.md §12, handover §7), 전체(`EXAMS_ENABLED=true`)는 처리방침 시행일 2026-10-22 이후 iOS 1.1 출시에 맞춰, iOS·Android 화면(시험 목록·알림 종류 셋·딥링크 `exam_id`)은 앱 쪽 작업, 구독 이벤트(data-model §9-13)는 아직.

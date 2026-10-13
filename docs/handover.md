@@ -14,13 +14,13 @@
 | 2 | 골격: config, store, migrate, /healthz, CI | 완료 |
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
-| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-13: 로그타임 미러 단계 E + `GET /me/logtime`(`logtime-mirror`, 마이그레이션 9, 기본 꺼짐). 2026-10-14 파일럿으로 인트라 달력과 일치 확인(§7), 전체 켜기는 시행일 뒤(§6-16). 같은 날 하루 상한 `logtime-daily-cap`(마이그레이션 없음) **배포·확인 대기**(§6-17). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
-| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14) |
+| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-13: 로그타임 미러 단계 E + `GET /me/logtime`(`logtime-mirror`, 마이그레이션 9, 기본 꺼짐). 2026-10-14 파일럿으로 인트라 달력과 일치 확인(§7), 전체 켜기는 시행일 뒤(§6-16). 같은 날 하루 상한 `logtime-daily-cap`(마이그레이션 없음) **배포·확인 대기**(§6-17). 2026-10-14: 시험 미러 단계 F(`exam-mirror`, 마이그레이션 10, 앱 토큰으로 본인 신청만, 기본 꺼짐) + `GET /me/exams` **배포·파일럿 확인 대기**(§6-18). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
+| 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14). 2026-10-14: 시험 알림 종류 셋(`exam_reminder`·`exam_conflict`·`exam_slot_open`, 앱 1.1.0 이상 기기가 있는 계정에만) **배포·확인 대기**(§6-18) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤. 2026-10-11 `release-prep`(App Store 제출용): 데모 `DELETE /me`는 재시드, 정리 작업에 고아 평가·프로필 삭제, `/privacy`·`/support` 임베드 서빙 — **배포·확인 대기**(§6-15) |
 | 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
 
-API 36개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다; 36번째는 2026-10-13의 `GET /me/logtime`).
+API 37개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다; 36번째는 2026-10-13의 `GET /me/logtime`, 37번째는 2026-10-14의 `GET /me/exams`).
 
 ## 3. 무엇이 어떻게 검증됐나
 
@@ -98,9 +98,11 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 15. **App Store 제출 준비**(2026-10-11, 브랜치 `release-prep`, 기준은 `../ios/docs/release.md` §6 — 거기 적힌 문장들이 이 변경에 기댄다): (1) 개인정보 처리방침·지원 페이지를 앱이 `/privacy`·`/support`로 서빙한다(`internal/api/site/`의 HTML을 임베드, GET·HEAD, `text/html; charset=utf-8`, `Cache-Control: public, max-age=3600`; 운영자 이름·연락 이메일을 채웠다). Caddy·compose는 손대지 않아 운영 반영은 `docker compose pull && up -d`로 끝나고 Caddy 설정 실수로 API가 내려갈 길이 없다. (2) 데모 계정의 `DELETE /me`는 삭제 대신 재시드 + **요청한 세션만** 폐기(`api.Deps.DemoReset` ← `demo.Seed`, architecture §5.7, 스펙 설명 갱신) — 전에는 사용자 행이 통째로 지워져 `seed-demo` 전까지 데모 로그인이 막혔다. (3) 정리 작업이 앱 사용자가 아무도 뒤에 없는 `evaluations`(참여자 전부 탈퇴 계정·동료뿐, 어느 사용자의 예약 청크·알림도 가리키지 않음)와 계정도 참여자도 아닌 `intra_users`를 지운다(동기화가 1시간 안에 만진 줄은 다음 날; architecture §10, data-model §3.1·§3.2; 마이그레이션 없음). (4) `deploy/fetch-backup.sh`가 맥 사본을 최근 8개만 남기고, 심사 기간에는 매일 KST 16:00(UTC 07:00)에 `seed-demo`를 돌리는 cron(deploy.md §8). (5) 사용자에게 보이는 이름은 Telecadeta — ICS 캘린더 이름(4개 언어)·PRODID·로그인 오류 페이지 제목(roadmap §6 결정). OpenAPI 제목·README·설계 문서 제목·CLI 도움말의 "42 Slot Reminder"는 개발자용이라 그대로. (6) `slot_reminder` 문구: ko 본문 "…있습니다", en 제목 "Your open slot starts in {lead}". 머지 뒤 재배포 후 §7의 "release-prep 배포 뒤 확인"을 돌리고 이 항목을 지운다. iOS 쪽 숙제: `../ios/docs/release.md` §0의 "서버 Caddy가 `server/deploy/site/`를 서빙"은 이제 "앱 바이너리가 서빙"으로 고친다(`deploy/site/`는 없어졌다).
 
-16. **로그타임 미러 + `GET /me/logtime`**(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009, iOS 1.1 홈 탭 "이번 달 공부 시간"의 서버 쪽; 설계는 data-model §3.2·§5 E·§9-16, architecture §5.2 2-E·§5.5·§8·§12): `/v2/users/:id/locations`의 세션을 캠퍼스 시간대(`campuses`, 로그인 때 적고 옛 계정은 동기화가 `/v2/me`로 한 번 채움) 자정에서 잘라 날짜별 합계만 `logtime_days`에 저장한다(자리·세션 시각은 저장 안 함, 처리방침 1절에 적음). 동기화의 새 단계 E는 켜진 계정(`LOGTIME_ENABLED=true`면 전원, 아니면 `LOGTIME_PILOT_LOGINS`의 로그인)에만, 마지막 시도로부터 1시간(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 부르고, 실패하면 경고 로그(`"msg":"sync: locations failed, logtime postponed"` 등)만 남기고 A·B·C로 정상 마감한다. API는 `GET /me/logtime?month=YYYY-MM`(날짜별 합계, 합계, `as_of`, `time_zone`, `baseline_hours`; `enabled`는 계정 단위: 데모는 항상 시드된 이달 치를, 파일럿 로그인은 스위치와 무관하게, 나머지는 스위치가 꺼져 있으면 `enabled: false`에 빈 달). 기준치는 `.env`의 `LOGTIME_BASELINES=69:40/80`(경산의 월 지원 기준; 와일드카드 없음, 다른 캠퍼스는 빈 배열, 데모의 합성 캠퍼스는 `-1:40/80`). **열린 것**: (a) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터에서 `tools/intra-probe`를 다시 돌려 본다(어느 쪽이든 동작하게 짜 둠). (b) 날짜 기준은 2026-10-14 파일럿으로 확인됐다(운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 달력과 일치, 캠퍼스 시간대의 날 기준); 접속 중 처리·`primary=false` 세션은 더 대조해야 안다. (c) 개인정보 처리방침의 시행일은 2026-10-20으로 올렸다(10/13 배포로 10항의 "시행 7일 전 공지"를 지킨다; 언어별 섹션 머리에 이번 개정의 내용(1·2·3·4항)과 "그 전까지는 10/12 판 적용"을 한 줄로 알린다). 그 전에는 운영자 본인 계정만 `LOGTIME_PILOT_LOGINS`로 받아 인트라 달력과 대조한다. **전체 켜기(`LOGTIME_ENABLED=true`)는 시행일 이후, iOS 1.1 출시에 맞춰.** 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다. 머지·재배포 뒤 §7의 "logtime-mirror 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+16. **로그타임 미러 + `GET /me/logtime`**(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009, iOS 1.1 홈 탭 "이번 달 공부 시간"의 서버 쪽; 설계는 data-model §3.2·§5 E·§9-16, architecture §5.2 2-E·§5.5·§8·§12): `/v2/users/:id/locations`의 세션을 캠퍼스 시간대(`campuses`, 로그인 때 적고 옛 계정은 동기화가 `/v2/me`로 한 번 채움) 자정에서 잘라 날짜별 합계만 `logtime_days`에 저장한다(자리·세션 시각은 저장 안 함, 처리방침 1절에 적음). 동기화의 새 단계 E는 켜진 계정(`LOGTIME_ENABLED=true`면 전원, 아니면 `LOGTIME_PILOT_LOGINS`의 로그인)에만, 마지막 시도로부터 1시간(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 부르고, 실패하면 경고 로그(`"msg":"sync: locations failed, logtime postponed"` 등)만 남기고 A·B·C로 정상 마감한다. API는 `GET /me/logtime?month=YYYY-MM`(날짜별 합계, 합계, `as_of`, `time_zone`, `baseline_hours`; `enabled`는 계정 단위: 데모는 항상 시드된 이달 치를, 파일럿 로그인은 스위치와 무관하게, 나머지는 스위치가 꺼져 있으면 `enabled: false`에 빈 달). 기준치는 `.env`의 `LOGTIME_BASELINES=69:40/80`(경산의 월 지원 기준; 와일드카드 없음, 다른 캠퍼스는 빈 배열, 데모의 합성 캠퍼스는 `-1:40/80`). **열린 것**: (a) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터에서 `tools/intra-probe`를 다시 돌려 본다(어느 쪽이든 동작하게 짜 둠). (b) 날짜 기준은 2026-10-14 파일럿으로 확인됐다(운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 달력과 일치, 캠퍼스 시간대의 날 기준); 접속 중 처리·`primary=false` 세션은 더 대조해야 안다. (c) 개인정보 처리방침의 시행일은 2026-10-20으로 올렸다가 2026-10-14에 시험 신청 항목(§6-18)과 한 개정으로 합쳐 **2026-10-22**로 미뤘다(배포일로부터 7일 이상, 10항의 "시행 7일 전 공지"; 언어별 섹션 머리에 이번 개정의 내용(1·2·3·4항)과 "그 전까지는 10/12 판 적용"을 한 줄로 알린다). 그 전에는 운영자 본인 계정만 `LOGTIME_PILOT_LOGINS`로 받아 인트라 달력과 대조한다. **전체 켜기(`LOGTIME_ENABLED=true`)는 시행일 이후, iOS 1.1 출시에 맞춰.** 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다. 머지·재배포 뒤 §7의 "logtime-mirror 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 17. **로그타임 하루 상한**(2026-10-14, 브랜치 `logtime-daily-cap`, 마이그레이션 없음; 설계는 data-model §3.2·§9-16, architecture §5.5·§8·§12): 42경산은 지원금 산정 때 하루 로그타임을 최대 12시간까지만 인정한다(파일럿에서 운영자 계정의 10/9가 12.90h였다). 캠퍼스 규칙이라 `LOGTIME_BASELINES`처럼 캠퍼스별 서버 설정 `LOGTIME_DAILY_CAP_HOURS=69:12,-1:12`(캠퍼스 id:시간, 정수 1~24, 와일드카드 없음, 목록에 없는 캠퍼스는 상한 없음; 파싱·검증은 `config`의 기준치 옆)로 두고 사용자 설정은 없다. 저장(`logtime_days.seconds`)은 인트라 원값 그대로이고 상한은 **읽을 때만** 적용한다: `GET /me/logtime`에 `daily_cap_hours`(정수, 없으면 null), 달의 `counted_seconds`(날짜별 `min(seconds, 상한)`의 합; 상한이 없으면 `total_seconds`와 같다), `days[].counted_seconds`가 늘었고 `seconds`·`total_seconds`는 원값 합 그대로다(스펙에 필수 필드 셋 추가, 버전 범프 없음; iOS 1.1 홈 탭이 "12.9h 접속, 12h 인정"을 보여 준다). 데모 시드는 오늘 전 가장 가까운 일요일 아닌 날을 13.5시간으로 넣어 홈 탭에서 상한이 보인다(1일, 또는 1일이 일요일인 2일에는 없음). 머지 뒤 재배포 + `.env`에 상한 한 줄(deploy.md §11) → §7의 "logtime-daily-cap 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+
+18. **시험 미러 + `GET /me/exams` + 시험 알림**(2026-10-14, 브랜치 `exam-mirror`, 마이그레이션 00010; 설계는 data-model §3.2·§5 F·§6·§9-14, architecture §4·§5.2 2-F·§5.3·§5.4·§5.5·§6·§8·§12; 운영 절차는 deploy.md §12): 사용자가 인트라에서 신청한 시험을 평가처럼 받아 온다. 학생 토큰으로는 `/v2/users/:id/exams`·`/v2/exams`가 403이고 시험은 이벤트 목록에도 없지만(`probe-out-1014a`), **앱 토큰(client_credentials)으로는 200**이고 사용자 목록은 신청 기준이다. 그래서 (1) `intra.Client`에 앱 토큰을 더했다(`oauth.go` `appAccessToken`: 만료 5분 전까지 캐시, 401이면 한 번만 재발급, 같은 리미터, 로그·에러에 토큰 없음; `Client.App()`이 `AppSource{UserExams}`). **앱 토큰은 남의 시험도 읽히므로 동기화 중인 사용자 본인의 42 id로만, 시험 목록만 읽는다**(코드 주석·architecture §4·§6·CLAUDE.md). (2) 동기화 단계 F(`syncer/exams.go`): 켜진 계정(`EXAMS_ENABLED=true`면 전원, 아니면 `EXAMS_PILOT_LOGINS`)에만, 마지막 시도로부터 **6시간**(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 `range[begin_at]=now-1d,now+60d`로 읽고, 실패하면(토큰 발급 실패·5xx·429·**403이 반복돼도**) 경고 로그(`"msg":"sync: exams failed, mirror postponed"`, `status`)만 남기고 A·B·C로 정상 마감한다. (3) 저장은 전역 `exams`(42 id·이름·시작·끝·장소·캠퍼스; `ip_range`·`nbr_subscribers` 등은 버림)와 사용자별 `exam_registrations`; 다음 읽기의 범위 안에서 사라진 신청은 지우고 그 대기 알림은 훅이 취소한다; 끝난 지 7일 지난 시험은 정리 작업이 지운다(`DeleteOldExams`). (4) 데모 시드에 다음 날 15:00~18:00 시험 하나(치과·열린 슬롯과 겹친다). (5) API는 아젠다에 섞지 않고 `GET /me/exams?from&to`(`enabled`·`as_of`·`items[]`에 `conflicts`와 시험 시간에 열린 `open_slot_windows`; 꺼진 계정은 `enabled: false`에 빈 목록): iOS 1.0이 `AgendaItem`을 닫힌 discriminator로 디코딩해 모르는 종류에 깨지기 때문. (6) 알림: iOS 1.0의 생성 클라이언트가 `Notification.kind`도 닫힌 열거형으로 디코딩해 모르는 종류가 `/me/notifications`에 섞이면 그 페이지가 통째로 실패하는 것을 확인했다(`../ios/SlotRemind/Model/NotificationItem.swift`의 빠짐없는 switch; 푸시는 `PushRoute.swift`가 모르는 종류를 Week 탭으로 보내 무해). 그래서 새 종류 셋 `exam_reminder`(평가 리마인더 리드 재사용)·`exam_conflict`(시간표·일정 겹침)·`exam_slot_open`(시험 시간에 열려 있는 슬롯 창마다, 가장 중요)은 **`devices.app_version`이 1.1.0 이상인 기기가 하나라도 있는 계정에만** 계획한다(`notify/versions.go`; 1.0과 1.1 기기를 같이 쓰는 계정은 1.0 쪽 이력이 깨지는 것을 감수). 키의 `x{exam}`이 주제이고 훅·디스패처가 철회·이동·창 닫힘을 판정해 취소한다. 일일 요약에는 시험 줄이 들어간다(문구뿐). (7) 처리방침 1·2·3·4항에 시험 신청 정보(이름·시간·장소)를 더하고 10/20 개정과 합쳐 한 개정으로, 시행일 **2026-10-22**(deploy·handover·roadmap·architecture의 10/20 언급도 고침). **열린 것**: (a) iOS·Android 화면(시험 목록, 알림 종류 셋과 `exam_id` 딥링크, 설정의 시험 리드)은 앱 쪽 작업이다. (b) ICS 피드에 시험 VEVENT를 넣을지는 미정(roadmap §2). (c) 픽스처 `internal/intra/testdata/exams.json`은 캡처가 아니라 10/14에 본 키 모양대로 손으로 쓴 것이라, 파일럿에서 실제 응답을 한 번 받아 보면(`campus` 객체의 모양, `location`이 null인 경우) 디코더 가정이 확인된다. 머지·재배포 뒤 §7의 "exam-mirror 배포 뒤 확인"을 돌리고, 전체 켜기(`EXAMS_ENABLED=true`)는 시행일 이후 iOS 1.1 출시에 맞춰 한 뒤 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
@@ -230,7 +232,7 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 
 ### logtime-mirror 배포 뒤 확인 (2026-10-13, §6-16)
 
-마이그레이션 00009(`campuses`, `logtime_days`, `sync_states` 컬럼 셋)가 있다. 기본은 꺼져 있으므로 배포만으로는 데모 계정(시드된 이달 치, 항상 `enabled: true`) 말고는 달라지지 않는다. 절차는 `docs/deploy.md` §11: 먼저 운영자 계정만 파일럿으로, 전체는 처리방침 시행일 2026-10-20 이후 iOS 1.1 출시에 맞춰.
+마이그레이션 00009(`campuses`, `logtime_days`, `sync_states` 컬럼 셋)가 있다. 기본은 꺼져 있으므로 배포만으로는 데모 계정(시드된 이달 치, 항상 `enabled: true`) 말고는 달라지지 않는다. 절차는 `docs/deploy.md` §11: 먼저 운영자 계정만 파일럿으로, 전체는 처리방침 시행일 2026-10-22 이후 iOS 1.1 출시에 맞춰.
 
 **2026-10-14 파일럿 결과**: 운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 프로필의 로그타임 달력과 일치했고, 캠퍼스 시간대의 날 기준이 확인됐다(§6-16 (b)). 12.90h는 경산의 하루 상한 12시간을 넘는 실제 사례라 `logtime-daily-cap`(§6-17)으로 이어졌다.
 
@@ -259,8 +261,8 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 
   기대: `campuses` ≥ 1, `unread`는 한 시간 뒤 0.
 - [ ] 앱 포그라운드 경로: 앱(또는 `curl -X POST …/v1/me/sync`)으로 동기화를 청한 뒤 15분 안에 두 번째 요청을 보내도 `logtime_call`이 한 번만 서는지.
-- [ ] 개인정보 처리방침: `/privacy`의 시행일이 두 언어 모두 2026년 10월 20일이고, 그 아래 개정 안내 줄(1·2·3·4항, 그 전까지는 10/12 판)과 1항의 접속 시간 항목이 보이는지.
-- [ ] 전체 켜기(2026-10-20 이후, iOS 1.1 출시에 맞춰): `.env`에 `LOGTIME_ENABLED=true` → `docker compose up -d app` → `worker started`에 `logtime=true` → 한 시간 안에 다른 계정의 `"msg":"sync"` 줄에도 `logtime_call=true`, DB 질의의 `unread`가 0. 그러면 §6-16을 지운다.
+- [ ] 개인정보 처리방침: `/privacy`의 시행일이 두 언어 모두 2026년 10월 22일이고(시험 개정과 합쳐 10/20에서 미뤘다), 그 아래 개정 안내 줄(1·2·3·4항, 그 전까지는 10/12 판)과 1항의 접속 시간·시험 신청 항목이 보이는지.
+- [ ] 전체 켜기(2026-10-22 이후, iOS 1.1 출시에 맞춰): `.env`에 `LOGTIME_ENABLED=true` → `docker compose up -d app` → `worker started`에 `logtime=true` → 한 시간 안에 다른 계정의 `"msg":"sync"` 줄에도 `logtime_call=true`, DB 질의의 `unread`가 0. 그러면 §6-16을 지운다.
 
 ### logtime-daily-cap 배포 뒤 확인 (2026-10-14, §6-17)
 
@@ -278,6 +280,47 @@ curl -s https://api.slotremind.com/v1/me/logtime -H 'authorization: Bearer <sess
 - [ ] 데모: `docker compose exec app /slotreminder seed-demo`(심사 기간 cron이 매일 KST 16:00에도 돈다) 뒤 `POST /v1/auth/demo` 세션으로 같은 요청 → `daily_cap_hours: 12`, 오늘 전 가장 가까운 일요일 아닌 날이 `seconds` 48600·`counted_seconds` 43200(1일, 또는 1일이 일요일인 2일에는 없음), 나머지 날은 둘이 같다.
 - [ ] 상한을 지운 `.env`로 올리면(`LOGTIME_DAILY_CAP_HOURS` 줄 삭제 → `up -d app`) `daily_cap_hours: null`, `counted_seconds` = `total_seconds`; 확인했으면 다시 넣는다. 다른 캠퍼스 계정이 생기면 그 계정은 상한 줄이 있어도 null.
 - [ ] 끝나면 §6-17을 지운다.
+
+### exam-mirror 배포 뒤 확인 (2026-10-14, §6-18)
+
+마이그레이션 00010(`exams`, `exam_registrations`, `sync_states` 컬럼 둘, 알림 kind 셋)이 있다. 기본은 꺼져 있으므로 배포만으로는 데모 계정(시드된 시험, 항상 `enabled: true`) 말고는 달라지지 않는다. 절차는 `docs/deploy.md` §12: 먼저 운영자 계정만 파일럿으로, 전체는 처리방침 시행일 2026-10-22 이후 iOS 1.1 출시에 맞춰. 추가 비밀은 없다(앱 토큰은 기존 `INTRA_CLIENT_ID`·`INTRA_CLIENT_SECRET`으로 받는다).
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`(`current version: 10`), `app: healthy`. 로그인·동기화·알림이 전과 같은지(`"msg":"sync"` 줄에 `exams_call=false`).
+- [ ] 파일럿 켜기: `.env`에 `EXAMS_PILOT_LOGINS=<운영자 42 로그인>` → `docker compose up -d app` → 시작 로그 `worker started`에 `exams=false`, `exam_pilots=1`. 다른 계정의 `"msg":"sync"` 줄은 `exams_call=false` 그대로.
+- [ ] 첫 동기화 로그(운영 로그는 JSON):
+
+```sh
+docker compose logs --since 10m app | grep -E '"msg":"sync(: exams failed, mirror postponed|: exam objects without a usable session skipped)?"'
+```
+
+  기대: 파일럿 계정의 `"msg":"sync"`에 `exams_call=true`, `exams`가 인트라 "Exams" 페이지의 신청 수(지난 하루~앞 60일). 다음 동기화부터 여섯 시간 안에는 `exams_call=false`. `exams failed, mirror postponed`가 있으면 `status`를 본다: 403이면 42가 앱 토큰의 시험 읽기를 막은 것이고(동기화는 정상이어야 한다), 401이 거듭되면 앱 토큰 재발급이 거부된 것(클라이언트 시크릿 만료 의심, §5). `objects … skipped`가 있으면 실제 응답 모양이 픽스처 가정과 다른 것(§6-18 (c)): 그 객체 키를 `tools/intra-probe` 캡처로 받아 디코더를 고친다.
+- [ ] API(운영자 세션; 붙여넣을 때 토큰은 지운다):
+
+```sh
+curl -s "https://api.slotremind.com/v1/me/exams?from=$(date -u +%Y-%m-%dT00:00:00Z)&to=$(date -u -v+60d +%Y-%m-%dT00:00:00Z)" -H 'authorization: Bearer <session_token>'
+```
+
+  기대: `enabled: true`, `as_of`가 방금, `items`가 인트라 Exams 페이지의 신청과 일치(이름·`begin_at`·`end_at`·`location`·`campus_id` 69), 시험 시간에 슬롯을 열어 두었으면 `open_slot_windows`에 그 창, 시간표와 겹치면 `conflicts`. 파일럿이 아닌 계정의 세션으로는 `enabled: false`, `items: []`, `as_of: null`.
+- [ ] 데모: `docker compose exec app /slotreminder seed-demo` 뒤 `POST /v1/auth/demo` 세션으로 같은 요청 → `enabled: true`, `as_of`가 요청 시각, `items`에 다음 날 15:00~18:00 KST `Exam Rank 02`(`campus_id` -1), `conflicts`에 Dentist(치과), `open_slot_windows`에 16:00~18:00 창.
+- [ ] 알림(운영자 계정에 1.1 개발 빌드 기기가 `PUT /me/devices`로 등록돼 있을 때만; 1.0만 있으면 아무것도 없어야 한다):
+
+```sh
+docker compose logs --since 10m app | grep '"msg":"notify: planned"'
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT kind, status, count(*) FROM notifications WHERE kind LIKE 'exam_%' GROUP BY 1, 2 ORDER BY 1, 2"
+```
+
+  기대: `notify: planned` 줄에 `exam_notices=true`; 신청한 시험마다 `exam_reminder`(리드 수만큼, 7일 안의 시험만)가 `pending`, 시험 시간에 슬롯을 열어 두었으면 `exam_slot_open`이 곧 `sent`(실기기에 "시험 시간에 열린 슬롯" 푸시), 시간표와 겹치면 `exam_conflict`. 인트라에서 신청을 취소하면 다음 읽기(최대 6시간, 앱에서 동기화를 청하면 15분) 뒤 `exam_registrations`에서 줄이 빠지고 `notify: planned`의 `cancelled_exams`가 0이 아니며 그 행들이 `cancelled`. 1.0 기기만 등록된 계정에는 `exam_%` 행이 한 줄도 없어야 한다.
+- [ ] DB(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
+
+```sh
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT (SELECT count(*) FROM exams) AS exams, (SELECT count(*) FROM exam_registrations) AS registrations, (SELECT count(*) FROM sync_states WHERE exams_synced_at IS NOT NULL) AS read_users, (SELECT count(*) FROM sync_states WHERE exams_synced_at IS NULL AND exams_attempted_at IS NOT NULL) AS failed_users"
+```
+
+  기대: `registrations`가 파일럿의 신청 수(+ 데모 1), `failed_users` 0(0이 아니면 위 경고 로그의 `status`).
+- [ ] 앱 포그라운드 경로: 앱(또는 `curl -X POST …/v1/me/sync`)으로 동기화를 청한 뒤 15분 안에 두 번째 요청을 보내도 `exams_call`이 한 번만 서는지.
+- [ ] 정리 작업(시작 1분 뒤 첫 실행): `docker compose logs --since 5m app | grep '"msg":"cleanup"'` 줄에 `exams` 필드가 있다(끝난 지 7일이 지난 시험이 생기면 그 수).
+- [ ] 개인정보 처리방침: `/privacy`의 시행일이 두 언어 모두 2026년 10월 22일이고, 개정 안내 줄에 접속 시간과 시험 신청 항목이, 1항에 "이용자를 대신해 42에서 받아 오는 시험 신청 정보"가, 3항에 "시험이 끝난 뒤 7일"이 보이는지.
+- [ ] 전체 켜기(2026-10-22 이후, iOS 1.1 출시에 맞춰): `.env`에 `EXAMS_ENABLED=true` → `docker compose up -d app` → `worker started`에 `exams=true` → 여섯 시간 안에 다른 계정의 `"msg":"sync"` 줄에도 `exams_call=true`, DB 질의의 `failed_users`가 0. 그러면 §6-18을 지운다.
 
 ### 앱이 붙을 때
 

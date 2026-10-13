@@ -22,7 +22,7 @@
 
 ## 2. 한눈에 보기
 
-21개 테이블 + 뷰 2개. 다섯 묶음으로 나뉜다.
+23개 테이블 + 뷰 2개. 다섯 묶음으로 나뉜다.
 
 ```mermaid
 erDiagram
@@ -40,6 +40,8 @@ erDiagram
     users ||--o| sync_states : "동기화 상태"
     users ||--o{ calendar_feeds : "ICS 피드"
     users ||--o{ logtime_days : "일별 로그타임"
+    users ||--o{ exam_registrations : "시험 신청"
+    exams ||--o{ exam_registrations : "신청자"
     campuses ||--o{ intra_users : "소속 캠퍼스"
     projects ||--o{ evaluations : "과제"
     evaluations ||--o{ evaluation_participants : "역할"
@@ -55,7 +57,7 @@ erDiagram
 | 묶음 | 테이블 | 역할 |
 |---|---|---|
 | 계정·인증 | `intra_users`, `users`, `intra_tokens`, `sessions`, `login_codes`, `devices` | 누구인지, 42에 뭘로 접근하는지, 어느 기기로 푸시할지 |
-| 42 미러 | `projects`, `evaluations`, `evaluation_participants`, `scale_projects`, `slots`, `campuses`, `logtime_days` (+ 뷰 `open_slot_windows`, `user_evaluations`) | 42가 진실의 원천인 데이터의 로컬 사본 |
+| 42 미러 | `projects`, `evaluations`, `evaluation_participants`, `scale_projects`, `slots`, `campuses`, `logtime_days`, `exams`, `exam_registrations` (+ 뷰 `open_slot_windows`, `user_evaluations`) | 42가 진실의 원천인 데이터의 로컬 사본 |
 | 개인 일정 | `timetables`, `timetable_items`, `timetable_item_times`, `personal_events` | 사용자가 직접 입력하는 데이터 |
 | 알림 | `notification_settings`, `notifications`, `notification_deliveries` | 설정, 아웃박스 겸 이력, 기기별 전송 기록 |
 | 동기화·피드 | `sync_states`, `calendar_feeds` | 워커 스케줄링, ICS 비밀 URL |
@@ -102,6 +104,10 @@ erDiagram
 
 **`logtime_days`**: 사용자별·날짜별 접속 시간 합계(초). `(user_id, day)`가 키이고 `day`는 캠퍼스 시간대의 달력 날짜, `seconds >= 0`. 원천은 `/v2/users/:id/locations`의 세션인데 **세션은 저장하지 않는다**: 자리(`host`)도, 세션의 시작·종료 시각도 합산한 뒤 버린다(개인정보 처리방침 1절 "자리와 접속 시각은 저장하지 않는다"). 동기화 E가 이달 치를 통째로 다시 쓰고(5절), API `GET /me/logtime`이 한 달치를 읽는다. 데모 계정도 시드가 이달 치를 넣는다. 계정 삭제에 캐스케이드. **값은 인트라가 준 그대로이고 하루 상한은 저장하지 않는다**(2026-10-14): 42경산이 지원금 산정 때 하루 로그타임을 최대 12시간까지만 인정하는 것은 캠퍼스 규칙이라 `LOGTIME_BASELINES`처럼 캠퍼스별 서버 설정 `LOGTIME_DAILY_CAP_HOURS=69:12`(기본값 없음, 목록에 없는 캠퍼스는 상한 없음, 사용자 설정은 없다)으로 두고 **읽을 때만** 적용한다. API가 날짜마다 `min(seconds, 상한)`을 `days[].counted_seconds`로, 그 합을 달의 `counted_seconds`로 더해 주고 `seconds`·`total_seconds`는 원값 그대로다(상한이 없으면 둘이 같다). 그래서 마이그레이션도, 상한이 바뀔 때 다시 쓸 줄도 없고, 인트라 달력의 원값과 대조할 수 있다.
 
+**`exams`**: 사용자가 신청한 시험 세션의 미러(마이그레이션 00010, 2026-10-14). `evaluations`처럼 **전역**이다: 42 exam id 하나에 한 줄, 같은 시험을 신청한 앱 사용자 모두가 공유한다. 저장하는 것은 앱이 보여 줄 것뿐이다: 이름, `begin_at`·`end_at`, 장소(`location`, 인트라의 "cluster3" 같은 문자열, 없으면 NULL), 캠퍼스(`campus_id`, 객체 `campus.id`). 인트라 객체의 나머지(`ip_range`, `max_people`, `nbr_subscribers`, `cursus`, `projects`)는 클라이언트 경계에서 버린다(개인정보 처리방침 1절). 원천은 `/v2/users/:id/exams`인데 **학생 토큰으로는 403**이고 앱 토큰(client_credentials)으로만 200이라(9절 14번) 동기화가 앱 토큰으로 읽는다(5절 F). 끝난 지 7일이 지난 줄은 정리 작업이 지운다(신청 줄은 캐스케이드; 알림 행은 FK 없이 이력으로 남는다).
+
+**`exam_registrations`**: `(user_id, exam_id)`, 사용자별 신청. `/v2/users/:id/exams`가 그 사용자에게 돌려주는 목록이 곧 신청 목록이라(캠퍼스 목록 `/v2/campus/:id/exams`와 달리 신청한 것만 온다, 9절 14번), 다음 읽기의 범위 안에서 사라진 줄은 취소된 신청으로 보고 지운다(`DeleteVanishedExamRegistrations`). 지워진 신청에 대한 대기 중 알림은 같은 트랜잭션의 알림 훅이 취소한다(6절). 계정 삭제에 캐스케이드. 데모 계정은 시드가 음수 id 시험 하나(다음 날 15:00~18:00)를 넣고 신청해 둔다.
+
 ### 3.3 개인 일정
 
 **`timetables`** — 에브리타임의 "학기 시간표"에 해당하는 반복 블록 세트. `valid_from`~`valid_to`(포함) 기간을 가진다. 사용자는 세트를 여러 개 가질 수 있고(학교 시간표 + 알바 시간표), 어떤 날짜에 적용되는 건 그 날짜를 기간에 포함하는 **모든 세트의 합집합**이다. 세트끼리는 겹쳐도 된다.
@@ -124,7 +130,7 @@ erDiagram
 
 ### 3.5 동기화·피드
 
-**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`, `scales_harvested_at`(완료 이력에서 scale→과제 쌍을 **수확한** 시각 — 성공한 읽기만 적는다; NULL이면 수확이 남은 것 — 신규 사용자도, 마이그레이션 00007 이전부터 있던 사용자도 한 번씩), `scales_harvest_attempted_at`(이력 읽기 D를 마지막으로 **시도한** 시각, 성패 무관, 마이그레이션 00008; 그로부터 24시간 안에는 D를 다시 부르지 않는다 — 5절 D). 마이그레이션 00009의 셋: `sync_requested_at`(앱이 `POST /me/sync`로 동기화를 청한 마지막 시각; 그 뒤 처음 도는 동기화는 로그타임을 15분 간격으로 새로 읽을 수 있다), `logtime_attempted_at`(로그타임 읽기 E를 마지막으로 **시도한** 시각, 성패 무관; 간격 판정의 기준), `logtime_synced_at`(성공한 읽기가 센 기준 시각, API의 `as_of`). 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
+**`sync_states`** — 데모가 아닌 사용자당 한 줄. `next_sync_at`(부분 인덱스), `lease_until`(워커가 잡고 있는 동안; 만료된 리스는 재획득 가능), 마지막 성공/실패, 연속 실패 횟수, `paused_reason`, `scales_harvested_at`(완료 이력에서 scale→과제 쌍을 **수확한** 시각 — 성공한 읽기만 적는다; NULL이면 수확이 남은 것 — 신규 사용자도, 마이그레이션 00007 이전부터 있던 사용자도 한 번씩), `scales_harvest_attempted_at`(이력 읽기 D를 마지막으로 **시도한** 시각, 성패 무관, 마이그레이션 00008; 그로부터 24시간 안에는 D를 다시 부르지 않는다 — 5절 D). 마이그레이션 00009의 셋: `sync_requested_at`(앱이 `POST /me/sync`로 동기화를 청한 마지막 시각; 그 뒤 처음 도는 동기화는 로그타임을 15분 간격으로 새로 읽을 수 있다), `logtime_attempted_at`(로그타임 읽기 E를 마지막으로 **시도한** 시각, 성패 무관; 간격 판정의 기준), `logtime_synced_at`(성공한 읽기가 센 기준 시각, API의 `as_of`). 마이그레이션 00010의 둘: `exams_attempted_at`(시험 읽기 F를 마지막으로 **시도한** 시각, 성패 무관; 간격 판정의 기준), `exams_synced_at`(성공한 읽기의 시각, `GET /me/exams`의 `as_of`). 워커는 `FOR UPDATE SKIP LOCKED`로 마감된 줄을 집어 간다(워커가 여럿이어도 안전).
 
 **`calendar_feeds`** — 비밀 URL ICS 피드. URL의 랜덤 토큰은 **해시만 저장**하고, 회전은 폐기+신규. 어떤 소스를 포함할지 불리언 넷.
 
@@ -146,7 +152,7 @@ erDiagram
 
 ## 5. 동기화 규칙
 
-한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**, 사용자당 한 번은 이력 수확 **D**가 한 번 더 붙는다(실패하면 하루에 한 번씩 다시). 로그타임 미러가 켜져 있으면(`LOGTIME_ENABLED`, 기본 꺼짐) 한 시간에 한 번꼴로 **E**(이달 세션 읽기)가 붙는다. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
+한 번의 사용자 동기화 = API 호출 **2회(A·C)** + 업서트. 방금 시작한 평가의 결과를 기다리는 동기화만 **3회(B 추가)**, 사용자당 한 번은 이력 수확 **D**가 한 번 더 붙는다(실패하면 하루에 한 번씩 다시). 로그타임 미러가 켜져 있으면(`LOGTIME_ENABLED`, 기본 꺼짐) 한 시간에 한 번꼴로 **E**(이달 세션 읽기)가, 시험 미러가 켜져 있으면(`EXAMS_ENABLED`, 기본 꺼짐) 여섯 시간에 한 번꼴로 **F**(앱 토큰으로 시험 신청 읽기)가 붙는다. 42가 예정 평가와 완료 평가를 **엔드포인트로 가른다**는 것이 2026-10-08 프로브로 확인됐기 때문이다(9절): 예정분은 `me/scale_teams`에만, 완료분은 `users/{id}/scale_teams`에만 있다.
 
 | 단계 | 호출 | 하는 일 |
 |---|---|---|
@@ -155,6 +161,7 @@ erDiagram
 | C | `GET /v2/me/slots?range[begin_at]=now,now+30d&page[size]=100` | 청크 업서트(`UpsertSlot`). 예약된 청크는 A∪B에서 관찰한 `evaluations` 줄에 연결. **range는 필수** — 파라미터 없이 부르면 전체 이력(수백 청크)이 온다. 청크에 박힌 `scale_team`은 `scale`·`team`이 없는 요약본이라 평가 정보의 원천으로 쓰지 않는다. |
 | D | `GET /v2/users/{id}/scale_teams?page[size]=100`(range 없음, 최대 5페이지) — **사용자당 한 번**, 실패하면 하루 한 번 재시도 | `sync_states.scales_harvested_at IS NULL`이고 마지막 시도(`scales_harvest_attempted_at`)로부터 24시간이 지났을 때만(`ClaimScalesHarvest`가 시도 시각을 적으면서 판정, C 다음에). 완료 이력 전체에서 `(scale.id, team.project_id)` 쌍만 `scale_projects`에 수확하고(`UpsertScaleProject`) **성공한 읽기만** 시각을 적는다(`MarkScalesHarvested`, 같은 트랜잭션). **옛 평가는 `evaluations`에 넣지 않는다.** 5페이지를 넘는 이력은 읽은 만큼만 수확한다. **D의 실패는 동기화의 실패가 아니다**: 5xx·429·디코드할 수 없는 페이지면 경고 로그(`msg="sync: scale team history failed, harvest postponed"`, `user_id`·`err`)만 남기고 A·B·C 결과로 동기화를 정상 마감한다 — `scales_harvested_at`은 NULL로 남고 24시간 뒤 동기화가 다시 시도하며, 그 사이 호출 수는 평소대로 2다. 유일한 예외는 D 도중 토큰이 죽은 경우(재로그인 필요 → 동기화 실패·일시정지). 디코더는 수확 전용으로 느슨하다(`intra.decodeScalePairs`): 객체마다 `scale.id`와 `team.project_id`만 읽고 둘 중 하나라도 없거나 0이거나 모양이 다르면(`team`이 `"invisible"` 문자열 등) **그 객체만 건너뛴다**(`begin_at`·`scale.duration`은 보지 않는다) — 옛 객체 하나가 이상해도 나머지는 수확되고 `harvested_at`이 적히며, 건너뛴 수는 경고 로그(`skipped`)에 남는다. 쌍 수확은 D뿐 아니라 A·B의 `team`이 있는 객체에서도 매번 한다: 처음 보는 쌍이면 같은 scale의 `project_id IS NULL`인 `evaluations` 줄을 소급해 채우고(`BackfillEvaluationProjects`, 누구의 줄이든, 알림 없음), A의 팀 없는 객체는 업서트 때 `scale_projects`에서 과제를 찾아 넣는다. 로그 `harvest_call=true`(D를 부른 동기화, 성패 무관). |
 | E | `GET /v2/users/{id}/locations?range[begin_at]=<캠퍼스 시간대 이달 1일 0시 - 2일>,<지금 + 1일>&page[size]=100` (페이지 끝까지, 최대 5페이지), **켜진 계정만(`LOGTIME_ENABLED`면 전원, 아니면 `LOGTIME_PILOT_LOGINS`의 로그인), 간격이 찼을 때만** | 홈 탭 "이번 달 공부 시간"의 로그타임 미러(2026-10-13 프로브 16: `locations_stats`는 학생 토큰으로 403이라 세션을 받아 직접 합산한다). 간격은 `ClaimLogtimeRead`가 `logtime_attempted_at`을 적으면서 판정한다: 마지막 시도로부터 **1시간**(`Options.LogtimeRefresh`)이 지났을 때만, 앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화(`sync_requested_at > last_success_at`)에서는 **15분**(`LogtimeRefreshRequested`)이 지났을 때만. 날짜 경계는 **캠퍼스 시간대**(`campuses.time_zone`; 표에 없는 계정은 `/v2/me`를 한 번 불러 적는다, 캠퍼스 시간대가 없으면 `users.timezone`)의 자정이다. 세션을 자정에서 잘라 날짜별로 합산하고(`syncer.perDay`, 프로브의 것을 옮김), `end_at`이 null(접속 중)이면 동기화 시작 시각까지 센다. 쓰는 날은 **범위 시작 다음 날부터 오늘까지**(지난달 마지막 날 포함): 그 날들은 겹칠 수 있는 세션이 전부 읽혔다(하루를 넘기는 세션이 아닌 한). 그 구간의 줄을 지우고 다시 넣는다(`DeleteLogtimeDays` → `InsertLogtimeDays`, 세션이 사라진 날은 줄도 사라진다). 지난달들은 그 달이 끝날 때 쓰인 값으로 남는다. 성공한 읽기만 `MarkLogtimeSynced(as_of = 동기화 시작 시각)`. **E의 실패는 동기화의 실패가 아니다**(D와 같다): 5xx·429, `/v2/me` 실패, 잘린 목록(500세션 초과)이면 경고 로그(`msg="sync: locations failed, logtime postponed"` 또는 `… campus zone unknown …`, `… locations truncated …`)만 남기고 A·B·C로 정상 마감한다. 시도 시각은 적혔으므로 다음 시도는 간격이 찬 뒤다. 예외는 토큰이 죽은 경우. 디코더는 느슨하다(`intra.decodeLocations`): id·`begin_at`이 없거나 `end_at`이 `begin_at`보다 앞선 객체만 건너뛴다(`Skipped`, 경고 로그). `host`는 디코더가 읽지도 않는다. 로그 `logtime_call=true`(E를 부른 동기화, 성패 무관), `logtime_days`(쓴 날 수). |
+| F | `GET /v2/users/{id}/exams?range[begin_at]=<지금 - 1일>,<지금 + 60일>&page[size]=100` (**앱 토큰**, 최대 5페이지), **켜진 계정만(`EXAMS_ENABLED`면 전원, 아니면 `EXAMS_PILOT_LOGINS`의 로그인), 간격이 찼을 때만** | 시험 미러(2026-10-14, 9절 14번: 학생 토큰으로는 403, client_credentials 앱 토큰으로는 200이고 사용자 목록은 신청 기준). 앱 토큰은 **남의 시험도 읽히므로 동기화 중인 사용자 본인의 42 id로만 부른다**(`intra.AppSource`의 주석, architecture §6). 간격은 `ClaimExamsRead`가 `exams_attempted_at`을 적으면서 판정한다: 마지막 시도로부터 **6시간**(`Options.ExamsRefresh`; 시험 신청은 며칠 전에 하고 알림은 미러에서 계획되므로 이 정도면 충분하다)이 지났을 때만, 앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화에서는 **15분**(`ExamsRefreshRequested`)이 지났을 때만. 응답의 시험마다 `exams`를 업서트하고(`UpsertExam`: 이름·시각·장소는 새 값, 캠퍼스는 COALESCE) 신청 줄을 업서트한다(`UpsertExamRegistration`). 목록이 잘리지 않았으면 **범위 안에서 시작하는** 시험 가운데 목록에 없는 신청 줄을 지운다(`DeleteVanishedExamRegistrations`; 범위 앞의 시험은 이력이라 그대로). 성공한 읽기만 `MarkExamsSynced(as_of = 동기화 시작 시각)`. **F의 실패는 동기화의 실패가 아니다**(D·E와 같다): 5xx·429, 토큰 발급 실패, 그리고 **403**(42가 권한을 거둬 갔을 때, 반복돼도)이면 경고 로그(`msg="sync: exams failed, mirror postponed"`, `user_id`·`err`·`status`)만 남기고 A·B·C로 정상 마감한다; 시도 시각은 적혔으므로 다음 시도는 간격이 찬 뒤다. 토큰이 사용자 것이 아니므로 일시정지로 이어지는 경우는 없다. 디코더는 느슨하다(`intra.decodeExams`): id·`begin_at`·`end_at`이 없거나 `end_at`이 앞선 객체만 건너뛴다(`Skipped`, 경고 로그); `campus`가 객체가 아니면 캠퍼스만 모른 채 둔다. 로그 `exams_call=true`(F를 부른 동기화, 성패 무관), `exams`(쓴 신청 수). |
 | 3 | — | 이번 A에 안 돌아온 미래 평가 → `cancelled_at`(`CancelVanishedEvaluations`: `begin_at > 동기화 시작 + 2분`, **상한 없음** — A에 상한이 없으므로), 안 돌아온 창 안 청크 → `deleted_at`(`MarkVanishedSlots`). |
 | 4 | — | 변화를 알림으로 변환(6절). `FinishSyncOK`로 `next_sync_at` 재계산(A∪B의 `begin_at`과 빈 청크 기준). 로그 `msg=sync`의 `recent_call=true`가 B를 부른 동기화다. |
 
@@ -190,6 +197,8 @@ erDiagram
 
 로그타임 읽기 E(`/v2/users/:id/locations`, §9-16, 2026-10-13 결정)는 사용자당 **시간당 최대 1회**(한 달 세션은 보통 1페이지, 많아야 2페이지)이고, 앱을 열어 둔 채 `POST /me/sync`를 거듭 부르는 사용자만 15분마다, 즉 **최대 4회**다. 60분 간격 사용자에게는 2 → 3 호출/h(+50%), 5분 간격 사용자에게는 24 → 25(+4%). 예산 식은 `N × (120/T + 1) ≤ 960`이 되어 상한은 T=60분이면 320명(E 없이 480), 15분이면 106명(120), 10분이면 73명(80), 5분이면 38명(40)이다. E는 다른 호출과 같은 리미터를 타고, 실패해도 간격 안에서는 다시 부르지 않으므로 고장 난 엔드포인트가 예산을 태우지 않는다.
 
+시험 읽기 F(`/v2/users/:id/exams`, 앱 토큰, §9-14, 2026-10-14 결정)는 사용자당 **6시간에 1회**(신청은 한 페이지), 앱을 열어 둔 채 `POST /me/sync`를 거듭 부르는 사용자만 15분마다다. 60분 간격 사용자 기준 시간당 1/6 호출이 더해질 뿐이고(E까지 켜면 2 → 3.17 호출/h), 앱 토큰 발급(`POST /oauth/token`, client_credentials)은 프로세스에 하나를 만료(7,200초) 전까지 캐시하므로 두 시간에 한 번이다. 앱 토큰 호출도 같은 리미터와 시간당 1,200 예산을 쓴다(한도는 애플리케이션당이지 토큰당이 아니다). 예산 식은 `N × (120/T + 1 + 1/6) ≤ 960`이 되어 상한은 T=60분이면 303명, 15분이면 104명, 5분이면 38명이다.
+
 ## 6. 알림 규칙
 
 | kind | 생성 시점 | 대상 | dedupe_key |
@@ -202,6 +211,11 @@ erDiagram
 | `conflict` | 평가/창이 수업·일정과 겹칠 때 | 사용자 | `conflict:u{user}:e{eval}:t{begin_epoch}` (창은 `w{begin_epoch}`) |
 | `daily_digest` | 설정된 현지 시각 | 사용자 | `daily_digest:u{user}:d{YYYY-MM-DD}` |
 | `intra_token_invalid` | 리프레시 실패 | 사용자 | `intra_token_invalid:u{user}:d{YYYY-MM-DD}` |
+| `exam_reminder` | 신청한 시험이 scheduled인 동안, **평가 리마인더 리드마다**(`eval_reminder_leads`를 재사용; 시험은 놓치면 안 되는 평가와 같은 축이고 1.0 앱의 설정 화면에 시험용 리드를 더할 수 없다) | 신청자 | `exam_reminder:u{user}:x{exam}:t{begin_epoch}:l{lead}` |
+| `exam_conflict` | 시험이 수업·일정과 겹칠 때(`notify_conflict`) | 신청자 | `exam_conflict:u{user}:x{exam}:t{begin_epoch}` |
+| `exam_slot_open` | **시험 시간에 열려 있는 슬롯 창**마다(창이 시험 구간과 겹치면; 예약되면 평가자 취소로 이어지므로 가장 중요, roadmap §1), 토글 없음, 즉시(방해금지 적용) | 신청자 | `exam_slot_open:u{user}:x{exam}:w{window_begin_epoch}` |
+
+**시험 종류 셋은 앱 버전 1.1.0 이상인 기기(`devices.app_version`, "1.1.0 (3)" 꼴)가 하나라도 있는 계정에만 계획한다**(2026-10-14, `notify/versions.go`): iOS 1.0의 생성 클라이언트는 `Notification.kind`를 닫힌 Swift 열거형으로 디코딩해 모르는 종류가 `/me/notifications`에 섞이면 그 페이지 전체가 실패한다(푸시는 모르는 종류를 Week 탭으로 보내 무해). 1.1 기기와 1.0 기기를 함께 쓰는 계정은 1.0 쪽 이력 화면이 깨진다(가장 새 설치 기준의 trade-off). 시험 행에는 `evaluation_id`처럼 FK 컬럼이 없고 **키의 `x{exam}`이 주제**다(`data`에는 `exam_id`, `exam_slot_open`에는 `window_begin`·`window_end`도). 동기화 뒤 훅은 대기 중 시험 행 가운데 주제가 사라진 것을 취소한다: 신청이 사라졌거나(`x`의 시험이 `ListUserExams`에 없음), 시험이 옮겨졌거나(`t`가 지금의 `begin_at`과 다름; 새 시각으로 새 행이 생긴다), `exam_slot_open`은 `w` 시각에 시작하는 열린 창이 더는 시험과 겹치지 않을 때(`vanishedExamRows`). 디스패처도 보내기 직전 같은 판정을 한다(architecture §5.4). 일일 요약에는 시험 줄이 들어가지만(문구뿐이라 1.0도 안전) 종류는 그대로 `daily_digest`다.
 
 **종일 일정(`all_day`)은 충돌·충돌 알림에서 제외한다**(2026-10-07): 하루 중 언제인지 모르는 메모 성격이고 Google·Outlook도 종일을 기본 free로 본다. 정말 자리를 비우는 날은 시각 일정으로 넣는다. 종일 일정 자체는 아젠다·ICS에 그대로 나가고 `conflicts`에서만 빠진다 — 판정은 아젠다와 `conflict` 알림이 같은 함수(`schedule.Collides`)를 쓴다.
 
@@ -258,7 +272,7 @@ erDiagram
 | + | 단건 조회 `/v2/scale_teams/:id` | **불가** — 학생 토큰으로 403 "Access Denied". 모든 평가 정보는 사용자 범위 목록에서만 얻는다 |
 | 12 | (탐색) 평가자 쪽 예정 평가의 `scale.id` 로 프로젝트를 알 수 있는지 — `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales`, 완료 객체의 (scale.id, project_id) 수확 | **API로는 불가, 수확으로 구현됨**(4차 `probe-out-1009` → 브랜치 `scale-projects`) — 학생 토큰으로 `/v2/scales/:id`, `/v2/evaluations/:id`, `/v2/projects/:id/scales` 전부 403 "Access Denied". 완료 평가의 (scale.id, team.project_id) 쌍(14개)은 1:1이라 `scale_projects` 표(마이그레이션 00007)에 수확해 팀 없는 예정 평가의 `project_id`를 채운다(5절 D). **한계: 처음 보는 scale 버전(예: 67240)은 누군가 그 scale로 평가를 끝낼 때까지 모른다** — 그때까지 `project_id` NULL, 앱은 `scale.name`("scale 6.3")만 보여 준다 |
 | 13 | (탐색) 구독한 42 이벤트 — `/v2/users/:id/events`, `/v2/me/events`, `/v2/events/:id` | **가능**(4차) — `/v2/users/:id/events?range[begin_at]=…`가 구독한 이벤트를 준다(2개, X-Total=2, 둘 다 `kind=conference`). 키: `id, name, description, location, kind, begin_at, end_at, campus_ids, cursus_ids, max_people, nbr_subscribers, waitlist, prohibition_of_cancellation, themes, created_at, updated_at`. `begin_at`/`end_at` 모두 있음. `/v2/events/:id` 단건도 200(같은 키). `/v2/me/events`는 404(없는 경로) |
-| 14 | (탐색) 시험 — `/v2/users/:id/exams`, `/v2/exams?filter[campus_id]` | **불가**(4차) — 둘 다 학생 토큰으로 403 "Access Denied". 시험은 이벤트 목록에 `kind=exam`으로 섞여 오는지 다음 캡처(시험 등록 상태)에서 확인 |
+| 14 | (탐색) 시험 — `/v2/users/:id/exams`, `/v2/exams?filter[campus_id]` | **학생 토큰으로는 불가, 앱 토큰으로 구현됨**(2026-10-14, `probe-out-1014a` + 브랜치 `exam-mirror`): 학생 토큰으로는 `/v2/users/:id/exams`·`/v2/exams?filter[campus_id]` 둘 다 403 "Access Denied"이고 시험은 `/v2/users/:id/events`에도 나오지 않는다(4차·6차). **앱 토큰(client_credentials)으로는** `/v2/campus/69/exams` 200, `/v2/users/212606/exams` 200. 사용자 쪽 목록은 **신청 기준**이다(지난 1년 캠퍼스 81건, 본인 6건 = 본인이 본 시험들). 객체 키: `begin_at, campus, created_at, cursus, end_at, id, ip_range, location, max_people, name, nbr_subscribers, projects, updated_at`(예: 본과정 `EXAM`, 06:00Z~09:00Z, `location` cluster3). 미러는 `exams`·`exam_registrations`(3.2절), 동기화 F(5절), `GET /me/exams`(architecture §5.5); 앱 토큰은 남의 시험도 읽히므로 **본인 42 id로만** 부른다. 픽스처 `internal/intra/testdata/exams.json`은 캡처가 아니라 이 키 모양대로 손으로 쓴 것이다 |
 | 15 | (탐색·**쓰기**) 학생 토큰으로 슬롯을 지울 수 있는지(`DELETE /v2/slots/:id`, 15a, roadmap §2 "슬롯 닫기"의 조건)와 만들 수 있는지(`POST /v2/slots`, 15b). 창 하나가 청크 N개일 때 하나를 지우면 나머지가 남는지(창 전부를 닫으려면 N번인지), POST 응답이 청크 N개인지 하나인지, 통하는 파라미터 조합(apidoc: 튜터가 아니면 `user_id`를 못 준다) | **확인(5차, 2026-10-13, `tools/intra-probe -write`): 15a OK, 15b OK.** 15a: `DELETE /v2/slots/:id`는 학생 토큰으로 204(본문 없음). 삭제는 청크 단위라 창 전부를 닫으려면 청크 수만큼 호출한다(2청크 창에서 1개를 지우면 1개가 남는다). 예약된 청크(`scale_team`이 null이 아닌 것)의 삭제는 시험하지 않았고 서버는 보내면 안 된다. 지금 스코프(`public projects`)로 쓰기가 되므로 재로그인은 필요 없다. 15b: `POST /v2/slots`는 `slot[user_id]`(본인 id)가 있어야 201이고 없으면 404 `{}`(apidoc의 "튜터가 아니면 `user_id`를 못 준다"와 다르다). 응답은 청크 배열(`id`, `begin_at`, `end_at`, `scale_team`, `user`)이라 재조회 없이 id를 안다. 30분(청크 2개)만 시험했다. 결정: "닫기"는 v1.1 순서 ⑦로 들여오고 "열기"는 가능하지만 자동 열기는 하지 않는다(roadmap §2). 호출 예산은 §5 |
 | 16 | (탐색) 로그타임: `/v2/users/:id/locations_stats`(상태, `begin_at`/`end_at` 형식, 날짜 → `HH:MM:SS.ffffff`, 날짜 키가 캠퍼스 시간대의 날인지 UTC의 날인지, 접속 중인 세션이 오늘에 들어가는지, 이달 합계)와 `/v2/users/:id/locations`(세션 필드 `begin_at`·`end_at`(null = 접속 중)·`host`·`campus_id`, 한 페이지 최대) 중 홈 탭 "이번 달 공부 시간"을 위해 무엇을 미러할지. `/v2/me`의 `location`은 이미 안다 | **확인(5차, 2026-10-13, 읽기만) → 구현됨(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009): `locations`를 미러한다.** `locations_stats`는 학생 토큰으로 403(파라미터 유무·`time_zone`과 무관). `/v2/users/:id/locations`는 200이고 세션마다 `begin_at`, `end_at`(null = 접속 중), `host`, `campus_id`, `primary`가 온다(`page[size]=100` 통함, 이달 9개 1페이지; `user` 객체에 이메일·전화가 실려 오지만 디코더는 id만 본다). 구현은 5절 E: 캠퍼스 시간대(`campuses`) 자정 기준으로 날짜별 합계만 `logtime_days`에 저장하고 `host`·세션 시각은 저장하지 않는다(개인정보 처리방침 1절). 호출 빈도는 5절 예산 문단(시간당 1회, 앱이 청하면 15분). API는 `GET /me/logtime?month=YYYY-MM`(architecture §5.5), 켜기는 계정 단위다(데모는 항상, `LOGTIME_PILOT_LOGINS`의 로그인은 스위치와 무관하게, 전원은 `LOGTIME_ENABLED`). 기준치는 `LOGTIME_BASELINES=69:40/80`(캠퍼스별 서버 설정, 경산의 월 지원 기준; 기본값은 없어 다른 캠퍼스는 빈 배열). **남은 확인**: (1) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터 재실행으로 본다(어느 쪽이든 동작한다: null이면 지금까지, 아니면 받은 값까지 센다). (2) 날짜 기준과 접속 중 세션 처리는 배포 뒤 인트라 프로필의 로그타임 달력과 하루 단위로 대조한다(handover §7). (3) `primary=false` 세션(한 번에 두 자리에 로그인)을 인트라가 로그타임에 넣는지는 모른다. 지금은 겹침 없이 전부 더한다. **2026-10-14 파일럿 확인**: 운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 달력과 일치해 (2)의 날짜 기준(캠퍼스 시간대)은 확인됐다. 접속 중 세션 처리와 (3)은 그대로 남는다. 같은 날 **하루 상한**(브랜치 `logtime-daily-cap`, 마이그레이션 없음): 12.90h처럼 12시간을 넘는 날이 실제로 있고 경산은 지원금 산정 때 하루 12시간까지만 인정하므로 `LOGTIME_DAILY_CAP_HOURS=69:12`(캠퍼스별, 읽을 때만 적용, 저장은 원값)로 API에 `daily_cap_hours`와 날짜별·달 `counted_seconds`를 더했다(3.2절) |
 
@@ -283,7 +297,7 @@ erDiagram
 - **이벤트는 받을 수 있다.** `/v2/users/:id/events?range[begin_at]=…`가 구독 이벤트만 돌려주고 `begin_at`/`end_at`/`location`/`kind`가 있어 시간표 옆에 놓기에 충분하다. `/v2/me/events`는 없는 경로(404 HTML). 이벤트 객체에는 사용자 정보가 없다.
 - **시험은 못 받는다.** `/v2/users/:id/exams`, `/v2/exams` 모두 403. 시험이 `kind=exam` 이벤트로 이벤트 목록에 섞여 오는지는 시험을 등록한 상태에서 다시 돌려 봐야 안다.
 
-남은 것은 3번의 나머지 반쪽(피평가자 쪽에서 corrector가 미리 보이는지)과 9번(예약 이동), 시험의 이벤트 노출 여부이며, 본인이 피평가자로 예약된 평가가 있을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다.
+남은 것은 3번의 나머지 반쪽(피평가자 쪽에서 corrector가 미리 보이는지)과 9번(예약 이동)이며, 본인이 피평가자로 예약된 평가가 있을 때 프로브를 한 번 더 돌려 확인한다. 그때까지 동기화는 corrector 참여자 행이 없는 경우도 정상으로 취급한다. 시험(14번)은 2026-10-14에 앱 토큰으로 풀렸다; 구독 이벤트(13번)는 아직 미러하지 않는다(roadmap §2).
 
 ## 10. 검증 내역
 
@@ -306,6 +320,8 @@ sqlc 바이너리는 샌드박스 네트워크 정책으로 받지 못해 `sqlc 
 2026-10-13(`logtime-mirror`, 로컬 postgres:16): 마이그레이션 9개 **up → reset → up**, `db/model_test.sql` 28개 NOTICE ok(`logtime_days`의 음수·중복·비사용자 거부, 배열 업서트, 캐스케이드, `campuses` 생존 추가), sqlc 1.31.1 생성물 일치, redocly lint 통과. 테스트: 순수(`perDay` 자정·월 경계·여러 날 세션·접속 중 세션, `logtimeRange`·`reduceLogtime`의 월 경계와 서반구 캠퍼스), 디코더 표(열린 세션, `host`·이메일 무시, 이상한 객체 건너뛰기), 클라이언트(페이지 넘김·range 파라미터·잘림·403), 엔진 시나리오(켜졌을 때 미러·캠퍼스 학습·1시간/15분 간격·세션이 사라진 날의 줄 삭제, `/v2/me`·locations 실패와 잘림이 동기화를 막지 않음, 토큰 사망은 일시정지, 꺼져 있으면 호출 없음), API(`GET /me/logtime`의 달·시간대·기준치·`as_of`·꺼짐·데모), 로그인의 `campuses` 기록, 데모 시드의 이달 로그타임과 합성 캠퍼스. 같은 날 2차: 계정 단위 켜기(스위치 꺼짐 + 파일럿 / 꺼짐 + 데모 / 꺼짐 + 나머지 / 켜짐)를 API와 엔진 양쪽에서, 목록에 없는 캠퍼스·모르는 캠퍼스·캠퍼스 없음의 `baseline_hours`가 빈 배열인 것, `*`가 설정에서 거부되는 것.
 
 2026-10-14(`logtime-daily-cap`, 마이그레이션·쿼리 변경 없음, sqlc 생성물 그대로): redocly lint 통과, oapi-codegen 생성물 일치. 테스트: 설정(`LOGTIME_DAILY_CAP_HOURS`의 공백·중복·0·25·소수·슬래시·와일드카드 거부, 기준치 오류와 함께 보고), 순수(`countedSeconds`: 상한 없음, 미만, 정확히, 1초 초과, 12.90h, 25시간 날), API(`GET /me/logtime`: 상한 있는 캠퍼스의 날짜별·달 `counted_seconds`와 원값 `seconds`·`total_seconds`, 항목 없는 캠퍼스·모르는 캠퍼스·캠퍼스 없음의 `daily_cap_hours: null`, 데모의 합성 캠퍼스, 설정 자체가 없을 때, 꺼진 계정), 데모 시드(고정 날짜 다섯 가지로 13.5시간 날의 위치와 없음).
+
+2026-10-14(`exam-mirror`, 마이그레이션 00010, 로컬 postgres:16): 마이그레이션 10개 **up → reset → up**, `db/model_test.sql` 33개 NOTICE ok(`exams`의 `end_at > begin_at`, 신청 중복·비사용자·모르는 시험 거부, 시험 종류의 kind 검사 통과, 계정 삭제 때 신청 캐스케이드·시험 줄 생존 추가), sqlc 1.31.1 생성물 일치, redocly lint 통과. 테스트: 클라이언트(앱 토큰 캐시·만료 5분 전 재발급·401에 한 번 재발급 뒤 재시도·거듭 거부되면 401 그대로, 토큰 엔드포인트 오류 분류, 시험 페이지·range 파라미터·잘림·이상한 객체 건너뛰기·`campus`가 문자열이어도 시험은 유지, 403·503 분류, 오류 문자열에 시크릿·토큰 없음, 픽스처 `exams.json`), 엔진 시나리오(켜졌을 때 미러·범위·6시간/15분 간격·사라진 신청 삭제·옮겨진 시험 갱신·시험 줄 생존, 502·403×2·429가 동기화를 막지 않고 신청을 건드리지 않음·일시정지 없음, 기본 꺼짐·파일럿·전원, 잘린 목록은 사라진 신청을 지우지 않음), 설정(`EXAMS_ENABLED`·`EXAMS_PILOT_LOGINS`, 로그타임과 독립), 정리(끝난 지 8일 삭제·6일 유지·신청 캐스케이드·알림 이력 생존), API(`GET /me/exams`: 범위·겹침·종일 제외·시험 시간의 열린 창·범위 가장자리·검증·세션·`as_of` null·계정 단위 켜기·데모), 알림(버전 파싱, 키 파싱 `x`, 계획: 리드·겹침·창별 `exam_slot_open`·진행 중 시험·끝난 시험·영어·장소 없음·1.1 기기 없으면 없음, 요약의 시험 줄, 사라진 주제 판정 표, 훅: 1.0만 → 없음·1.1로 갱신 → 계획·창 닫힘/재개·시험 이동·신청 철회, 디스패처: 재렌더링·이동·철회·창 닫힘·끝난 시험 취소), 데모 시드(다음 날 15~18시 시험·신청·열린 창 겹침, 1.1 기기가 있을 때만 시험 알림).
 
 ## 11. 다음 단계
 
