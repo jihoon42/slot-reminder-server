@@ -2,8 +2,9 @@
 -- (/v2/me/scale_teams?filter[future]=true and /v2/me/slots?range[begin_at])
 -- plus, only while an evaluation that began recently has no result yet, a
 -- third (/v2/users/{id}/scale_teams?range[begin_at]), plus, once per user,
--- the history read for scale → project pairs — data-model.md §5 — and the
--- upserts below.
+-- the history read for scale → project pairs, plus, about once an hour when
+-- the logtime mirror is on, the month's locations (logtime.sql) —
+-- data-model.md §5 — and the upserts below.
 
 -- name: ClaimDueSyncs :many
 -- Leases up to max_users users whose sync is due. Safe with several workers
@@ -48,12 +49,16 @@ SELECT * FROM sync_states WHERE user_id = sqlc.arg(user_id);
 
 -- name: RequestSyncNow :one
 -- App foreground: pull next_sync_at forward unless a sync ran in the last
--- minute. Returns the row plus whether this call actually moved it.
+-- minute. Returns the row plus whether this call actually moved it. The
+-- request itself is always recorded: a sync that runs after it may refresh
+-- the logtime sooner than the hourly cadence (logtime.sql, data-model.md
+-- §5 step E).
 UPDATE sync_states s
 SET next_sync_at = CASE
         WHEN s.last_started_at IS NOT NULL AND s.last_started_at > now() - interval '60 seconds' THEN s.next_sync_at
         ELSE LEAST(s.next_sync_at, now())
-    END
+    END,
+    sync_requested_at = now()
 FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = sqlc.arg(user_id)) prev
 WHERE s.user_id = prev.prev_user_id
 RETURNING s.*, (s.next_sync_at < prev.previous)::boolean AS requested;
@@ -68,6 +73,18 @@ SET login = EXCLUDED.login,
     display_name = COALESCE(EXCLUDED.display_name, intra_users.display_name),
     image_url = COALESCE(EXCLUDED.image_url, intra_users.image_url),
     campus_id = COALESCE(EXCLUDED.campus_id, intra_users.campus_id),
+    synced_at = now();
+
+-- name: UpsertCampus :exec
+-- /v2/me carries the user's campuses with their time zone and language;
+-- the login writes them, and the sync does too when it had to ask /v2/me
+-- for an account that predates the table (migration 00009).
+INSERT INTO campuses (id, name, time_zone, language, synced_at)
+VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.narg(time_zone), sqlc.narg(language), now())
+ON CONFLICT (id) DO UPDATE
+SET name = EXCLUDED.name,
+    time_zone = COALESCE(EXCLUDED.time_zone, campuses.time_zone),
+    language = COALESCE(EXCLUDED.language, campuses.language),
     synced_at = now();
 
 -- name: UpsertProject :exec

@@ -32,6 +32,7 @@ type handlers struct {
 	demoReset func(ctx context.Context) error // nil when not wired: the demo account's DELETE /me answers 503
 
 	publicBaseURL *url.URL // nil when PUBLIC_BASE_URL is not configured
+	logtime       LogtimeConfig
 
 	zonesMu sync.Mutex
 	zones   map[string]*time.Location // users' time zones, loaded once each

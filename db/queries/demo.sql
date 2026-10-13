@@ -23,6 +23,9 @@ DELETE FROM slots WHERE user_id = sqlc.arg(user_id) AND user_id < 0;
 -- name: DeleteDemoNotifications :exec
 DELETE FROM notifications WHERE user_id = sqlc.arg(user_id) AND user_id < 0;
 
+-- name: DeleteDemoLogtimeDays :exec
+DELETE FROM logtime_days WHERE user_id = sqlc.arg(user_id) AND user_id < 0;
+
 -- name: DeleteDemoEvaluations :exec
 -- Synthetic evaluations only (participants cascade); slots pointing at them
 -- are deleted first by the seed.

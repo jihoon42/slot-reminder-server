@@ -159,6 +159,11 @@ func TestLoginFlow(t *testing.T) {
 	if u.CampusID == nil || u.DisplayName == nil || *u.DisplayName != "User 01" || u.ImageURL == nil || !strings.Contains(*u.ImageURL, "medium") {
 		t.Errorf("user profile: campus=%v display=%v image=%v", u.CampusID, u.DisplayName, u.ImageURL)
 	}
+	// The campus, with the zone the logtime mirror cuts days in.
+	var campuses int
+	if err := f.db.QueryRow(ctx, `SELECT count(*) FROM campuses WHERE id = $1 AND time_zone = 'Asia/Seoul' AND language = 'ko'`, u.CampusID).Scan(&campuses); err != nil || campuses != 1 {
+		t.Errorf("campus row for %v: %d %v", u.CampusID, campuses, err)
+	}
 	if ttl := sess.ExpiresAt.Sub(f.now); ttl < DefaultSessionTTL-time.Minute || ttl > DefaultSessionTTL+time.Minute {
 		t.Errorf("session ttl %v", ttl)
 	}

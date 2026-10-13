@@ -1,7 +1,8 @@
 // Package demo seeds the App Store review account (docs/architecture.md
 // §5.7): a synthetic 42 user with a school timetable, personal events,
-// evaluations in both roles, open and booked slots, and the notifications
-// those produce through the same planner a real sync uses. Every id it
+// evaluations in both roles, open and booked slots, a month of logtime,
+// and the notifications those produce through the same planner a real
+// sync uses. Every id it
 // writes is negative and every instant is relative to the run, so
 // "tomorrow 14:00" is tomorrow whenever a reviewer looks.
 package demo
@@ -28,6 +29,11 @@ const (
 	UserID int64 = -1
 	// Login of the demo account's intra_users row.
 	Login = "demo"
+	// CampusID is the review account's campus: a synthetic campuses row in
+	// Options.Timezone, so the logtime month is cut like a real campus's and
+	// LOGTIME_BASELINES can give it marks ("-1:40/80") without naming a real
+	// campus in the code.
+	CampusID int32 = -1
 
 	DefaultTimezone = "Asia/Seoul"
 	DefaultLocale   = "en"
@@ -43,7 +49,7 @@ type Options struct {
 
 // Summary is what one run wrote.
 type Summary struct {
-	Timetables, Items, Events, Evaluations, Slots, Notifications int
+	Timetables, Items, Events, Evaluations, Slots, Notifications, LogtimeDays int
 }
 
 // Seed writes the demo account and its data in one transaction. Running it
@@ -87,7 +93,7 @@ func Seed(ctx context.Context, pool *store.Pool, o Options) (Summary, error) {
 // underscore, which a real 42 login never does, so a later sync cannot
 // collide with them on intra_users.login.
 var people = []dbgen.UpsertIntraUserParams{
-	{ID: UserID, Login: Login, DisplayName: ptr("Demo Student")},
+	{ID: UserID, Login: Login, DisplayName: ptr("Demo Student"), CampusID: ptr(CampusID)},
 	{ID: -2, Login: "demo_jane", DisplayName: ptr("Jane Doe")},
 	{ID: -3, Login: "demo_minsu", DisplayName: ptr("Minsu Kim")},
 	{ID: -4, Login: "demo_lea", DisplayName: ptr("Léa Martin")},
@@ -113,7 +119,10 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 	}
 
-	// -- the account
+	// -- the account and its campus
+	if err := q.UpsertCampus(ctx, dbgen.UpsertCampusParams{ID: CampusID, Name: "Demo campus", TimeZone: ptr(o.Timezone), Language: ptr(o.Locale)}); err != nil {
+		return s, fmt.Errorf("demo: campus: %w", err)
+	}
 	for _, p := range people {
 		if err := q.UpsertIntraUser(ctx, p); err != nil {
 			return s, fmt.Errorf("demo: intra user %d: %w", p.ID, err)
@@ -134,7 +143,7 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	// -- out with the previous run (slots before the evaluations they point at)
 	for name, del := range map[string]func(context.Context, int64) error{
 		"timetables": q.DeleteDemoTimetables, "events": q.DeleteDemoPersonalEvents,
-		"slots": q.DeleteDemoSlots, "notifications": q.DeleteDemoNotifications,
+		"slots": q.DeleteDemoSlots, "notifications": q.DeleteDemoNotifications, "logtime": q.DeleteDemoLogtimeDays,
 	} {
 		if err := del(ctx, UserID); err != nil {
 			return s, fmt.Errorf("demo: clear %s: %w", name, err)
@@ -272,6 +281,33 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	); err != nil {
 		return s, err
 	}
+
+	// -- logtime: the month so far, as the mirror would hold it (a real
+	// account's comes from the intra, data-model.md §5 step E): weekdays
+	// five to seven hours, Saturdays three, Sundays none, and today's a
+	// morning's worth. The API shows it with the campus baseline.
+	var days []time.Time
+	var seconds []int32
+	for d := 1 - today.Day(); d <= 0; d++ {
+		var h float64
+		switch wd := day(d, 0, 0).Weekday(); {
+		case wd == time.Sunday:
+			continue
+		case wd == time.Saturday:
+			h = 3
+		default:
+			h = 5 + float64(int(wd)%3) // 5, 6, 7
+		}
+		if d == 0 {
+			h = 2.5
+		}
+		days = append(days, date(d))
+		seconds = append(seconds, int32(h*3600))
+	}
+	if err := q.InsertLogtimeDays(ctx, dbgen.InsertLogtimeDaysParams{UserID: UserID, Days: days, Seconds: seconds}); err != nil {
+		return s, fmt.Errorf("demo: logtime: %w", err)
+	}
+	s.LogtimeDays = len(days)
 
 	// -- notifications, through the planner a real sync would run: the
 	// "evaluation scheduled" and "cancelled" notices go out at once, the

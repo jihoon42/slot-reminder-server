@@ -37,6 +37,8 @@ tags:
     description: ICS calendar feeds
   - name: sync
     description: State of the 42 mirror sync
+  - name: logtime
+    description: Daily logtime totals mirrored from the intra (home tab "study time this month")
   - name: system
     description: Health
 
@@ -370,6 +372,40 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+
+  # ---------------------------------------------------------------- logtime
+  /me/logtime:
+    get:
+      tags: [logtime]
+      operationId: getLogtime
+      summary: Daily logtime totals of one month, as mirrored from the intra
+      description: |
+        The time the user was logged in at a campus computer, as the intra records it, summed per calendar
+        day of the campus time zone (the days of the intra's own logtime calendar). The worker refreshes the
+        current month about once an hour, and about every 15 minutes while the app keeps asking for syncs
+        (`POST /me/sync`); past months keep the totals they had when that month ended. Only the daily totals
+        are stored: not the seat and not when each session began or ended.
+
+        `as_of` is the instant the totals count up to (a session still open is counted up to it); null until
+        the first read. `enabled` is decided per account: the review (demo) account always (its month is seeded),
+        accounts the server lists as pilots, and everyone once the server's switch is on (`LOGTIME_ENABLED`);
+        for anyone else it is false, `days` is empty, `total_seconds` 0 and `as_of` null, and the app should not
+        show the feature. `baseline_hours` are the campus's monthly reference marks, ascending (Gyeongsan: 40 and
+        80), from a per-campus server setting; empty for a campus without one, since the marks differ by campus.
+      parameters:
+        - name: month
+          in: query
+          required: false
+          description: Calendar month `YYYY-MM` in the campus time zone; the current month there when omitted
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: "2026-10" }
+      responses:
+        "200":
+          description: The month
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogtimeMonth" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   # ---------------------------------------------------------------- timetables
   /me/timetables:
@@ -1001,6 +1037,39 @@ components:
         requested:
           type: boolean
           description: True when this call moved the sync forward (POST only; always false on GET)
+
+    LogtimeMonth:
+      type: object
+      required: [month, time_zone, enabled, as_of, days, total_seconds, baseline_hours]
+      properties:
+        month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: "2026-10" }
+        time_zone:
+          type: string
+          description: IANA zone the days are cut in (the campus's; the user's own `timezone` when the campus is unknown)
+        enabled:
+          type: boolean
+          description: Whether the mirror is on for this account (review account, pilot, or everyone once switched on); the other fields are empty when false
+        as_of:
+          type: string
+          format: date-time
+          nullable: true
+          description: The instant the totals count up to; null until the first read
+        days:
+          type: array
+          description: Days with a total, ascending; days without one are left out (0)
+          items: { $ref: "#/components/schemas/LogtimeDay" }
+        total_seconds: { type: integer, description: Sum of `days` }
+        baseline_hours:
+          type: array
+          description: The campus's monthly reference marks in hours, ascending (per-campus server setting); empty for a campus without one
+          items: { type: integer }
+
+    LogtimeDay:
+      type: object
+      required: [date, seconds]
+      properties:
+        date: { type: string, format: date, description: Calendar day in `time_zone` }
+        seconds: { type: integer, description: Logged-in time that day in seconds }
 
     Timetable:
       type: object

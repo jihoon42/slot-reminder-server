@@ -21,6 +21,14 @@ type CalendarFeed struct {
 	RevokedAt          *time.Time `json:"revoked_at"`
 }
 
+type Campus struct {
+	ID       int32     `json:"id"`
+	Name     string    `json:"name"`
+	TimeZone *string   `json:"time_zone"`
+	Language *string   `json:"language"`
+	SyncedAt time.Time `json:"synced_at"`
+}
+
 type Device struct {
 	ID            int64      `json:"id"`
 	UserID        int64      `json:"user_id"`
@@ -91,6 +99,12 @@ type LoginCode struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  time.Time  `json:"expires_at"`
 	ConsumedAt *time.Time `json:"consumed_at"`
+}
+
+type LogtimeDay struct {
+	UserID  int64     `json:"user_id"`
+	Day     time.Time `json:"day"`
+	Seconds int32     `json:"seconds"`
 }
 
 type Notification struct {
@@ -207,6 +221,9 @@ type SyncState struct {
 	UpdatedAt                time.Time  `json:"updated_at"`
 	ScalesHarvestedAt        *time.Time `json:"scales_harvested_at"`
 	ScalesHarvestAttemptedAt *time.Time `json:"scales_harvest_attempted_at"`
+	SyncRequestedAt          *time.Time `json:"sync_requested_at"`
+	LogtimeAttemptedAt       *time.Time `json:"logtime_attempted_at"`
+	LogtimeSyncedAt          *time.Time `json:"logtime_synced_at"`
 }
 
 type Timetable struct {

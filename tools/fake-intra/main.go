@@ -14,7 +14,9 @@
 // upcoming objects of scale_teams_future.json, which have no team),
 // /v2/users/{id}/scale_teams the completed ones — with range[begin_at] the
 // ones inside it, without a range the whole history, paged, which is what
-// the sync's one-time scale → project harvest reads. Every response also carries
+// the sync's one-time scale → project harvest reads. /v2/users/{id}/locations
+// serves made-up sessions of the last 45 days for the logtime mirror
+// (LOGTIME_ENABLED=true on the server). Every response also carries
 // X-Hourly-Ratelimit-Remaining so the server's limiter sees what it would
 // see in production.
 package main
@@ -37,15 +39,17 @@ import (
 const pageSize = 100
 
 type fake struct {
-	dir    string
-	tokens atomic.Int64
+	dir             string
+	tokens          atomic.Int64
+	locationsStatus int // when not 0, /v2/users/{id}/locations answers with this status and no sessions
 }
 
 func main() {
 	addr := flag.String("addr", ":8484", "listen address")
 	dir := flag.String("fixtures", "internal/intra/testdata", "fixture directory (me.json, scale_teams.json, slots.json, projects.json)")
+	locationsStatus := flag.Int("locations-status", 0, "answer /v2/users/{id}/locations with this HTTP status instead of sessions (502: watch the sync go through without the logtime)")
 	flag.Parse()
-	f := &fake{dir: *dir}
+	f := &fake{dir: *dir, locationsStatus: *locationsStatus}
 	for _, name := range []string{"me.json", "scale_teams.json", "slots.json", "projects.json"} {
 		if _, err := os.Stat(filepath.Join(*dir, name)); err != nil {
 			log.Fatalf("fixture %s: %v", name, err)
@@ -58,6 +62,7 @@ func main() {
 	mux.HandleFunc("GET /v2/me/scale_teams", f.auth(f.upcomingScaleTeams))
 	mux.HandleFunc("GET /v2/users/{id}/scale_teams", f.auth(f.scaleTeams))
 	mux.HandleFunc("GET /v2/me/slots", f.auth(f.slots))
+	mux.HandleFunc("GET /v2/users/{id}/locations", f.auth(f.locations))
 	mux.HandleFunc("GET /v2/projects/{id}", f.auth(f.project))
 	log.Printf("fake intra listening on %s, fixtures from %s", *addr, *dir)
 	log.Fatal(http.ListenAndServe(*addr, logRequests(mux)))
@@ -187,6 +192,96 @@ func (f *fake) slots(w http.ResponseWriter, r *http.Request) {
 	}
 	f.serve(w, r, items)
 }
+
+// locations is /v2/users/{id}/locations, the sessions behind the logtime
+// mirror: made up on the spot for the last 45 days in the campus time zone
+// of me.json — the capture has none (the probe's are the author's own
+// whereabouts). Weekdays have a morning and an afternoon session of
+// lengths that vary by weekday, Wednesdays a late one that crosses
+// midnight, Saturdays a short one, Sundays none; a session that has begun
+// but not ended is served open (end_at null), as the intra does for a user
+// sitting in the cluster. The host is there to be ignored.
+func (f *fake) locations(w http.ResponseWriter, r *http.Request) {
+	if f.locationsStatus != 0 {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(f.locationsStatus)
+		fmt.Fprint(w, `{"error":"fake intra: locations unavailable"}`)
+		return
+	}
+	loc, campusID, userID := f.campus()
+	now := time.Now().In(loc)
+	var items []map[string]any
+	id := int64(40000000)
+	for d := -45; d <= 0; d++ {
+		day := time.Date(now.Year(), now.Month(), now.Day()+d, 0, 0, 0, 0, loc)
+		wd := time.Duration(day.Weekday())
+		var spans [][2]time.Duration // offsets from midnight
+		switch day.Weekday() {
+		case time.Sunday:
+			continue
+		case time.Saturday:
+			spans = [][2]time.Duration{{13 * time.Hour, 16*time.Hour + 30*time.Minute}}
+		default:
+			spans = [][2]time.Duration{
+				{9*time.Hour + 30*time.Minute + wd*10*time.Minute, 12*time.Hour + 10*time.Minute},
+				{13*time.Hour + 20*time.Minute, 18*time.Hour + 40*time.Minute + wd*20*time.Minute},
+			}
+			if day.Weekday() == time.Wednesday {
+				spans = append(spans, [2]time.Duration{22 * time.Hour, 25*time.Hour + 30*time.Minute})
+			}
+		}
+		for _, span := range spans {
+			begin, end := day.Add(span[0]), day.Add(span[1])
+			if begin.After(now) {
+				continue
+			}
+			id++
+			item := map[string]any{
+				"id": id, "begin_at": stamp(begin), "end_at": stamp(end), "primary": true, "host": "c1r1s1",
+				"campus_id": campusID, "user": map[string]any{"id": userID},
+			}
+			if end.After(now) {
+				item["end_at"] = nil
+			}
+			items = append(items, item)
+		}
+	}
+	f.serve(w, r, items)
+}
+
+// campus is the fixture user's primary campus as me.json describes it: its
+// zone (UTC when it has none), its id and the user's id.
+func (f *fake) campus() (*time.Location, int64, int64) {
+	var me struct {
+		ID     int64 `json:"id"`
+		Campus []struct {
+			ID       int64  `json:"id"`
+			TimeZone string `json:"time_zone"`
+		} `json:"campus"`
+		CampusUsers []struct {
+			CampusID  int64 `json:"campus_id"`
+			IsPrimary bool  `json:"is_primary"`
+		} `json:"campus_users"`
+	}
+	if err := readJSON(filepath.Join(f.dir, "me.json"), &me); err != nil || len(me.Campus) == 0 {
+		return time.UTC, 0, me.ID
+	}
+	primary := me.Campus[0]
+	for _, cu := range me.CampusUsers {
+		for _, c := range me.Campus {
+			if cu.IsPrimary && c.ID == cu.CampusID {
+				primary = c
+			}
+		}
+	}
+	loc, err := time.LoadLocation(primary.TimeZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	return loc, primary.ID, me.ID
+}
+
+func stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
 
 // evaluations is scale_teams.json shifted so its newest evaluation lands
 // two days from now — the ones that land in the future lose their result,

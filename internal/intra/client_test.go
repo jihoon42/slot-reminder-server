@@ -452,3 +452,64 @@ func TestClientSendsUserAgentAndAccept(t *testing.T) {
 		t.Errorf("ua=%q accept=%q", ua, accept)
 	}
 }
+
+// locationItems is n sessions of an hour each, one a day backwards from
+// the given day, in the intra's shape; the first one is still open.
+func locationItems(n int, last time.Time) []json.RawMessage {
+	items := make([]json.RawMessage, 0, n)
+	for i := 0; i < n; i++ {
+		b := last.AddDate(0, 0, -i)
+		end := `"` + b.Add(time.Hour).Format("2006-01-02T15:04:05.000Z") + `"`
+		if i == 0 {
+			end = "null"
+		}
+		items = append(items, json.RawMessage(fmt.Sprintf(
+			`{"id": %d, "begin_at": %q, "end_at": %s, "primary": true, "host": "c1r%ds1", "campus_id": 69, "user": {"id": 100001, "login": "user01"}}`,
+			40000001+i, b.Format("2006-01-02T15:04:05.000Z"), end, i%10)))
+	}
+	return items
+}
+
+func TestClientLocationsPaginates(t *testing.T) {
+	f := newFakeIntra(t)
+	last := time.Date(2026, 10, 13, 1, 0, 0, 0, time.UTC)
+	items := locationItems(150, last)
+	odd := json.RawMessage(`{"id": 9, "begin_at": null, "end_at": null, "host": "c1r1s1"}`)
+	items = append(items[:1], append([]json.RawMessage{odd}, items[1:]...)...)
+	f.routes["/v2/users/100001/locations"] = f.paged(items, true)
+	from, to := time.Date(2026, 9, 29, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 14, 1, 0, 0, 0, time.UTC)
+	list, err := f.client().WithToken("tok-1").Locations(context.Background(), 100001, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 150 || list.Total != 151 || list.Truncated || list.Skipped != 1 {
+		t.Fatalf("list: %d sessions, total %d, truncated %v, skipped %d", len(list.Items), list.Total, list.Truncated, list.Skipped)
+	}
+	want := []string{
+		"GET /v2/users/100001/locations?page%5Bnumber%5D=1&page%5Bsize%5D=100&range%5Bbegin_at%5D=2026-09-29T00%3A00%3A00Z%2C2026-10-14T01%3A00%3A00Z",
+		"GET /v2/users/100001/locations?page%5Bnumber%5D=2&page%5Bsize%5D=100&range%5Bbegin_at%5D=2026-09-29T00%3A00%3A00Z%2C2026-10-14T01%3A00%3A00Z",
+	}
+	if len(f.calls) != 2 || f.calls[0] != want[0] || f.calls[1] != want[1] {
+		t.Errorf("calls:\n got %v\nwant %v", f.calls, want)
+	}
+	if first := list.Items[0]; first.EndAt != nil || !first.BeginAt.Equal(last) || first.CampusID != 69 || !first.Primary {
+		t.Errorf("the open session: %+v", first)
+	}
+	if second := list.Items[1]; second.EndAt == nil || !second.EndAt.Equal(last.AddDate(0, 0, -1).Add(time.Hour)) {
+		t.Errorf("a closed session: %+v", second)
+	}
+	// The page cap truncates the list like any other.
+	f.calls = nil
+	list, err = f.client(WithMaxPages(1)).WithToken("tok-1").Locations(context.Background(), 100001, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 99 || !list.Truncated || len(f.calls) != 1 {
+		t.Errorf("capped: %d sessions, truncated %v, calls %d", len(list.Items), list.Truncated, len(f.calls))
+	}
+	// Errors are classified like every other call's.
+	f.routes["/v2/users/100001/locations"] = f.static(403, `{"error":"Access Denied"}`)
+	if _, err := f.client().WithToken("tok-1").Locations(context.Background(), 100001, from, to); !errors.Is(err, ErrPermanent) {
+		t.Errorf("403: %v", err)
+	}
+}

@@ -320,3 +320,51 @@ func TestDecodeProject(t *testing.T) {
 		t.Error("name is required")
 	}
 }
+
+func TestDecodeLocations(t *testing.T) {
+	begin := time.Date(2026, 10, 9, 5, 44, 53, 384000000, time.UTC)
+	end := time.Date(2026, 10, 9, 6, 8, 53, 838000000, time.UTC)
+	cases := []struct {
+		name   string
+		object string
+		want   *Location // nil: skipped
+	}{
+		// The probe's shape (2026-10-13): host and the user object (with its
+		// email and phone) are in the response and not in the type.
+		{"closed", `{"end_at": "2026-10-09T06:08:53.838Z", "id": 40614638, "begin_at": "2026-10-09T05:44:53.384Z", "primary": true, "host": "c1r2s3", "campus_id": 69, "user": {"id": 100001, "login": "user01", "email": "x@example.com", "phone": "hidden"}}`,
+			&Location{ID: 40614638, BeginAt: begin, EndAt: &end, CampusID: 69, Primary: true}},
+		{"open", `{"end_at": null, "id": 2, "begin_at": "2026-10-09T05:44:53.384Z", "primary": true, "host": "c1r2s3", "campus_id": 69}`,
+			&Location{ID: 2, BeginAt: begin, CampusID: 69, Primary: true}},
+		{"no end_at key", `{"id": 3, "begin_at": "2026-10-09T05:44:53.384Z", "campus_id": 69}`, &Location{ID: 3, BeginAt: begin, CampusID: 69}},
+		{"zero length", `{"id": 4, "begin_at": "2026-10-09T05:44:53.384Z", "end_at": "2026-10-09T05:44:53.384Z"}`, &Location{ID: 4, BeginAt: begin, EndAt: &begin}},
+		{"no begin_at", `{"id": 5, "end_at": "2026-10-09T06:08:53.838Z"}`, nil},
+		{"begin_at null", `{"id": 6, "begin_at": null, "end_at": null}`, nil},
+		{"end before begin", `{"id": 7, "begin_at": "2026-10-09T06:08:53.838Z", "end_at": "2026-10-09T05:44:53.384Z"}`, nil},
+		{"no id", `{"begin_at": "2026-10-09T05:44:53.384Z", "end_at": null}`, nil},
+		{"begin_at not a time", `{"id": 8, "begin_at": "yesterday"}`, nil},
+		{"not an object", `[]`, nil},
+		{"not json", `{"id": `, nil},
+	}
+	for _, tc := range cases {
+		got, skipped := decodeLocations([]json.RawMessage{json.RawMessage(tc.object)})
+		switch {
+		case tc.want == nil && (len(got) != 0 || skipped != 1):
+			t.Errorf("%s: want skipped, got %+v skipped=%d", tc.name, got, skipped)
+		case tc.want != nil && (len(got) != 1 || skipped != 0):
+			t.Errorf("%s: want %+v, got %+v skipped=%d", tc.name, *tc.want, got, skipped)
+		case tc.want != nil:
+			l := got[0]
+			if l.ID != tc.want.ID || !l.BeginAt.Equal(tc.want.BeginAt) || l.CampusID != tc.want.CampusID || l.Primary != tc.want.Primary ||
+				(l.EndAt == nil) != (tc.want.EndAt == nil) || (l.EndAt != nil && !l.EndAt.Equal(*tc.want.EndAt)) {
+				t.Errorf("%s: want %+v, got %+v", tc.name, *tc.want, l)
+			}
+		}
+	}
+	var items []json.RawMessage
+	for _, tc := range cases {
+		items = append(items, json.RawMessage(tc.object))
+	}
+	if got, skipped := decodeLocations(items); len(got) != 4 || skipped != len(cases)-4 || got[0].ID != 40614638 {
+		t.Errorf("mixed: %d sessions, skipped %d", len(got), skipped)
+	}
+}

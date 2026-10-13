@@ -255,3 +255,26 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose 
 | `sync` 경보 | `docker compose logs --since 30m app \| grep '"msg":"sync'`(운영 로그는 JSON); 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상 |
 | 메모리 부족 | `docker stats`; 상한은 compose에 있다. 스왑이 잡혀 있는지 `free -m` |
 | 이미지 pull 실패 | `docker login ghcr.io` 다시(토큰 만료), 패키지가 private인지 |
+
+## 11. 로그타임 미러 (iOS 1.1 홈 탭, 2026-10-13)
+
+켜기는 계정 단위다(`architecture.md` §5.5, §8): 데모 계정은 항상(시드된 이달 치), `LOGTIME_PILOT_LOGINS`의 42 로그인은 스위치와 무관하게, `LOGTIME_ENABLED=true`면 전원. 켜진 계정은 워커가 한 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) `/v2/users/:id/locations`를 읽어 날짜별 합계만 저장하고, `GET /v1/me/logtime`이 그것을 돌려준다(`architecture.md` §5.2 2-E). 42 호출 예산에 미치는 영향은 `data-model.md` §5 예산 문단(60분 간격 사용자 기준 2 → 3 호출/h). 기준치 `LOGTIME_BASELINES`는 캠퍼스별이고 기본값이 없다: `69:40/80`은 경산의 월 지원 기준이라 다른 캠퍼스에는 보이지 않는다(빈 배열). 데모 계정은 합성 캠퍼스 `-1`에 있으므로 `-1:40/80`을 더하면 데모에도 보인다.
+
+순서는 둘이다. 개인정보 처리방침의 접속 시간 항목은 2026-10-20 시행이라(10/13 배포, 10항의 7일 공지) 그 전에는 운영자 본인 계정만 파일럿으로 받아 인트라 프로필의 로그타임 달력과 대조한다.
+
+```sh
+nano .env                     # LOGTIME_PILOT_LOGINS=<운영자 42 로그인>, LOGTIME_BASELINES=69:40/80,-1:40/80
+docker compose up -d app
+docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logtime":false,"logtime_pilots":1
+docker compose logs --since 1h app | grep '"msg":"sync"' | tail -3      # 파일럿 계정만 logtime_call=true, 시간에 한 번
+```
+
+전체 켜기는 시행일(2026-10-20) 이후, iOS 1.1 출시에 맞춰. 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다.
+
+```sh
+nano .env                     # LOGTIME_ENABLED=true  (LOGTIME_PILOT_LOGINS 줄은 지워도 된다)
+docker compose up -d app
+docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logtime":true
+```
+
+끄기는 `LOGTIME_ENABLED=false`(또는 줄 삭제) 뒤 `docker compose up -d app`. 저장된 합계는 남지만 파일럿이 아닌 계정의 API는 `enabled: false`에 빈 달을 돌려준다. 확인 절차는 `handover.md` §7 "logtime-mirror 배포 뒤 확인".
