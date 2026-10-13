@@ -6,6 +6,10 @@
 // <out>/raw/, and writes <out>/report.md with one verdict per assumption
 // (see docs/data-model.md, section 9). Items 12–14 (explore.go) are
 // exploration rather than assumptions: scale → project, events, exams.
+// Item 16 (logtime.go) reads the logtime endpoints. Item 15 (write.go) is the
+// only thing that ever writes to the intra — a disposable slot created and
+// deleted in the same run — and it is off unless -write is given; every
+// write waits for a typed "yes".
 //
 // Standard library only, so it builds without network access:
 //
@@ -35,10 +39,13 @@ import (
 )
 
 const (
-	pageSize    = 100
-	maxPages    = 5
-	callSpacing = 600 * time.Millisecond // stay under the 2 req/s application limit
+	pageSize = 100
+	maxPages = 5
 )
+
+// callSpacing keeps the probe under the 2 req/s application limit; the tests
+// set it to zero against the fake intra.
+var callSpacing = 600 * time.Millisecond
 
 // intraBase is a variable so tests can point the probe at a fake intra.
 var intraBase = "https://api.intra.42.fr"
@@ -55,6 +62,14 @@ type options struct {
 	noBrowser    bool
 	skipRefresh  bool
 	open         func(authURL string) error // nil = open the system browser
+
+	// item 15 (slot writes); see write.go
+	write         bool
+	createAt      string
+	createMinutes int
+	skipCreate    bool
+	deleteAt      string
+	confirm       func(prompt string) bool // nil = ask on stdin
 }
 
 func main() {
@@ -69,10 +84,18 @@ func main() {
 	flag.IntVar(&o.historyDays, "history-days", 365, "how many days back to request past evaluations for (they answer the duration/field checks when nothing is upcoming)")
 	flag.BoolVar(&o.noBrowser, "no-browser", false, "print the authorize URL instead of opening a browser")
 	flag.BoolVar(&o.skipRefresh, "skip-refresh", false, "do not exercise the refresh_token grant")
+	flag.BoolVar(&o.write, "write", false, "item 15: allow the slot writes (POST /v2/slots, DELETE /v2/slots/:id); each write still waits for a typed yes")
+	flag.StringVar(&o.createAt, "create-at", "", "item 15: begin of the disposable slot, 2026-10-26T04:00 (campus time) or RFC3339; default 13 days ahead at 04:00 campus time")
+	flag.IntVar(&o.createMinutes, "create-minutes", 30, "item 15: length of the disposable slot in minutes (the intra minimum is 30; multiples of 15)")
+	flag.BoolVar(&o.skipCreate, "skip-create", false, "item 15: do not POST a slot (for a DELETE-only run with -delete-at after POST was refused)")
+	flag.StringVar(&o.deleteAt, "delete-at", "", "item 15: begin of a window you opened on the intra, to delete chunk by chunk; same formats as -create-at")
 	flag.Parse()
 
 	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
+		if errors.Is(err, errSlotsLeft) {
+			os.Exit(2)
+		}
 		os.Exit(1)
 	}
 }
@@ -87,6 +110,9 @@ func run(o options) error {
 	}
 	if o.clientID == "" || o.clientSecret == "" {
 		return errors.New("client id and secret are required (flags or INTRA_CLIENT_ID / INTRA_CLIENT_SECRET)")
+	}
+	if err := validateWriteFlags(o); err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -106,7 +132,10 @@ func run(o options) error {
 	if err := saveCapture(o.out, capt); err != nil {
 		return err
 	}
-	return writeReport(o.out, runChecks(capt))
+	if err := writeReport(o.out, runChecks(capt)); err != nil {
+		return err
+	}
+	return reportLeftSlots(capt)
 }
 
 // ---------------------------------------------------------------- OAuth
@@ -262,7 +291,9 @@ func randHex(n int) string {
 // concatenation of all pages and Headers those of the first page.
 type Response struct {
 	Name    string      `json:"name"`
+	Method  string      `json:"method,omitempty"` // empty = GET
 	URL     string      `json:"url"`
+	Form    string      `json:"form,omitempty"` // request body of a POST (never contains secrets)
 	Status  int         `json:"status"`
 	Headers http.Header `json:"headers"`
 	Pages   int         `json:"pages"`
@@ -286,6 +317,13 @@ type Capture struct {
 	Refresh   *RefreshSummary      `json:"refresh,omitempty"`
 	Responses map[string]*Response `json:"-"`
 	Now       time.Time            `json:"captured_at"`
+
+	// item 15 (write.go): what the probe wrote, which windows it worked on,
+	// and the chunks it created but could not delete (the banner).
+	WriteMode bool          `json:"write_mode,omitempty"`
+	Writes    []WriteRecord `json:"writes,omitempty"`
+	Windows   []WriteWindow `json:"windows,omitempty"`
+	LeftSlots []WriteTarget `json:"left_slots,omitempty"`
 }
 
 func newCapture() *Capture {
@@ -298,18 +336,32 @@ type client struct {
 }
 
 func (c *client) get(ctx context.Context, name, path string, q url.Values) (*Response, error) {
-	if wait := callSpacing - time.Since(c.last); wait > 0 {
-		time.Sleep(wait)
-	}
-	u := intraBase + path
+	u := path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return c.do(ctx, name, http.MethodGet, u, nil)
+}
+
+// do sends one request, 600 ms after the previous one. A non-nil form is sent
+// as the body (application/x-www-form-urlencoded) and recorded on the response.
+func (c *client) do(ctx context.Context, name, method, pathAndQuery string, form url.Values) (*Response, error) {
+	if wait := callSpacing - time.Since(c.last); wait > 0 {
+		time.Sleep(wait)
+	}
+	u := intraBase + pathAndQuery
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	start := time.Now()
 	resp, err := http.DefaultClient.Do(req)
 	c.last = time.Now()
@@ -317,13 +369,24 @@ func (c *client) get(ctx context.Context, name, path string, q url.Values) (*Res
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return nil, err
 	}
-	fmt.Printf("  %-28s %s -> %d (%d bytes)\n", name, path, resp.StatusCode, len(body))
-	return &Response{Name: name, URL: u, Status: resp.StatusCode, Headers: resp.Header.Clone(), Pages: 1,
-		Elapsed: time.Since(start).String(), Body: body}, nil
+	if method == http.MethodGet {
+		fmt.Printf("  %-28s %s -> %d (%d bytes)\n", name, pathAndQuery, resp.StatusCode, len(b))
+	} else {
+		fmt.Printf("  %-28s %s %s -> %d (%d bytes)\n", name, method, pathAndQuery, resp.StatusCode, len(b))
+	}
+	r := &Response{Name: name, URL: u, Status: resp.StatusCode, Headers: resp.Header.Clone(), Pages: 1,
+		Elapsed: time.Since(start).String(), Body: b}
+	if method != http.MethodGet {
+		r.Method = method
+	}
+	if form != nil {
+		r.Form = form.Encode()
+	}
+	return r, nil
 }
 
 // getPaged follows page[number] until a short page, merging JSON arrays.
@@ -458,6 +521,13 @@ func collect(ctx context.Context, o options, tok tokenResponse, capt *Capture) e
 	}
 
 	if err := collectExploration(ctx, c, capt, now); err != nil {
+		return err
+	}
+	if err := collectLogtime(ctx, c, capt, now); err != nil {
+		return err
+	}
+	// Writes come last (after every read, before the refresh that may revoke the token).
+	if err := collectWrites(ctx, c, capt, o, now); err != nil {
 		return err
 	}
 

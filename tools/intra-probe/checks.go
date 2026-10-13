@@ -25,11 +25,14 @@ const (
 // Finding is one row of the report.
 type Finding struct {
 	ID      int
+	Sub     string // "a", "b" when one item has several verdicts (15a, 15b)
 	Title   string
 	Verdict Verdict
 	Summary string
 	Details []string
 }
+
+func (f Finding) label() string { return fmt.Sprintf("%d%s", f.ID, f.Sub) }
 
 func runChecks(cap *Capture) []Finding {
 	return []Finding{
@@ -47,15 +50,30 @@ func runChecks(cap *Capture) []Finding {
 		checkScaleProject(cap),
 		checkEvents(cap),
 		checkExams(cap),
+		checkSlotDelete(cap),
+		checkSlotCreate(cap),
+		checkLogtime(cap),
 	}
 }
 
 // ---------------------------------------------------------------- JSON helpers
 
-func asMap(v any) map[string]any     { m, _ := v.(map[string]any); return m }
-func asSlice(v any) []any            { s, _ := v.([]any); return s }
-func asString(v any) string          { s, _ := v.(string); return s }
-func asNumber(v any) (float64, bool) { f, ok := v.(float64); return f, ok }
+func asMap(v any) map[string]any { m, _ := v.(map[string]any); return m }
+func asSlice(v any) []any        { s, _ := v.([]any); return s }
+func asString(v any) string      { s, _ := v.(string); return s }
+
+// asNumber reads a JSON number (float64); ints are accepted for hand-built fixtures.
+func asNumber(v any) (float64, bool) {
+	switch f := v.(type) {
+	case float64:
+		return f, true
+	case int:
+		return float64(f), true
+	case int64:
+		return float64(f), true
+	}
+	return 0, false
+}
 
 // get walks a dotted path through nested maps; nil when any step is missing.
 func get(v any, path string) any {
@@ -887,11 +905,11 @@ func writeReport(dir string, findings []Finding) error {
 	fmt.Fprintf(&b, "# intra-probe report\n\n생성: %s\n\n", time.Now().UTC().Format(time.RFC3339))
 	fmt.Fprintf(&b, "| # | 판정 | 항목 | 요약 |\n|---|---|---|---|\n")
 	for _, f := range findings {
-		fmt.Fprintf(&b, "| %d | %s | %s | %s |\n", f.ID, f.Verdict, f.Title, f.Summary)
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", f.label(), f.Verdict, f.Title, f.Summary)
 	}
 	b.WriteString("\n")
 	for _, f := range findings {
-		fmt.Fprintf(&b, "## %d. %s — %s\n\n%s\n\n", f.ID, f.Title, f.Verdict, f.Summary)
+		fmt.Fprintf(&b, "## %s. %s — %s\n\n%s\n\n", f.label(), f.Title, f.Verdict, f.Summary)
 		for _, d := range f.Details {
 			fmt.Fprintf(&b, "- %s\n", d)
 		}

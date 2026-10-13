@@ -102,18 +102,21 @@ func happyCapture(t *testing.T) *Capture {
 	return c
 }
 
+// verdicts indexes the single-verdict findings by number (15a/15b are looked up by label).
 func verdicts(fs []Finding) map[int]Verdict {
 	m := map[int]Verdict{}
 	for _, f := range fs {
-		m[f.ID] = f.Verdict
+		if f.Sub == "" {
+			m[f.ID] = f.Verdict
+		}
 	}
 	return m
 }
 
 func TestHappyPathAllAssumptionsHold(t *testing.T) {
 	fs := runChecks(happyCapture(t))
-	if len(fs) != 14 {
-		t.Fatalf("want 14 findings, got %d", len(fs))
+	if len(fs) != 17 {
+		t.Fatalf("want 17 findings, got %d", len(fs))
 	}
 	want := map[int]Verdict{1: VerdictOK, 2: VerdictOK, 3: VerdictOK, 4: VerdictOK, 5: VerdictOK,
 		6: VerdictOK, 7: VerdictOK, 8: VerdictOK, 9: VerdictOK, 10: VerdictManual}
@@ -250,7 +253,7 @@ func TestSaveLoadRoundTripAndReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{"| 1 | OK |", "| 10 | MANUAL |", "청크 길이 15분: 9개", "corrector=(login)"} {
+	for _, needle := range []string{"| 1 | OK |", "| 10 | MANUAL |", "| 15a | UNKNOWN |", "| 15b | UNKNOWN |", "| 16 | UNKNOWN |", "청크 길이 15분: 9개", "corrector=(login)"} {
 		if !contains(string(rep), needle) {
 			t.Errorf("report missing %q", needle)
 		}
