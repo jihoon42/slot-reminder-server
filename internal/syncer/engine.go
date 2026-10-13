@@ -72,6 +72,8 @@ type Result struct {
 	Calls       int  // intra calls made, for the budget log
 	RecentCall  bool // /v2/users/{id}/scale_teams was asked (an unfilled evaluation had begun recently)
 	HarvestCall bool // the completed history was read for scale → project pairs (D), whatever came of it
+	LogtimeCall bool // the month's locations were read for the logtime mirror (E), whatever came of it
+	LogtimeDays int  // logtime days written by E
 	Truncated   bool
 	NextIn      time.Duration
 	Duration    time.Duration
@@ -83,13 +85,16 @@ var ErrTokenInvalid = errors.New("syncer: intra token invalid, login required")
 
 // Options tunes the engine. Zero values take the defaults below.
 type Options struct {
-	SlotHorizonDays int           // /v2/me/slots window: [now, now+days)
-	EvalLookBehind  time.Duration // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
-	RefreshLeeway   time.Duration // refresh when the access token expires within this
-	VanishMargin    time.Duration // evaluations beginning within this after the sync started are never cancelled
-	HarvestRetry    time.Duration // the history read (D) is not tried again within this of the previous attempt
-	Notifier        Notifier
-	Logger          *slog.Logger
+	SlotHorizonDays         int           // /v2/me/slots window: [now, now+days)
+	EvalLookBehind          time.Duration // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
+	RefreshLeeway           time.Duration // refresh when the access token expires within this
+	VanishMargin            time.Duration // evaluations beginning within this after the sync started are never cancelled
+	HarvestRetry            time.Duration // the history read (D) is not tried again within this of the previous attempt
+	Logtime                 bool          // read the month's locations for the logtime mirror (E; LOGTIME_ENABLED)
+	LogtimeRefresh          time.Duration // the locations are not read again within this of the previous read...
+	LogtimeRefreshRequested time.Duration // ...or within this once the app asked for a sync (POST /me/sync)
+	Notifier                Notifier
+	Logger                  *slog.Logger
 }
 
 const (
@@ -133,6 +138,12 @@ func New(pool *store.Pool, ic Intra, cipher Cipher, o Options) *Engine {
 	if o.HarvestRetry <= 0 {
 		o.HarvestRetry = DefaultHarvestRetry
 	}
+	if o.LogtimeRefresh <= 0 {
+		o.LogtimeRefresh = DefaultLogtimeRefresh
+	}
+	if o.LogtimeRefreshRequested <= 0 {
+		o.LogtimeRefreshRequested = DefaultLogtimeRefreshRequested
+	}
 	if o.Notifier == nil {
 		o.Notifier = NopNotifier{}
 	}
@@ -154,8 +165,11 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 		return r, fmt.Errorf("sync state: %w", err)
 	}
 	r.First = state.LastSuccessAt == nil
+	// The app asked for a sync (POST /me/sync) since the last success: the
+	// logtime may be refreshed sooner than the hourly cadence (E).
+	requested := state.SyncRequestedAt != nil && (state.LastSuccessAt == nil || state.SyncRequestedAt.After(*state.LastSuccessAt))
 
-	err = e.run(ctx, userID, r, start, state.ScalesHarvestedAt == nil)
+	err = e.run(ctx, userID, r, start, state.ScalesHarvestedAt == nil, requested)
 	r.Duration = e.now().Sub(start)
 	if err != nil {
 		paused := errors.Is(err, ErrTokenInvalid)
@@ -181,7 +195,8 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 		return r, fmt.Errorf("record success: %w", ferr)
 	}
 	e.log.Info("sync", "user_id", userID, "calls", r.Calls, "evaluations", len(r.Evaluations), "slots", len(r.Slots),
-		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "harvest_call", r.HarvestCall, "truncated", r.Truncated,
+		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "harvest_call", r.HarvestCall,
+		"logtime_call", r.LogtimeCall, "logtime_days", r.LogtimeDays, "truncated", r.Truncated,
 		"next_in", r.NextIn, "duration_ms", r.Duration.Milliseconds())
 	return r, nil
 }
@@ -194,8 +209,9 @@ type creds struct {
 }
 
 // run does the sync proper. harvest means the user's completed history has
-// not been harvested for scale → project pairs yet (D may be read).
-func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Time, harvest bool) error {
+// not been harvested for scale → project pairs yet (D may be read);
+// requested that the app asked for this sync (E may refresh sooner).
+func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Time, harvest, requested bool) error {
 	c, err := e.loadCreds(ctx, userID)
 	if err != nil {
 		return err
@@ -255,6 +271,15 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 			return err
 		}
 	}
+	// E. The logtime mirror, when it is on and its refresh is due: the
+	// campus month's sessions reduced to daily totals (logtime.go). Like D,
+	// its failure is not the sync's.
+	var logtime *logtimeRead
+	if e.o.Logtime {
+		if logtime, err = e.readLogtime(ctx, userID, c, r, requested, now); err != nil {
+			return err
+		}
+	}
 	// Upcoming first, completed last: an evaluation the intra filled between
 	// the two calls is written twice and the completed object wins.
 	teams := intra.List[intra.ScaleTeam]{Truncated: upcoming.Truncated}
@@ -276,6 +301,11 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 		}
 		if err := e.writeSlots(ctx, q, userID, r, slots, slotFrom, slotTo); err != nil {
 			return err
+		}
+		if logtime != nil {
+			if err := e.writeLogtime(ctx, q, userID, r, logtime); err != nil {
+				return err
+			}
 		}
 		return e.o.Notifier.AfterSync(ctx, q, r)
 	}); err != nil {

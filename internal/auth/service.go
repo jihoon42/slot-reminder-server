@@ -199,10 +199,10 @@ func (s *Service) FinishLogin(ctx context.Context, p CallbackParams) (string, er
 	return s.appReturn("code", loginCode), nil
 }
 
-// enrol writes everything a login produces, in one transaction: the intra
-// mirror row, the account (created once, timezone/locale seeded from the
-// primary campus), its settings and sync state, the encrypted tokens, the
-// user's own projects, and the one-time login code.
+// enrol writes everything a login produces, in one transaction: the
+// campuses, the intra mirror row, the account (created once, timezone/locale
+// seeded from the primary campus), its settings and sync state, the
+// encrypted tokens, the user's own projects, and the one-time login code.
 func (s *Service) enrol(ctx context.Context, q *dbgen.Queries, me intra.Me, tok intra.Token, platform, loginCode string) error {
 	if me.ID <= 0 {
 		return fmt.Errorf("intra user id %d is not positive", me.ID)
@@ -218,6 +218,14 @@ func (s *Service) enrol(ctx context.Context, q *dbgen.Queries, me intra.Me, tok 
 		locale = i18n.Match(c.Language)
 		id := int32(c.ID)
 		campusID = &id
+	}
+	// The campuses with their time zone: the logtime mirror cuts days in
+	// the primary one's (data-model.md §5 step E).
+	for _, c := range me.Campuses {
+		if err := q.UpsertCampus(ctx, dbgen.UpsertCampusParams{ID: int32(c.ID), Name: c.Name,
+			TimeZone: nonEmpty(c.TimeZone), Language: nonEmpty(c.Language)}); err != nil {
+			return fmt.Errorf("campus %d: %w", c.ID, err)
+		}
 	}
 	if err := q.UpsertIntraUser(ctx, dbgen.UpsertIntraUserParams{
 		ID: me.ID, Login: me.Login, DisplayName: nonEmpty(me.DisplayName), ImageUrl: nonEmpty(me.ImageURL), CampusID: campusID,

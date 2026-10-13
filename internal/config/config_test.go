@@ -132,3 +132,29 @@ func TestURLSafeBase64Accepted(t *testing.T) {
 		t.Errorf("length %d", len(c.StateHMACKey))
 	}
 }
+
+func TestLogtimeSettings(t *testing.T) {
+	c, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Logtime.Enabled || c.Logtime.Baselines != nil || c.Logtime.Default != nil {
+		t.Errorf("logtime must be off with no baselines by default: %+v", c.Logtime)
+	}
+	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_ENABLED": "true", "LOGTIME_BASELINES": " 69:40/80 , *:40 "}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Logtime.Enabled || len(c.Logtime.Baselines) != 1 || len(c.Logtime.Baselines[69]) != 2 ||
+		c.Logtime.Baselines[69][0] != 40 || c.Logtime.Baselines[69][1] != 80 || len(c.Logtime.Default) != 1 || c.Logtime.Default[0] != 40 {
+		t.Errorf("logtime: %+v", c.Logtime)
+	}
+	for _, bad := range []string{"69", "69:", "69:0", "69:80/40", "69:40/40", "x:40", "0:40", "69:40,69:50", "*:1,*:2", "69:forty", ","} {
+		if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_BASELINES": bad})); err == nil || !strings.Contains(err.Error(), "LOGTIME_BASELINES") {
+			t.Errorf("%q: want an error naming LOGTIME_BASELINES, got %v", bad, err)
+		}
+	}
+	if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_ENABLED": "yes"})); err == nil || !strings.Contains(err.Error(), "LOGTIME_ENABLED") {
+		t.Errorf("want an error naming LOGTIME_ENABLED, got %v", err)
+	}
+}

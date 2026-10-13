@@ -21,13 +21,14 @@ type Fixture struct {
 	User     Me
 	Teams    []ScaleTeam // any time span; split by FilledAt the way the intra does (see UpcomingScaleTeams)
 	Chunks   []Slot      // slot chunks, likewise
+	Sessions []Location  // locations, served by begin_at range; none in the capture (the probe's are the author's whereabouts)
 	Projects map[int64]Project
 
 	// Fail returns the next error for a method ("Me", "UpcomingScaleTeams",
-	// "ScaleTeams", "ScaleTeamHistory", "Slots", "Project") and removes it;
-	// nil means success. Set with FailNext.
+	// "ScaleTeams", "ScaleTeamHistory", "Slots", "Locations", "Project")
+	// and removes it; nil means success. Set with FailNext.
 	Fail map[string][]error
-	// Truncated makes ScaleTeams and Slots report Truncated: true.
+	// Truncated makes every list report Truncated: true.
 	Truncated bool
 	// History, when set, is what ScaleTeamHistory serves: raw objects in the
 	// intra's format, through the harvest's lenient decoder, so a test can
@@ -240,6 +241,23 @@ func (f *Fixture) Slots(ctx context.Context, from, to time.Time) (List[Slot], er
 	return List[Slot]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
 }
 
+// Locations returns the fixture's Sessions with from <= begin_at < to,
+// sorted, the way /v2/users/{id}/locations answers.
+func (f *Fixture) Locations(ctx context.Context, userID int64, from, to time.Time) (List[Location], error) {
+	if err := f.record("Locations", userID, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339)); err != nil {
+		return List[Location]{}, err
+	}
+	var out []Location
+	for _, l := range f.Sessions {
+		if l.BeginAt.Before(from) || !l.BeginAt.Before(to) {
+			continue
+		}
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
+	return List[Location]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
+}
+
 // Project answers from Projects or fails like the intra does for an unknown
 // id (404 → KindPermanent).
 func (f *Fixture) Project(ctx context.Context, id int64) (Project, error) {
@@ -273,6 +291,13 @@ func (f *Fixture) Shift(d time.Duration) {
 	for i := range f.Chunks {
 		f.Chunks[i].BeginAt = f.Chunks[i].BeginAt.Add(d)
 		f.Chunks[i].EndAt = f.Chunks[i].EndAt.Add(d)
+	}
+	for i := range f.Sessions {
+		f.Sessions[i].BeginAt = f.Sessions[i].BeginAt.Add(d)
+		if f.Sessions[i].EndAt != nil {
+			t := f.Sessions[i].EndAt.Add(d)
+			f.Sessions[i].EndAt = &t
+		}
 	}
 }
 

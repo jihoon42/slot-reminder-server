@@ -64,13 +64,13 @@ func Run(ctx context.Context, cfg *config.Config, pool *store.Pool, d Deps) erro
 			return
 		}
 		engine := syncer.New(pool, d.Client, d.Cipher, syncer.Options{
-			SlotHorizonDays: cfg.Sync.SlotHorizonDays, Notifier: notify.NewHook(nil),
+			SlotHorizonDays: cfg.Sync.SlotHorizonDays, Logtime: cfg.Logtime.Enabled, Notifier: notify.NewHook(nil),
 		})
 		sched := syncer.NewScheduler(pool, engine, d.Client.Limiter(), syncer.SchedulerOptions{
 			Tick: cfg.Sync.Tick, Lease: cfg.Sync.Lease, Concurrency: cfg.Sync.Concurrency,
 		})
 		slog.Info("worker started", "tick", cfg.Sync.Tick, "lease", cfg.Sync.Lease, "concurrency", cfg.Sync.Concurrency,
-			"slot_horizon_days", cfg.Sync.SlotHorizonDays)
+			"slot_horizon_days", cfg.Sync.SlotHorizonDays, "logtime", cfg.Logtime.Enabled)
 		if err := sched.Run(ctx); err != nil {
 			errCh <- fmt.Errorf("scheduler: %w", err)
 		}

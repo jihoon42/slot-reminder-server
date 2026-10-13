@@ -22,7 +22,7 @@ func runSeedDemo(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	slog.Info("demo account seeded", "user_id", demo.UserID, "login", demo.Login, "timetables", s.Timetables, "items", s.Items,
-		"events", s.Events, "evaluations", s.Evaluations, "slot_chunks", s.Slots, "notifications", s.Notifications)
+		"events", s.Events, "evaluations", s.Evaluations, "slot_chunks", s.Slots, "notifications", s.Notifications, "logtime_days", s.LogtimeDays)
 	if cfg.Demo.Enabled {
 		slog.Info("demo login is open: POST /v1/auth/demo with DEMO_CODE")
 	} else {

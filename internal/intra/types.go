@@ -178,9 +178,9 @@ type Slot struct {
 // List is a paginated result. Truncated means the intra had more items than
 // the page cap allowed; callers must not treat the list as complete then
 // (the sync skips its "vanished" pass, architecture.md §5.2 step 4).
-// Skipped counts objects a lenient decoder left out: only the harvest's
-// (ScaleTeamHistory) does that, the other decoders fail on the first bad
-// object instead.
+// Skipped counts objects a lenient decoder left out: the harvest's
+// (ScaleTeamHistory) and the locations' (Locations) do that, the other
+// decoders fail on the first bad object instead.
 type List[T any] struct {
 	Items     []T
 	Total     int // X-Total when the intra sent it, else the number of objects read
@@ -194,6 +194,19 @@ type List[T any] struct {
 type ScalePair struct {
 	ScaleID   int64
 	ProjectID int64
+}
+
+// Location is one session at a campus computer as /v2/users/{id}/locations
+// returns it (probe 2026-10-13): when it began, when it ended — nil while
+// the user is still logged in — and at which campus. The host (the seat)
+// is in the response and is dropped here on purpose: the server keeps
+// daily totals of logged-in time, never whereabouts (privacy policy §1).
+type Location struct {
+	ID       int64
+	BeginAt  time.Time
+	EndAt    *time.Time
+	CampusID int64
+	Primary  bool
 }
 
 // ---------------------------------------------------------------- wire types
@@ -461,6 +474,29 @@ func decodeScalePairs(items []json.RawMessage) (pairs []ScalePair, skipped int) 
 		pairs = append(pairs, ScalePair{ScaleID: w.Scale.ID, ProjectID: w.Team.ProjectID})
 	}
 	return pairs, skipped
+}
+
+// decodeLocations is lenient like the harvest's decoder: a session needs an
+// id and a begin_at, and an end_at that is not before it; one that lacks
+// them, or does not decode, is skipped and counted, never fatal. A day's
+// total must not hang on one odd object among a month of them. end_at null
+// is a session still open and is kept as such.
+func decodeLocations(items []json.RawMessage) (out []Location, skipped int) {
+	for _, raw := range items {
+		var w struct {
+			ID       int64      `json:"id"`
+			BeginAt  *time.Time `json:"begin_at"`
+			EndAt    *time.Time `json:"end_at"`
+			CampusID int64      `json:"campus_id"`
+			Primary  bool       `json:"primary"`
+		}
+		if err := json.Unmarshal(raw, &w); err != nil || w.ID == 0 || w.BeginAt == nil || (w.EndAt != nil && w.EndAt.Before(*w.BeginAt)) {
+			skipped++
+			continue
+		}
+		out = append(out, Location{ID: w.ID, BeginAt: *w.BeginAt, EndAt: w.EndAt, CampusID: w.CampusID, Primary: w.Primary})
+	}
+	return out, skipped
 }
 
 func decodeSlot(raw json.RawMessage) (Slot, error) {

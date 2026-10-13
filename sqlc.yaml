@@ -11,6 +11,8 @@ sql:
         emit_json_tags: true
         emit_empty_slices: true
         emit_pointers_for_null_types: true
+        rename:
+          campuse: "Campus" # sqlc singularises the table name to "campuse" before this map applies
         overrides:
           - db_type: "timestamptz"
             go_type: "time.Time"

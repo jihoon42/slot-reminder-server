@@ -1,7 +1,8 @@
 // Package demo seeds the App Store review account (docs/architecture.md
 // §5.7): a synthetic 42 user with a school timetable, personal events,
-// evaluations in both roles, open and booked slots, and the notifications
-// those produce through the same planner a real sync uses. Every id it
+// evaluations in both roles, open and booked slots, a month of logtime,
+// and the notifications those produce through the same planner a real
+// sync uses. Every id it
 // writes is negative and every instant is relative to the run, so
 // "tomorrow 14:00" is tomorrow whenever a reviewer looks.
 package demo
@@ -43,7 +44,7 @@ type Options struct {
 
 // Summary is what one run wrote.
 type Summary struct {
-	Timetables, Items, Events, Evaluations, Slots, Notifications int
+	Timetables, Items, Events, Evaluations, Slots, Notifications, LogtimeDays int
 }
 
 // Seed writes the demo account and its data in one transaction. Running it
@@ -134,7 +135,7 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	// -- out with the previous run (slots before the evaluations they point at)
 	for name, del := range map[string]func(context.Context, int64) error{
 		"timetables": q.DeleteDemoTimetables, "events": q.DeleteDemoPersonalEvents,
-		"slots": q.DeleteDemoSlots, "notifications": q.DeleteDemoNotifications,
+		"slots": q.DeleteDemoSlots, "notifications": q.DeleteDemoNotifications, "logtime": q.DeleteDemoLogtimeDays,
 	} {
 		if err := del(ctx, UserID); err != nil {
 			return s, fmt.Errorf("demo: clear %s: %w", name, err)
@@ -272,6 +273,33 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	); err != nil {
 		return s, err
 	}
+
+	// -- logtime: the month so far, as the mirror would hold it (a real
+	// account's comes from the intra, data-model.md §5 step E): weekdays
+	// five to seven hours, Saturdays three, Sundays none, and today's a
+	// morning's worth. The API shows it with the campus baseline.
+	var days []time.Time
+	var seconds []int32
+	for d := 1 - today.Day(); d <= 0; d++ {
+		var h float64
+		switch wd := day(d, 0, 0).Weekday(); {
+		case wd == time.Sunday:
+			continue
+		case wd == time.Saturday:
+			h = 3
+		default:
+			h = 5 + float64(int(wd)%3) // 5, 6, 7
+		}
+		if d == 0 {
+			h = 2.5
+		}
+		days = append(days, date(d))
+		seconds = append(seconds, int32(h*3600))
+	}
+	if err := q.InsertLogtimeDays(ctx, dbgen.InsertLogtimeDaysParams{UserID: UserID, Days: days, Seconds: seconds}); err != nil {
+		return s, fmt.Errorf("demo: logtime: %w", err)
+	}
+	s.LogtimeDays = len(days)
 
 	// -- notifications, through the planner a real sync would run: the
 	// "evaluation scheduled" and "cancelled" notices go out at once, the

@@ -84,6 +84,9 @@ func (u unauthorizedSource) ScaleTeamHistory(context.Context, int64) (intra.List
 func (u unauthorizedSource) Slots(context.Context, time.Time, time.Time) (intra.List[intra.Slot], error) {
 	return intra.List[intra.Slot]{}, u.err()
 }
+func (u unauthorizedSource) Locations(context.Context, int64, time.Time, time.Time) (intra.List[intra.Location], error) {
+	return intra.List[intra.Location]{}, u.err()
+}
 func (u unauthorizedSource) Project(context.Context, int64) (intra.Project, error) {
 	return intra.Project{}, u.err()
 }

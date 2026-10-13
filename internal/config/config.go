@@ -66,6 +66,17 @@ type Config struct {
 		Enabled bool
 		Code    string
 	}
+
+	// Logtime is the logtime mirror behind the home tab (data-model.md §5
+	// step E): off by default; the sync reads /v2/users/:id/locations only
+	// when Enabled. Baselines are the reference marks the API shows next to
+	// a month's total, per 42 campus id, with Default for campuses not
+	// listed (LOGTIME_BASELINES="69:40/80,*:40/80").
+	Logtime struct {
+		Enabled   bool
+		Baselines map[int32][]int
+		Default   []int
+	}
 }
 
 // Load reads the process environment.
@@ -186,6 +197,15 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	c.Demo.Code = get("DEMO_CODE")
 	if c.Demo.Enabled && len(c.Demo.Code) < 8 {
 		fail("DEMO_CODE must be at least 8 characters when DEMO_ENABLED=true")
+	}
+
+	if c.Logtime.Enabled, err = parseBool(get, "LOGTIME_ENABLED", false); err != nil {
+		fail("%v", err)
+	}
+	if v := get("LOGTIME_BASELINES"); v != "" {
+		if c.Logtime.Baselines, c.Logtime.Default, err = parseBaselines(v); err != nil {
+			fail("LOGTIME_BASELINES: %v", err)
+		}
 	}
 
 	if len(errs) > 0 {
@@ -335,6 +355,54 @@ func parseTokenKeys(v string) (map[uint8][]byte, error) {
 		return nil, errors.New("no keys")
 	}
 	return keys, nil
+}
+
+// parseBaselines parses "<campus id>:<hours>[/<hours>...][,...]", where the
+// campus id may be "*" for every campus not listed. Hours are positive
+// integers in ascending order (40/80: the first mark, then the next).
+func parseBaselines(v string) (byCampus map[int32][]int, def []int, err error) {
+	byCampus = map[int32][]int{}
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		campus, marks, ok := strings.Cut(part, ":")
+		if !ok {
+			return nil, nil, fmt.Errorf("entry %q must look like <campus id>:<hours>/<hours>", part)
+		}
+		var hours []int
+		for _, h := range strings.Split(marks, "/") {
+			n, err := strconv.Atoi(strings.TrimSpace(h))
+			if err != nil || n <= 0 {
+				return nil, nil, fmt.Errorf("entry %q: hours must be positive integers", part)
+			}
+			if len(hours) > 0 && n <= hours[len(hours)-1] {
+				return nil, nil, fmt.Errorf("entry %q: hours must be ascending", part)
+			}
+			hours = append(hours, n)
+		}
+		campus = strings.TrimSpace(campus)
+		if campus == "*" {
+			if def != nil {
+				return nil, nil, errors.New(`"*" listed twice`)
+			}
+			def = hours
+			continue
+		}
+		id, err := strconv.Atoi(campus)
+		if err != nil || id <= 0 {
+			return nil, nil, fmt.Errorf("entry %q: campus id must be a positive integer or *", part)
+		}
+		if _, dup := byCampus[int32(id)]; dup {
+			return nil, nil, fmt.Errorf("campus %d listed twice", id)
+		}
+		byCampus[int32(id)] = hours
+	}
+	if len(byCampus) == 0 && def == nil {
+		return nil, nil, errors.New("no entries")
+	}
+	return byCampus, def, nil
 }
 
 // readPathOrBase64 loads a secret that is given either as a file path or

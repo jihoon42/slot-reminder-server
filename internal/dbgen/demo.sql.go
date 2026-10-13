@@ -31,6 +31,15 @@ func (q *Queries) DeleteDemoEvaluations(ctx context.Context) error {
 	return err
 }
 
+const deleteDemoLogtimeDays = `-- name: DeleteDemoLogtimeDays :exec
+DELETE FROM logtime_days WHERE user_id = $1 AND user_id < 0
+`
+
+func (q *Queries) DeleteDemoLogtimeDays(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteDemoLogtimeDays, userID)
+	return err
+}
+
 const deleteDemoNotifications = `-- name: DeleteDemoNotifications :exec
 DELETE FROM notifications WHERE user_id = $1 AND user_id < 0
 `

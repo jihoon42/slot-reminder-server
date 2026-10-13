@@ -35,6 +35,23 @@ SELECT pg_temp.expect_fail($q$UPDATE notification_settings SET eval_reminder_lea
 SELECT pg_temp.expect_fail($q$UPDATE notification_settings SET quiet_hours_start_minute = 1380 WHERE user_id = 100001$q$, '23514'); -- end missing
 UPDATE notification_settings SET quiet_hours_start_minute = 1380, quiet_hours_end_minute = 480 WHERE user_id = 100001;
 
+-- ---------- logtime mirror (migration 00009) ----------
+INSERT INTO campuses (id, name, time_zone, language) VALUES (69, 'Gyeongsan', 'Asia/Seoul', 'ko');
+INSERT INTO logtime_days (user_id, day, seconds) VALUES (100001, '2026-09-13', 10800), (100001, '2026-09-14', 7200);
+SELECT pg_temp.expect_fail($q$INSERT INTO logtime_days (user_id, day, seconds) VALUES (100001, '2026-09-15', -1)$q$, '23514');   -- negative total
+SELECT pg_temp.expect_fail($q$INSERT INTO logtime_days (user_id, day, seconds) VALUES (100001, '2026-09-13', 1)$q$, '23505');    -- one row per day
+SELECT pg_temp.expect_fail($q$INSERT INTO logtime_days (user_id, day, seconds) VALUES (100003, '2026-09-13', 1)$q$, '23503');    -- not an app user
+INSERT INTO logtime_days (user_id, day, seconds)
+SELECT 100001, unnest('{2026-09-13,2026-09-15}'::date[]), unnest('{3600,600}'::int[])
+ON CONFLICT (user_id, day) DO UPDATE SET seconds = EXCLUDED.seconds;
+DO $$
+DECLARE n int;
+BEGIN
+    SELECT sum(seconds) INTO n FROM logtime_days WHERE user_id = 100001 AND day >= '2026-09-01' AND day < '2026-10-01';
+    ASSERT n = 3600 + 7200 + 600, format('month total %s', n);
+    RAISE NOTICE 'ok   logtime days rewrite in place';
+END $$;
+
 INSERT INTO devices (user_id, install_id, platform, push_token, push_env)
     VALUES (100001, '11111111-1111-1111-1111-111111111111', 'ios', 'tok-ios-1', 'sandbox');
 SELECT pg_temp.expect_fail($q$INSERT INTO devices (user_id, install_id, platform, push_token, push_env)
@@ -267,6 +284,8 @@ BEGIN
     SELECT count(*) INTO n FROM notifications WHERE user_id = 100001;      ASSERT n = 0, 'notifications not cascaded';
     SELECT count(*) INTO n FROM devices WHERE user_id = 100001;            ASSERT n = 0, 'devices not cascaded';
     SELECT count(*) INTO n FROM sync_states WHERE user_id = 100001;        ASSERT n = 0, 'sync_states not cascaded';
+    SELECT count(*) INTO n FROM logtime_days WHERE user_id = 100001;       ASSERT n = 0, 'logtime_days not cascaded';
+    SELECT count(*) INTO n FROM campuses WHERE id = 69;                    ASSERT n = 1, 'campus row must survive';
     SELECT count(*) INTO n FROM evaluations;                               ASSERT n = 3, 'shared evaluations must survive';
     SELECT count(*) INTO n FROM evaluation_participants;                   ASSERT n = 6, 'participants must survive';
     SELECT count(*) INTO n FROM intra_users WHERE id = 100001;             ASSERT n = 1, 'intra_users row must survive';

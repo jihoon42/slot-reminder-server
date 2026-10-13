@@ -68,6 +68,13 @@ type Source interface {
 	// parameters the intra returns the user's whole history (860 chunks in the
 	// probe).
 	Slots(ctx context.Context, from, to time.Time) (List[Slot], error)
+	// Locations is GET /v2/users/{userID}/locations?range[begin_at]=from,to:
+	// the user's sessions at campus computers that began inside the range,
+	// through a lenient decoder (Skipped). The sync reads the current
+	// campus month of them for the logtime mirror (data-model.md §5 step E).
+	// /v2/users/{id}/locations_stats would give the totals directly but is
+	// 403 for a student token (probe 2026-10-13).
+	Locations(ctx context.Context, userID int64, from, to time.Time) (List[Location], error)
 	// Project is GET /v2/projects/{id}.
 	Project(ctx context.Context, id int64) (Project, error)
 }
@@ -196,6 +203,16 @@ func (u *userSource) Slots(ctx context.Context, from, to time.Time) (List[Slot],
 		return List[Slot]{}, &Error{Kind: KindPermanent, Op: "GET " + path, Err: err}
 	}
 	return List[Slot]{Items: slots, Total: total, Truncated: truncated}, nil
+}
+
+func (u *userSource) Locations(ctx context.Context, userID int64, from, to time.Time) (List[Location], error) {
+	path := "/v2/users/" + strconv.FormatInt(userID, 10) + "/locations"
+	items, total, truncated, err := u.c.getPages(ctx, u.token, path, url.Values{"range[begin_at]": {rangeParam(from, to)}})
+	if err != nil {
+		return List[Location]{}, err
+	}
+	locations, skipped := decodeLocations(items)
+	return List[Location]{Items: locations, Total: total, Truncated: truncated, Skipped: skipped}, nil
 }
 
 func (u *userSource) Project(ctx context.Context, id int64) (Project, error) {
