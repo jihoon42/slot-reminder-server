@@ -42,7 +42,7 @@ Go는 1.26 계열의 최신 패치(CI `go-version: 1.26.x`, Dockerfile `golang:1
 
 ## 42 없이 돌리기
 
-`tools/fake-intra` 는 익명화 픽스처(`internal/intra/testdata`)를 42 의 URL·페이지네이션·레이트리밋 헤더 모양으로 서빙하고, OAuth 는 누가 와도 승인한다. 시각은 픽스처의 가장 늦은 평가가 이틀 뒤, 가장 늦은 슬롯이 하루 뒤가 되도록 옮긴다.
+`tools/fake-intra` 는 익명화 픽스처(`internal/intra/testdata`)를 42 의 URL·페이지네이션·레이트리밋 헤더 모양으로 서빙하고, OAuth 는 누가 와도 승인한다. 시각은 픽스처의 가장 늦은 평가가 이틀 뒤, 가장 늦은 슬롯이 하루 뒤가 되도록 옮긴다. `/v2/users/:id/locations`(로그타임 미러의 원천)는 캡처가 없어 최근 45일 치 세션을 그 자리에서 만들어 준다(오늘 진행 중인 세션은 `end_at: null`). `LOGTIME_ENABLED=true` 로 서버를 띄우면 동기화 로그의 `logtime_call=true` 와 `GET /v1/me/logtime` 에서 확인할 수 있고, `-locations-status 502` 로 띄우면 그 읽기가 실패해도 동기화가 정상 마감되는 것을 본다.
 
 ```sh
 go run ./tools/fake-intra                                   # :8484
@@ -96,6 +96,6 @@ DB 가 필요한 테스트(`TEST_DATABASE_URL`)는 VM 에서는 건너뛰고, CI
 ## 상태
 
 - 데이터 모델·아키텍처·API 스펙: v0.1. 42 API 가정은 프로브로 확인 완료(3차 2026-10-08: 예정 평가는 `me/scale_teams`에만, 완료 평가는 `users/:id/scale_teams`에만 온다 — 동기화 호출 순서를 그에 맞췄다; 남은 것은 피평가자 쪽 corrector 가시성과 예약 이동).
-- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). §13-7 완료: `schedule` 병합·충돌 + 아젠다·평가·슬롯 창·동기화 상태·시간표(칸 겹침은 DB 제약 → 409 `overlap`, 한 트랜잭션)·일정 API, DB 통합 테스트와 가짜 42 e2e로 확인. §13-8 완료: `ics` 렌더러 + 피드 API 4개(API 35/35), `seed-demo`(음수 id, 실행 시점 상대, 재실행 가능), 워커의 하루 1회 정리 작업(`cleanup`). 다음은 architecture.md §13 의 9번(배포) — `docs/handover.md` 체크리스트.
+- 서버 코드: 골격, `intra`(architecture.md §6), `auth` + `/auth/*`·`/me` API(§5.1), `syncer` 엔진 + 스케줄러(§5.2, §7), `notify` 계획·훅·디스패처 + APNs·FCM 어댑터 + 기기·알림 설정·알림 이력 API(§5.3, §5.4). Go 1.26 + vendor 로 빌드·vet·테스트, 실제 PostgreSQL 에서 로그인·세션·계정 삭제·동기화 시나리오·알림 계획(충돌, 취소→되살림)·전송(기기별 기록, 토큰 무효화, 재시도, 최종 실패) 통합 테스트 통과, 가짜 APNs/FCM 게이트웨이로 어댑터 검증, 가짜 42(`tools/fake-intra`)로 로그인→동기화→알림 행→이력 API까지 손으로 확인. 실제 42 계정으로 동기화 확인(슬롯 16청크 미러). §13-7 완료: `schedule` 병합·충돌 + 아젠다·평가·슬롯 창·동기화 상태·시간표(칸 겹침은 DB 제약 → 409 `overlap`, 한 트랜잭션)·일정 API, DB 통합 테스트와 가짜 42 e2e로 확인. §13-8 완료: `ics` 렌더러 + 피드 API 4개(API 35/35), `seed-demo`(음수 id, 실행 시점 상대, 재실행 가능), 워커의 하루 1회 정리 작업(`cleanup`). 다음은 architecture.md §13 의 9번(배포) — `docs/handover.md` 체크리스트. 2026-10-13(§13-10): 로그타임 미러(동기화 단계 E, `logtime_days`·`campuses`, `LOGTIME_ENABLED`로 켬)와 `GET /me/logtime`(API 36/36).
 - 배포: VM + Docker Compose로 결정, `Dockerfile`·CI 이미지·`deploy/`·`docs/deploy.md` 준비, 로컬에서 스택 기동과 백업·복구 연습 완료. 남은 것은 VM·도메인을 만들고 첫 배포(`docs/handover.md` §7).
 - 미결: 실제 캘린더 앱에서의 ICS 구독 확인은 공개 URL이 생긴 뒤.

@@ -255,3 +255,16 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose 
 | `sync` 경보 | `docker compose logs --since 30m app \| grep '"msg":"sync'`(운영 로그는 JSON); 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상 |
 | 메모리 부족 | `docker stats`; 상한은 compose에 있다. 스왑이 잡혀 있는지 `free -m` |
 | 이미지 pull 실패 | `docker login ghcr.io` 다시(토큰 만료), 패키지가 private인지 |
+
+## 11. 로그타임 미러 (iOS 1.1 홈 탭, 2026-10-13)
+
+기본은 꺼져 있다(`LOGTIME_ENABLED` 없음 = `false`). 켜면 워커가 사용자마다 한 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) `/v2/users/:id/locations`를 읽어 날짜별 합계만 저장하고, `GET /v1/me/logtime`이 그것을 돌려준다(`architecture.md` §5.2 2-E, §5.5). 42 호출 예산에 미치는 영향은 `data-model.md` §5 예산 문단(60분 간격 사용자 기준 2 → 3 호출/h).
+
+```sh
+nano .env                     # LOGTIME_ENABLED=true, LOGTIME_BASELINES=69:40/80,*:40/80  (경산 40h/80h; * 는 나머지 캠퍼스)
+docker compose up -d app
+docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logtime":true
+docker compose logs --since 1h app | grep '"msg":"sync"' | tail -3      # logtime_call=true 가 사용자당 시간에 한 번
+```
+
+끄기는 `LOGTIME_ENABLED=false`(또는 줄 삭제) 뒤 `docker compose up -d app`. 저장된 합계는 남지만 API는 `enabled: false`에 빈 달을 돌려준다. 켜기 전에 `/privacy`의 시행일을 올리고(처리방침 10항의 7일 공지) 확인 절차는 `handover.md` §7 "logtime-mirror 배포 뒤 확인".

@@ -14,13 +14,13 @@
 | 2 | 골격: config, store, migrate, /healthz, CI | 완료 |
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
-| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
+| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-13: 로그타임 미러 단계 E + `GET /me/logtime`(`logtime-mirror`, 마이그레이션 9, 기본 꺼짐). **배포·켜기·확인 대기**(§6-16). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤. 2026-10-11 `release-prep`(App Store 제출용): 데모 `DELETE /me`는 재시드, 정리 작업에 고아 평가·프로필 삭제, `/privacy`·`/support` 임베드 서빙 — **배포·확인 대기**(§6-15) |
 | 9 | 배포: Azure VM + Docker Compose(`deploy/`, `docs/deploy.md`), 이미지는 GHCR | **운영 중**(2026-09-15 첫 배포: `https://api.slotremind.com`, 이미지 `sha-985243d`, 인증서·워커·백업·경보 cron 확인). 남은 것은 §7의 로그인 왕복 확인과 맥 쪽 주간 백업 cron |
 
-API 35개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다).
+API 36개가 전부 구현됐다(`internal/api/unimplemented.go`는 없어졌다; 36번째는 2026-10-13의 `GET /me/logtime`).
 
 ## 3. 무엇이 어떻게 검증됐나
 
@@ -97,6 +97,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 14. **알림 문구가 계획 시점에 굳고, 지운 슬롯에 리마인더가 왔다**(2026-10-11 실기기, 브랜치 `fix-notify-render`): (1) 전날 동기화가 만든 "내일 14:00"이 당일 15분 전에 그대로 나갔고, 계획 때 숨겨져 있던 팀이 그 뒤 보이게 됐는데도 "미공개 팀"으로 나갔다 — 제목·본문을 생성 시점에만 렌더링했기 때문. (2) 인트라에서 지운 슬롯 창에 리마인더가 왔다 — 평가에는 `CancelPendingForEvaluation`이 있지만 창 행을 취소하는 길이 없었다. (3) `slot_reminder` 본문에서 "못 갈 시간에 열어 둔 슬롯을 예약되기 전에 닫게 한다"(roadmap §1)는 의도가 안 읽혔다. 고침: 디스패처가 **보내기 직전** 그때의 DB(평가 행·팀·상대 가시성·창 모양·사용자 시간대·언어)로 계획기와 같은 `renderer`(`notify/render.go`)로 제목·본문을 다시 만들어 행에 덮어쓰고 보낸다(`{when}`은 보내는 시각 기준; 종류별 규칙은 architecture §5.4 표, 코드는 `notify/refresh.go`). 주제가 사라진 행 — 취소·이동·종료된 평가, 닫힌 창, 비어 버린 요약, 사라진 겹침 — 은 보내지 않고 `cancelled`로 마감한다(로그 `"msg":"notify.cancelled"`, `reason`). 훅은 동기화 뒤 열린 창의 시작 시각 집합에 없는 대기 중 `slot_reminder`·창 `conflict`를 취소한다(`Plan`의 `Output.OpenWindows` → `Apply`의 `ListPendingWindowNotifications`·`CancelNotifications`; 로그 `notify: planned`의 `cancelled_windows`; data-model §6). 슬롯 리마인더 본문은 4개 언어 모두 "…클러스터에 못 가면 지금 닫아 주세요" 꼴로(제목은 그대로). `eval_cancelled`·`eval_rescheduled`만 계획 때 문구 그대로 나간다(사건 자체의 문구, 즉시 전송, 이전 시각은 미러에 없음). 스키마 변경 없음(마이그레이션 없음), dedupe_key 형식·at-least-once·collapse id·이력 API 모양 그대로. 일일 요약을 90분 전에야 만드는 규칙은 유지했다 — 이유가 신선도에서 "빈 날에 `cancelled` 행을 남기지 않기"로 바뀌었을 뿐(architecture §5.3). 머지 뒤 재배포 후 §7의 "fix-notify-render 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 15. **App Store 제출 준비**(2026-10-11, 브랜치 `release-prep`, 기준은 `../ios/docs/release.md` §6 — 거기 적힌 문장들이 이 변경에 기댄다): (1) 개인정보 처리방침·지원 페이지를 앱이 `/privacy`·`/support`로 서빙한다(`internal/api/site/`의 HTML을 임베드, GET·HEAD, `text/html; charset=utf-8`, `Cache-Control: public, max-age=3600`; 운영자 이름·연락 이메일을 채웠다). Caddy·compose는 손대지 않아 운영 반영은 `docker compose pull && up -d`로 끝나고 Caddy 설정 실수로 API가 내려갈 길이 없다. (2) 데모 계정의 `DELETE /me`는 삭제 대신 재시드 + **요청한 세션만** 폐기(`api.Deps.DemoReset` ← `demo.Seed`, architecture §5.7, 스펙 설명 갱신) — 전에는 사용자 행이 통째로 지워져 `seed-demo` 전까지 데모 로그인이 막혔다. (3) 정리 작업이 앱 사용자가 아무도 뒤에 없는 `evaluations`(참여자 전부 탈퇴 계정·동료뿐, 어느 사용자의 예약 청크·알림도 가리키지 않음)와 계정도 참여자도 아닌 `intra_users`를 지운다(동기화가 1시간 안에 만진 줄은 다음 날; architecture §10, data-model §3.1·§3.2; 마이그레이션 없음). (4) `deploy/fetch-backup.sh`가 맥 사본을 최근 8개만 남기고, 심사 기간에는 매일 KST 16:00(UTC 07:00)에 `seed-demo`를 돌리는 cron(deploy.md §8). (5) 사용자에게 보이는 이름은 Telecadeta — ICS 캘린더 이름(4개 언어)·PRODID·로그인 오류 페이지 제목(roadmap §6 결정). OpenAPI 제목·README·설계 문서 제목·CLI 도움말의 "42 Slot Reminder"는 개발자용이라 그대로. (6) `slot_reminder` 문구: ko 본문 "…있습니다", en 제목 "Your open slot starts in {lead}". 머지 뒤 재배포 후 §7의 "release-prep 배포 뒤 확인"을 돌리고 이 항목을 지운다. iOS 쪽 숙제: `../ios/docs/release.md` §0의 "서버 Caddy가 `server/deploy/site/`를 서빙"은 이제 "앱 바이너리가 서빙"으로 고친다(`deploy/site/`는 없어졌다).
+
+16. **로그타임 미러 + `GET /me/logtime`**(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009, iOS 1.1 홈 탭 "이번 달 공부 시간"의 서버 쪽; 설계는 data-model §3.2·§5 E·§9-16, architecture §5.2 2-E·§5.5·§8·§12): `/v2/users/:id/locations`의 세션을 캠퍼스 시간대(`campuses`, 로그인 때 적고 옛 계정은 동기화가 `/v2/me`로 한 번 채움) 자정에서 잘라 날짜별 합계만 `logtime_days`에 저장한다(자리·세션 시각은 저장 안 함, 처리방침 1절에 적음). 동기화의 새 단계 E는 `LOGTIME_ENABLED=true`일 때만, 마지막 시도로부터 1시간(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 부르고, 실패하면 경고 로그(`"msg":"sync: locations failed, logtime postponed"` 등)만 남기고 A·B·C로 정상 마감한다. API는 `GET /me/logtime?month=YYYY-MM`(날짜별 합계, 합계, `as_of`, `time_zone`, `baseline_hours`; 꺼진 서버는 `enabled: false`에 빈 달). 기준치는 `.env`의 `LOGTIME_BASELINES`(경산 `69:40/80`, `*`는 나머지). **열린 것**: (a) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터에서 `tools/intra-probe`를 다시 돌려 본다(어느 쪽이든 동작하게 짜 둠). (b) 날짜 기준·접속 중 처리·`primary=false` 세션은 배포 뒤 인트라 프로필의 로그타임 달력과 하루 단위로 대조해야 안다. (c) 개인정보 처리방침의 시행일은 아직 2026-10-12다. 처리방침 10항이 "시행 7일 전 공지"를 약속하므로 미러를 켜는 날짜를 정해 시행일을 올린다. 머지·재배포 뒤 §7의 "logtime-mirror 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
@@ -223,6 +225,36 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
   기대: 첫 실행 뒤 둘 다 0이거나, 0이 아니면 그 줄의 `last_seen_at`·`synced_at`이 한 시간 안(다음 날 실행에서 지워진다).
 - [ ] ICS: 구독 중인 캘린더 앱에서 피드 이름이 "Telecadeta"로 바뀌는지(다음 새로고침 뒤).
 - [ ] 맥: 다음 월요일 `~/Backups/slotreminder/fetch.log`에 `fetched …`, 사본이 8개를 넘는 주부터 `removed …`.
+
+### logtime-mirror 배포 뒤 확인 (2026-10-13, §6-16)
+
+마이그레이션 00009(`campuses`, `logtime_days`, `sync_states` 컬럼 셋)가 있다. 기본은 꺼져 있으므로 배포만으로는 아무것도 달라지지 않는다. 켜는 절차는 `docs/deploy.md` §11.
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`(`current version: 9`), `app: healthy`. 로그인·동기화·알림이 전과 같은지(`"msg":"sync"` 줄에 `logtime_call=false`).
+- [ ] 켜기: `.env`에 `LOGTIME_ENABLED=true`, `LOGTIME_BASELINES=69:40/80,*:40/80` → `docker compose up -d app` → 시작 로그 `worker started`에 `logtime=true`.
+- [ ] 첫 동기화 로그(운영 로그는 JSON):
+
+```sh
+docker compose logs --since 10m app | grep -E '"msg":"sync(: campus learned from /v2/me)?"'
+```
+
+  기대: 옛 계정은 `campus learned from /v2/me` 한 줄 뒤 `"msg":"sync"`에 `logtime_call=true`, `logtime_days`가 이달 날 수 안팎. 다음 동기화부터 한 시간 안에는 `logtime_call=false`. 경고 `locations failed, logtime postponed`가 반복되면 `err`를 본다(403이면 42 앱 스코프 문제).
+- [ ] API:
+
+```sh
+curl -s https://api.slotremind.com/v1/me/logtime -H 'authorization: Bearer <session_token>'   # 붙여넣을 때 토큰은 지운다
+```
+
+  기대: `enabled: true`, `time_zone: "Asia/Seoul"`, `as_of`가 방금, `baseline_hours: [40, 80]`, `days`가 이달 날짜별 초. 인트라 프로필의 로그타임 달력과 **날짜별로** 대조한다(허용 오차 몇 분; 오늘은 접속 중 세션만큼 차이). 하루 이상 어긋나는 날이 있으면 §6-16(b).
+- [ ] DB(VM, `~/slotreminder`에서; 출력에 다른 학생 로그인은 없다):
+
+```sh
+docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT (SELECT count(*) FROM campuses) AS campuses, (SELECT count(DISTINCT user_id) FROM logtime_days) AS users_with_logtime, (SELECT count(*) FROM sync_states WHERE logtime_synced_at IS NULL) AS unread"
+```
+
+  기대: `campuses` ≥ 1, `unread`는 한 시간 뒤 0.
+- [ ] 앱 포그라운드 경로: 앱(또는 `curl -X POST …/v1/me/sync`)으로 동기화를 청한 뒤 15분 안에 두 번째 요청을 보내도 `logtime_call`이 한 번만 서는지.
+- [ ] 개인정보 처리방침: `/privacy`에 접속 시간 항목이 보이고, 시행일을 올렸는지(§6-16(c)).
 
 ### 앱이 붙을 때
 
