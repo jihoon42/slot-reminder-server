@@ -21,8 +21,9 @@ UPDATE sync_states SET logtime_synced_at = sqlc.arg(as_of)::timestamptz WHERE us
 -- name: GetUserCampusZone :one
 -- The zone the user's days are cut in: the campus's when known, else the
 -- user's own. campus_known tells a missing campuses row (the sync then asks
--- /v2/me once) from a campus the intra gave no zone for.
-SELECT u.timezone AS user_timezone, iu.campus_id,
+-- /v2/me once) from a campus the intra gave no zone for. The login is what
+-- the pilot list (LOGTIME_PILOT_LOGINS) is matched against.
+SELECT iu.login, u.timezone AS user_timezone, iu.campus_id,
        (c.id IS NOT NULL)::boolean AS campus_known, c.time_zone AS campus_time_zone
 FROM users u
 JOIN intra_users iu ON iu.id = u.id

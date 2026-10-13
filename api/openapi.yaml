@@ -387,10 +387,11 @@ paths:
         are stored: not the seat and not when each session began or ended.
 
         `as_of` is the instant the totals count up to (a session still open is counted up to it); null until
-        the first read. `enabled` is false while the server runs without the logtime mirror (`LOGTIME_ENABLED`):
-        `days` is then empty, `total_seconds` 0 and `as_of` null, and the app should not show the feature.
-        `baseline_hours` are the campus's reference marks, ascending (for Gyeongsan 40 and 80), empty when
-        the server has none for the user's campus.
+        the first read. `enabled` is decided per account: the review (demo) account always (its month is seeded),
+        accounts the server lists as pilots, and everyone once the server's switch is on (`LOGTIME_ENABLED`);
+        for anyone else it is false, `days` is empty, `total_seconds` 0 and `as_of` null, and the app should not
+        show the feature. `baseline_hours` are the campus's monthly reference marks, ascending (Gyeongsan: 40 and
+        80), from a per-campus server setting; empty for a campus without one, since the marks differ by campus.
       parameters:
         - name: month
           in: query
@@ -1047,7 +1048,7 @@ components:
           description: IANA zone the days are cut in (the campus's; the user's own `timezone` when the campus is unknown)
         enabled:
           type: boolean
-          description: False while the server runs without the logtime mirror; the other fields are then empty
+          description: Whether the mirror is on for this account (review account, pilot, or everyone once switched on); the other fields are empty when false
         as_of:
           type: string
           format: date-time
@@ -1060,7 +1061,7 @@ components:
         total_seconds: { type: integer, description: Sum of `days` }
         baseline_hours:
           type: array
-          description: The campus's reference marks in hours, ascending (server setting); empty when there are none
+          description: The campus's monthly reference marks in hours, ascending (per-campus server setting); empty for a campus without one
           items: { type: integer }
 
     LogtimeDay:

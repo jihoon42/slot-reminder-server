@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,32 +15,41 @@ import (
 )
 
 // LogtimeConfig is the server side of GET /me/logtime (architecture.md §8):
-// whether the worker fills the logtime mirror at all (LOGTIME_ENABLED), and
-// the reference marks shown next to a month's total, in hours and
-// ascending, per 42 campus id with a default for the rest
+// for whom the worker fills the logtime mirror, and the reference marks
+// shown next to a month's total, in hours and ascending, per 42 campus id
 // (LOGTIME_BASELINES). Nothing about a campus is in the code.
 type LogtimeConfig struct {
-	Enabled         bool
-	Baselines       map[int32][]int
-	DefaultBaseline []int
+	Enabled     bool            // everyone (LOGTIME_ENABLED)
+	PilotLogins map[string]bool // these 42 logins whatever the switch (LOGTIME_PILOT_LOGINS, lower case)
+	Baselines   map[int32][]int
 }
 
-// baselineFor is the marks of a campus, or the default; never nil (the
-// wire shape is an array that may be empty).
+// enabledFor says whether the account gets the mirror: the review account
+// always (its month is seeded, not fetched from the intra, so the privacy
+// policy's effective date does not bear on it), pilot logins and, once the
+// switch is on, everyone. The sync makes the same choice for the two
+// kinds it serves (syncer.Options.Logtime, LogtimePilotLogins).
+func (c LogtimeConfig) enabledFor(isDemo bool, login string) bool {
+	return isDemo || c.Enabled || c.PilotLogins[strings.ToLower(login)]
+}
+
+// baselineFor is the marks of a campus; never nil (the wire shape is an
+// array), empty for a campus without marks. There is no default: the marks
+// are one campus's monthly rules and would be wrong on another.
 func (c LogtimeConfig) baselineFor(campusID *int32) []int {
 	if campusID != nil {
 		if hours, ok := c.Baselines[*campusID]; ok {
 			return append([]int{}, hours...)
 		}
 	}
-	return append([]int{}, c.DefaultBaseline...)
+	return []int{}
 }
 
 // GetLogtime serves one month of the logtime mirror (data-model.md §5 step
 // E): the daily totals the worker wrote, cut in the campus time zone, and
-// the instant they count up to. With the mirror off the month is empty and
-// says so (enabled: false) rather than 404, so the app can tell "not on
-// this server" from "not read yet" (as_of null).
+// the instant they count up to. For an account the mirror is not on for
+// the month is empty and says so (enabled: false) rather than 404, so the
+// app can tell "not for this account" from "not read yet" (as_of null).
 func (h *handlers) GetLogtime(ctx context.Context, req apigen.GetLogtimeRequestObject) (apigen.GetLogtimeResponseObject, error) {
 	p, _ := principalFrom(ctx)
 	q, err := h.queries()
@@ -65,9 +75,9 @@ func (h *handlers) GetLogtime(ctx context.Context, req apigen.GetLogtimeRequestO
 	}
 	next := first.AddDate(0, 1, 0)
 
-	out := apigen.LogtimeMonth{Month: first.Format("2006-01"), TimeZone: loc.String(), Enabled: h.logtime.Enabled,
+	out := apigen.LogtimeMonth{Month: first.Format("2006-01"), TimeZone: loc.String(), Enabled: h.logtime.enabledFor(p.IsDemo, zone.Login),
 		Days: []apigen.LogtimeDay{}, BaselineHours: h.logtime.baselineFor(zone.CampusID)}
-	if !h.logtime.Enabled {
+	if !out.Enabled {
 		return apigen.GetLogtime200JSONResponse(out), nil
 	}
 	rows, err := q.ListLogtimeDays(ctx, dbgen.ListLogtimeDaysParams{UserID: p.UserID, FromDay: first, ToDay: next})

@@ -54,6 +54,9 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM logtime_days WHERE user_id = $1`, UserID); n != s.LogtimeDays {
 		t.Errorf("logtime_days rows: %d, want %d", n, s.LogtimeDays)
 	}
+	if n := count(t, pool, `SELECT count(*) FROM campuses c JOIN intra_users iu ON iu.campus_id = c.id WHERE iu.id = $1 AND c.id = $2 AND c.time_zone = $3`, UserID, CampusID, DefaultTimezone); n != 1 {
+		t.Errorf("the demo account should sit on the synthetic campus %d in %s", CampusID, DefaultTimezone)
+	}
 	if n := count(t, pool, `SELECT count(*) FROM logtime_days WHERE user_id = $1 AND (day > $2::date OR extract(isodow FROM day) = 7 OR seconds <= 0)`, UserID,
 		time.Date(now.In(seoul).Year(), now.In(seoul).Month(), now.In(seoul).Day(), 0, 0, 0, 0, time.UTC)); n != 0 {
 		t.Errorf("logtime rows in the future, on a Sunday or empty: %d", n)

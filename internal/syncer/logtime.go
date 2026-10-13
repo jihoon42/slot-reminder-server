@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
@@ -48,11 +49,19 @@ type logtimeRead struct {
 	asOf        time.Time // the instant the totals count up to (sync_states.logtime_synced_at)
 }
 
-// readLogtime is step E up to the mirror write: the gate, the zone, the
-// read, the reduction. It returns nil, nil when there is nothing to write —
-// the gate was shut, or the read failed and was postponed with a warning.
-// The one failure that is the sync's is a token that died meanwhile.
+// readLogtime is step E up to the mirror write: who it is for, the gate,
+// the zone, the read, the reduction. It returns nil, nil when there is
+// nothing to write — the mirror is not on for this account, the gate was
+// shut, or the read failed and was postponed with a warning. The one
+// failure that is the sync's is a token that died meanwhile.
 func (e *Engine) readLogtime(ctx context.Context, userID int64, c *creds, r *Result, requested bool, now time.Time) (*logtimeRead, error) {
+	zone, err := e.q.GetUserCampusZone(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("campus zone: %w", err)
+	}
+	if !e.o.Logtime && !e.o.LogtimePilotLogins[strings.ToLower(zone.Login)] {
+		return nil, nil // on for the pilots only, and this account is not one
+	}
 	refresh := e.o.LogtimeRefresh
 	if requested {
 		refresh = e.o.LogtimeRefreshRequested
@@ -65,7 +74,7 @@ func (e *Engine) readLogtime(ctx context.Context, userID int64, c *creds, r *Res
 		return nil, nil // read within refresh; not again yet
 	}
 	r.LogtimeCall = true
-	loc, err := e.campusZone(ctx, userID, c, r)
+	loc, err := e.campusZone(ctx, userID, zone, c, r)
 	if errors.Is(err, ErrTokenInvalid) {
 		return nil, err
 	}
@@ -99,16 +108,12 @@ func (e *Engine) readLogtime(ctx context.Context, userID int64, c *creds, r *Res
 }
 
 // campusZone is the zone the user's days are cut in: the campus's
-// (campuses.time_zone through intra_users.campus_id). An account that
+// (campuses.time_zone through intra_users.campus_id, row). An account that
 // predates the campuses table has no row there: /v2/me is asked once and
 // the campuses written, as the login writes them. A campus the intra gave
 // no usable zone for falls back to the user's own timezone (the campus
 // zone at signup, unless the user changed it).
-func (e *Engine) campusZone(ctx context.Context, userID int64, c *creds, r *Result) (*time.Location, error) {
-	row, err := e.q.GetUserCampusZone(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("campus zone: %w", err)
-	}
+func (e *Engine) campusZone(ctx context.Context, userID int64, row dbgen.GetUserCampusZoneRow, c *creds, r *Result) (*time.Location, error) {
 	if !row.CampusKnown {
 		me, err := withRetry(ctx, e, userID, c, r, func(src intra.Source) (intra.Me, error) { return src.Me(ctx) })
 		if err != nil {

@@ -62,7 +62,7 @@ func (q *Queries) DeleteLogtimeDays(ctx context.Context, arg DeleteLogtimeDaysPa
 }
 
 const getUserCampusZone = `-- name: GetUserCampusZone :one
-SELECT u.timezone AS user_timezone, iu.campus_id,
+SELECT iu.login, u.timezone AS user_timezone, iu.campus_id,
        (c.id IS NOT NULL)::boolean AS campus_known, c.time_zone AS campus_time_zone
 FROM users u
 JOIN intra_users iu ON iu.id = u.id
@@ -71,6 +71,7 @@ WHERE u.id = $1
 `
 
 type GetUserCampusZoneRow struct {
+	Login          string  `json:"login"`
 	UserTimezone   string  `json:"user_timezone"`
 	CampusID       *int32  `json:"campus_id"`
 	CampusKnown    bool    `json:"campus_known"`
@@ -79,11 +80,13 @@ type GetUserCampusZoneRow struct {
 
 // The zone the user's days are cut in: the campus's when known, else the
 // user's own. campus_known tells a missing campuses row (the sync then asks
-// /v2/me once) from a campus the intra gave no zone for.
+// /v2/me once) from a campus the intra gave no zone for. The login is what
+// the pilot list (LOGTIME_PILOT_LOGINS) is matched against.
 func (q *Queries) GetUserCampusZone(ctx context.Context, userID int64) (GetUserCampusZoneRow, error) {
 	row := q.db.QueryRow(ctx, getUserCampusZone, userID)
 	var i GetUserCampusZoneRow
 	err := row.Scan(
+		&i.Login,
 		&i.UserTimezone,
 		&i.CampusID,
 		&i.CampusKnown,

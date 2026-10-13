@@ -5,25 +5,31 @@ import (
 	"testing"
 )
 
-// GET /me/logtime serves the month the worker mirrored, cut in the campus
-// zone, with the campus baseline; with the mirror off it says so and
-// serves nothing; the review account gets its seed as of now.
-func TestGetLogtime(t *testing.T) {
-	enabled := func(d *Deps) {
-		d.Logtime = LogtimeConfig{Enabled: true, Baselines: map[int32][]int{69: {40, 80}}, DefaultBaseline: []int{30}}
-	}
-	h, pool := newDBServerWith(t, enabled)
+func newLogtimeServer(t *testing.T, cfg LogtimeConfig) (http.Handler, func(stmt string)) {
+	t.Helper()
+	h, pool := newDBServerWith(t, func(d *Deps) { d.Logtime = cfg })
+	exec := func(stmt string) { mustExec(t, pool, stmt) }
 	for _, stmt := range []string{
-		`INSERT INTO campuses (id, name, time_zone, language) VALUES (69, 'Gyeongsan', 'Asia/Seoul', 'ko'), (7, 'Somewhere', 'Europe/Paris', 'fr')`,
+		`INSERT INTO campuses (id, name, time_zone, language) VALUES (69, 'Gyeongsan', 'Asia/Seoul', 'ko'), (7, 'Somewhere', 'Europe/Paris', 'fr'), (-1, 'Demo campus', 'Asia/Seoul', 'en')`,
 		`UPDATE intra_users SET campus_id = 69 WHERE id = 100001`,
 		`INSERT INTO sync_states (user_id, logtime_synced_at) VALUES (100001, '2026-09-15T00:00:00Z')`,
 		`INSERT INTO logtime_days (user_id, day, seconds) VALUES
 		    (100001, '2026-09-01', 3600), (100001, '2026-09-14', 7200), (100001, '2026-09-15', 1800),
 		    (100001, '2026-08-31', 100), (100001, '2026-10-01', 5),
 		    (100002, '2026-09-14', 999)`,
+		`INSERT INTO intra_users (id, login, campus_id) VALUES (-1, 'demo', -1)`,
+		`INSERT INTO users (id, is_demo, timezone) VALUES (-1, true, 'Asia/Seoul')`,
+		`INSERT INTO logtime_days (user_id, day, seconds) VALUES (-1, '2026-09-14', 4000)`,
 	} {
-		mustExec(t, pool, stmt)
+		exec(stmt)
 	}
+	return h, exec
+}
+
+// GET /me/logtime serves the month the worker mirrored, cut in the campus
+// zone, with the campus's marks; a month without rows is empty, not 404.
+func TestGetLogtimeMonth(t *testing.T) {
+	h, exec := newLogtimeServer(t, LogtimeConfig{Enabled: true, Baselines: map[int32][]int{69: {40, 80}, -1: {40, 80}}})
 
 	// The current month in the campus zone (testNow is 2026-09-15 09:00 KST).
 	rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, "")
@@ -69,48 +75,89 @@ func TestGetLogtime(t *testing.T) {
 	}
 
 	// The campus zone decides the days and the month; without a campus the
-	// user's own zone does, and the default baseline applies.
-	mustExec(t, pool, `UPDATE intra_users SET campus_id = 7 WHERE id = 100001`)
-	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, ""); rec.Code != 200 || body["time_zone"] != "Europe/Paris" || len(body["baseline_hours"].([]any)) != 1 {
+	// user's own zone does.
+	exec(`UPDATE intra_users SET campus_id = 7 WHERE id = 100001`)
+	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, ""); rec.Code != 200 || body["time_zone"] != "Europe/Paris" {
 		t.Errorf("paris campus: %d %v", rec.Code, body)
 	}
-	mustExec(t, pool, `UPDATE intra_users SET campus_id = NULL WHERE id = 100001`)
-	rec, body = request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, "")
-	if rec.Code != 200 || body["time_zone"] != "Asia/Seoul" || body["baseline_hours"].([]any)[0] != float64(30) {
+	exec(`UPDATE intra_users SET campus_id = NULL WHERE id = 100001`)
+	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, ""); rec.Code != 200 || body["time_zone"] != "Asia/Seoul" {
 		t.Errorf("no campus: %d %v", rec.Code, body)
 	}
-	mustExec(t, pool, `UPDATE intra_users SET campus_id = 8 WHERE id = 100001`) // a campus the table does not have
+	exec(`UPDATE intra_users SET campus_id = 8 WHERE id = 100001`) // a campus the table does not have
 	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, ""); rec.Code != 200 || body["time_zone"] != "Asia/Seoul" {
 		t.Errorf("unknown campus: %d %v", rec.Code, body)
 	}
 
-	// Never read yet: as_of null, the month empty.
-	mustExec(t, pool, `UPDATE sync_states SET logtime_synced_at = NULL WHERE user_id = 100001`)
-	mustExec(t, pool, `DELETE FROM logtime_days WHERE user_id = 100001`)
+	// Never read yet: as_of null, the month empty, still enabled.
+	exec(`UPDATE sync_states SET logtime_synced_at = NULL WHERE user_id = 100001`)
+	exec(`DELETE FROM logtime_days WHERE user_id = 100001`)
 	rec, body = request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, "")
 	if rec.Code != 200 || body["as_of"] != nil || body["enabled"] != true || len(body["days"].([]any)) != 0 || body["total_seconds"] != float64(0) {
 		t.Errorf("unread: %d %v", rec.Code, body)
 	}
+}
 
-	// The review account: its seed is as of now.
-	for _, stmt := range []string{
-		`INSERT INTO intra_users (id, login) VALUES (-1, 'demo')`,
-		`INSERT INTO users (id, is_demo, timezone) VALUES (-1, true, 'Asia/Seoul')`,
-		`INSERT INTO logtime_days (user_id, day, seconds) VALUES (-1, '2026-09-14', 4000)`,
+// The marks are one campus's monthly rules: a campus without an entry gets
+// none, whether it is known, unknown or missing; there is no default.
+func TestGetLogtimeBaselineIsPerCampusOnly(t *testing.T) {
+	h, exec := newLogtimeServer(t, LogtimeConfig{Enabled: true, Baselines: map[int32][]int{69: {40, 80}}})
+	for _, c := range []struct {
+		name  string
+		stmt  string
+		marks int
+	}{
+		{"listed campus", `UPDATE intra_users SET campus_id = 69 WHERE id = 100001`, 2},
+		{"known campus without marks", `UPDATE intra_users SET campus_id = 7 WHERE id = 100001`, 0},
+		{"campus the table does not have", `UPDATE intra_users SET campus_id = 8 WHERE id = 100001`, 0},
+		{"no campus", `UPDATE intra_users SET campus_id = NULL WHERE id = 100001`, 0},
 	} {
-		mustExec(t, pool, stmt)
+		exec(c.stmt)
+		rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, "")
+		if rec.Code != 200 || len(body["baseline_hours"].([]any)) != c.marks {
+			t.Errorf("%s: %d %v", c.name, rec.Code, body["baseline_hours"])
+		}
 	}
+	// The review account's synthetic campus is not listed here either.
+	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", demoToken, ""); rec.Code != 200 || len(body["baseline_hours"].([]any)) != 0 {
+		t.Errorf("demo without marks: %d %v", rec.Code, body["baseline_hours"])
+	}
+}
+
+// Whether the mirror is on is decided per account: the review account
+// always (its month is seeded), pilot logins whatever the switch, everyone
+// once the switch is on, and nobody else: those get enabled: false and an
+// empty month, whatever is stored.
+func TestGetLogtimeEnabledPerAccount(t *testing.T) {
+	// Switch off, user01 a pilot (the config is lower case; the login's
+	// case does not matter).
+	h, _ := newLogtimeServer(t, LogtimeConfig{Enabled: false, PilotLogins: map[string]bool{"user01": true}, Baselines: map[int32][]int{-1: {40, 80}}})
+	rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, "")
+	if rec.Code != 200 || body["enabled"] != true || body["total_seconds"] != float64(3600+7200+1800) || body["as_of"] != "2026-09-15T00:00:00Z" {
+		t.Errorf("pilot with the switch off: %d %v", rec.Code, body)
+	}
+	// The review account, with the switch off and not a pilot: its seed, as
+	// of now, with the marks of its synthetic campus.
 	rec, body = request(t, h, http.MethodGet, "/v1/me/logtime", demoToken, "")
-	if rec.Code != 200 || body["as_of"] != "2026-09-15T00:00:00Z" || body["total_seconds"] != float64(4000) || body["baseline_hours"].([]any)[0] != float64(30) {
-		t.Errorf("demo: %d %v", rec.Code, body)
+	if rec.Code != 200 || body["enabled"] != true || body["as_of"] != "2026-09-15T00:00:00Z" || body["total_seconds"] != float64(4000) ||
+		body["time_zone"] != "Asia/Seoul" || len(body["baseline_hours"].([]any)) != 2 {
+		t.Errorf("demo with the switch off: %d %v", rec.Code, body)
 	}
 
-	// With the mirror off the month is empty and says so, whatever is stored.
-	h, pool = newDBServer(t)
-	mustExec(t, pool, `INSERT INTO logtime_days (user_id, day, seconds) VALUES (100001, '2026-09-14', 7200)`)
+	// Switch off, user01 not a pilot: off for them, whatever is stored.
+	h, _ = newLogtimeServer(t, LogtimeConfig{Enabled: false, PilotLogins: map[string]bool{"someone-else": true}, Baselines: map[int32][]int{69: {40, 80}}})
 	rec, body = request(t, h, http.MethodGet, "/v1/me/logtime?month=2026-09", goodToken, "")
 	if rec.Code != 200 || body["enabled"] != false || body["as_of"] != nil || len(body["days"].([]any)) != 0 || body["total_seconds"] != float64(0) ||
-		body["month"] != "2026-09" || body["time_zone"] != "Asia/Seoul" || len(body["baseline_hours"].([]any)) != 0 {
-		t.Errorf("disabled: %d %v", rec.Code, body)
+		body["month"] != "2026-09" || body["time_zone"] != "Asia/Seoul" || len(body["baseline_hours"].([]any)) != 2 {
+		t.Errorf("not a pilot with the switch off: %d %v", rec.Code, body)
+	}
+	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", demoToken, ""); rec.Code != 200 || body["enabled"] != true || body["total_seconds"] != float64(4000) {
+		t.Errorf("demo is on regardless: %d %v", rec.Code, body)
+	}
+
+	// Switch on: everyone.
+	h, _ = newLogtimeServer(t, LogtimeConfig{Enabled: true})
+	if rec, body := request(t, h, http.MethodGet, "/v1/me/logtime", goodToken, ""); rec.Code != 200 || body["enabled"] != true || body["total_seconds"] != float64(3600+7200+1800) {
+		t.Errorf("switch on: %d %v", rec.Code, body)
 	}
 }

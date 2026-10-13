@@ -29,6 +29,11 @@ const (
 	UserID int64 = -1
 	// Login of the demo account's intra_users row.
 	Login = "demo"
+	// CampusID is the review account's campus: a synthetic campuses row in
+	// Options.Timezone, so the logtime month is cut like a real campus's and
+	// LOGTIME_BASELINES can give it marks ("-1:40/80") without naming a real
+	// campus in the code.
+	CampusID int32 = -1
 
 	DefaultTimezone = "Asia/Seoul"
 	DefaultLocale   = "en"
@@ -88,7 +93,7 @@ func Seed(ctx context.Context, pool *store.Pool, o Options) (Summary, error) {
 // underscore, which a real 42 login never does, so a later sync cannot
 // collide with them on intra_users.login.
 var people = []dbgen.UpsertIntraUserParams{
-	{ID: UserID, Login: Login, DisplayName: ptr("Demo Student")},
+	{ID: UserID, Login: Login, DisplayName: ptr("Demo Student"), CampusID: ptr(CampusID)},
 	{ID: -2, Login: "demo_jane", DisplayName: ptr("Jane Doe")},
 	{ID: -3, Login: "demo_minsu", DisplayName: ptr("Minsu Kim")},
 	{ID: -4, Login: "demo_lea", DisplayName: ptr("Léa Martin")},
@@ -114,7 +119,10 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 		return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 	}
 
-	// -- the account
+	// -- the account and its campus
+	if err := q.UpsertCampus(ctx, dbgen.UpsertCampusParams{ID: CampusID, Name: "Demo campus", TimeZone: ptr(o.Timezone), Language: ptr(o.Locale)}); err != nil {
+		return s, fmt.Errorf("demo: campus: %w", err)
+	}
 	for _, p := range people {
 		if err := q.UpsertIntraUser(ctx, p); err != nil {
 			return s, fmt.Errorf("demo: intra user %d: %w", p.ID, err)

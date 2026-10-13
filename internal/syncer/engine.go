@@ -85,14 +85,15 @@ var ErrTokenInvalid = errors.New("syncer: intra token invalid, login required")
 
 // Options tunes the engine. Zero values take the defaults below.
 type Options struct {
-	SlotHorizonDays         int           // /v2/me/slots window: [now, now+days)
-	EvalLookBehind          time.Duration // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
-	RefreshLeeway           time.Duration // refresh when the access token expires within this
-	VanishMargin            time.Duration // evaluations beginning within this after the sync started are never cancelled
-	HarvestRetry            time.Duration // the history read (D) is not tried again within this of the previous attempt
-	Logtime                 bool          // read the month's locations for the logtime mirror (E; LOGTIME_ENABLED)
-	LogtimeRefresh          time.Duration // the locations are not read again within this of the previous read...
-	LogtimeRefreshRequested time.Duration // ...or within this once the app asked for a sync (POST /me/sync)
+	SlotHorizonDays         int             // /v2/me/slots window: [now, now+days)
+	EvalLookBehind          time.Duration   // /v2/users/{id}/scale_teams window: [now-this, now), asked only while an evaluation that began in it is unfilled
+	RefreshLeeway           time.Duration   // refresh when the access token expires within this
+	VanishMargin            time.Duration   // evaluations beginning within this after the sync started are never cancelled
+	HarvestRetry            time.Duration   // the history read (D) is not tried again within this of the previous attempt
+	Logtime                 bool            // read the month's locations for the logtime mirror (E) for everyone (LOGTIME_ENABLED)...
+	LogtimePilotLogins      map[string]bool // ...and for these 42 logins (lower case) whatever the switch (LOGTIME_PILOT_LOGINS)
+	LogtimeRefresh          time.Duration   // the locations are not read again within this of the previous read...
+	LogtimeRefreshRequested time.Duration   // ...or within this once the app asked for a sync (POST /me/sync)
 	Notifier                Notifier
 	Logger                  *slog.Logger
 }
@@ -271,11 +272,11 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 			return err
 		}
 	}
-	// E. The logtime mirror, when it is on and its refresh is due: the
-	// campus month's sessions reduced to daily totals (logtime.go). Like D,
-	// its failure is not the sync's.
+	// E. The logtime mirror, for the accounts it is on for, when its
+	// refresh is due: the campus month's sessions reduced to daily totals
+	// (logtime.go). Like D, its failure is not the sync's.
 	var logtime *logtimeRead
-	if e.o.Logtime {
+	if e.o.Logtime || len(e.o.LogtimePilotLogins) > 0 {
 		if logtime, err = e.readLogtime(ctx, userID, c, r, requested, now); err != nil {
 			return err
 		}

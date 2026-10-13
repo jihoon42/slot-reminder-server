@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,14 +70,17 @@ type Config struct {
 	}
 
 	// Logtime is the logtime mirror behind the home tab (data-model.md §5
-	// step E): off by default; the sync reads /v2/users/:id/locations only
-	// when Enabled. Baselines are the reference marks the API shows next to
-	// a month's total, per 42 campus id, with Default for campuses not
-	// listed (LOGTIME_BASELINES="69:40/80,*:40/80").
+	// step E). It is on per account: for everyone when Enabled
+	// (LOGTIME_ENABLED), and whatever the switch for the 42 logins in
+	// PilotLogins (LOGTIME_PILOT_LOGINS, lower case) and for the review
+	// account. Baselines are a campus's monthly reference marks the API
+	// shows next to the total, per 42 campus id (LOGTIME_BASELINES=
+	// "69:40/80": Gyeongsan's support thresholds); a campus not listed has
+	// none, since the marks differ by campus.
 	Logtime struct {
-		Enabled   bool
-		Baselines map[int32][]int
-		Default   []int
+		Enabled     bool
+		PilotLogins map[string]bool
+		Baselines   map[int32][]int
 	}
 }
 
@@ -202,8 +207,13 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	if c.Logtime.Enabled, err = parseBool(get, "LOGTIME_ENABLED", false); err != nil {
 		fail("%v", err)
 	}
+	if v := get("LOGTIME_PILOT_LOGINS"); v != "" {
+		if c.Logtime.PilotLogins, err = parseLogins(v); err != nil {
+			fail("LOGTIME_PILOT_LOGINS: %v", err)
+		}
+	}
 	if v := get("LOGTIME_BASELINES"); v != "" {
-		if c.Logtime.Baselines, c.Logtime.Default, err = parseBaselines(v); err != nil {
+		if c.Logtime.Baselines, err = parseBaselines(v); err != nil {
 			fail("LOGTIME_BASELINES: %v", err)
 		}
 	}
@@ -357,11 +367,37 @@ func parseTokenKeys(v string) (map[uint8][]byte, error) {
 	return keys, nil
 }
 
-// parseBaselines parses "<campus id>:<hours>[/<hours>...][,...]", where the
-// campus id may be "*" for every campus not listed. Hours are positive
-// integers in ascending order (40/80: the first mark, then the next).
-func parseBaselines(v string) (byCampus map[int32][]int, def []int, err error) {
-	byCampus = map[int32][]int{}
+// loginRe is the shape of a 42 login (letters, digits, and the odd
+// punctuation), enough to catch a stray space or a whole email address.
+var loginRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// parseLogins parses a comma-separated list of 42 logins into a lower-case
+// set.
+func parseLogins(v string) (map[string]bool, error) {
+	logins := map[string]bool{}
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if !loginRe.MatchString(part) {
+			return nil, fmt.Errorf("%q is not a 42 login", part)
+		}
+		logins[strings.ToLower(part)] = true
+	}
+	if len(logins) == 0 {
+		return nil, errors.New("no logins")
+	}
+	return logins, nil
+}
+
+// parseBaselines parses "<campus id>:<hours>[/<hours>...][,...]". Hours are
+// positive integers in ascending order (40/80: the first mark, then the
+// next). A campus id is a 42 campus id, or a negative one for a synthetic
+// campus (the review account's is -1). There is no wildcard: the marks are
+// one campus's rules, wrong for another.
+func parseBaselines(v string) (map[int32][]int, error) {
+	byCampus := map[int32][]int{}
 	for _, part := range strings.Split(v, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -369,40 +405,32 @@ func parseBaselines(v string) (byCampus map[int32][]int, def []int, err error) {
 		}
 		campus, marks, ok := strings.Cut(part, ":")
 		if !ok {
-			return nil, nil, fmt.Errorf("entry %q must look like <campus id>:<hours>/<hours>", part)
+			return nil, fmt.Errorf("entry %q must look like <campus id>:<hours>/<hours>", part)
 		}
 		var hours []int
 		for _, h := range strings.Split(marks, "/") {
 			n, err := strconv.Atoi(strings.TrimSpace(h))
 			if err != nil || n <= 0 {
-				return nil, nil, fmt.Errorf("entry %q: hours must be positive integers", part)
+				return nil, fmt.Errorf("entry %q: hours must be positive integers", part)
 			}
 			if len(hours) > 0 && n <= hours[len(hours)-1] {
-				return nil, nil, fmt.Errorf("entry %q: hours must be ascending", part)
+				return nil, fmt.Errorf("entry %q: hours must be ascending", part)
 			}
 			hours = append(hours, n)
 		}
-		campus = strings.TrimSpace(campus)
-		if campus == "*" {
-			if def != nil {
-				return nil, nil, errors.New(`"*" listed twice`)
-			}
-			def = hours
-			continue
-		}
-		id, err := strconv.Atoi(campus)
-		if err != nil || id <= 0 {
-			return nil, nil, fmt.Errorf("entry %q: campus id must be a positive integer or *", part)
+		id, err := strconv.Atoi(strings.TrimSpace(campus))
+		if err != nil || id == 0 || id < math.MinInt32 || id > math.MaxInt32 {
+			return nil, fmt.Errorf("entry %q: campus id must be a non-zero integer (no wildcard: the marks are one campus's)", part)
 		}
 		if _, dup := byCampus[int32(id)]; dup {
-			return nil, nil, fmt.Errorf("campus %d listed twice", id)
+			return nil, fmt.Errorf("campus %d listed twice", id)
 		}
 		byCampus[int32(id)] = hours
 	}
-	if len(byCampus) == 0 && def == nil {
-		return nil, nil, errors.New("no entries")
+	if len(byCampus) == 0 {
+		return nil, errors.New("no entries")
 	}
-	return byCampus, def, nil
+	return byCampus, nil
 }
 
 // readPathOrBase64 loads a secret that is given either as a file path or

@@ -538,13 +538,13 @@ type LogtimeMonth struct {
 	// AsOf The instant the totals count up to; null until the first read
 	AsOf *time.Time `json:"as_of"`
 
-	// BaselineHours The campus's reference marks in hours, ascending (server setting); empty when there are none
+	// BaselineHours The campus's monthly reference marks in hours, ascending (per-campus server setting); empty for a campus without one
 	BaselineHours []int `json:"baseline_hours"`
 
 	// Days Days with a total, ascending; days without one are left out (0)
 	Days []LogtimeDay `json:"days"`
 
-	// Enabled False while the server runs without the logtime mirror; the other fields are then empty
+	// Enabled Whether the mirror is on for this account (review account, pilot, or everyone once switched on); the other fields are empty when false
 	Enabled bool `json:"enabled"`
 
 	// Month Example: 2026-10

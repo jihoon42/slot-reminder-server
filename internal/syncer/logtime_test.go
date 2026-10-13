@@ -434,3 +434,45 @@ func TestTruncatedLocationsAreNotWritten(t *testing.T) {
 		t.Errorf("want a warning, got:\n%s", logs.String())
 	}
 }
+
+// With the switch off, the pilot logins (LOGTIME_PILOT_LOGINS) still get
+// the read; everyone else does not, and nothing of theirs is touched. The
+// login is matched in lower case.
+func TestLogtimePilotLoginsReadWithTheSwitchOff(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	fx := h.fake.fixture
+	fx.Sessions = []intra.Location{{ID: 1, BeginAt: h.now.Add(-time.Hour), EndAt: ptr(h.now.Add(-30 * time.Minute))}}
+
+	// Not a pilot: no /v2/me, no locations, the gate untouched.
+	h.engine = New(h.pool, h.fake, h.cipher, Options{Notifier: h.notifier, LogtimePilotLogins: map[string]bool{"someone-else": true}})
+	h.engine.now = func() time.Time { return h.now }
+	r, err := h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.LogtimeCall || r.LogtimeDays != 0 || callsWithPrefix(fx.Calls, "Locations(") != 0 || callsWithPrefix(fx.Calls, "Me(") != 0 {
+		t.Errorf("not a pilot: logtime=%v days=%d intra=%v", r.LogtimeCall, r.LogtimeDays, fx.Calls)
+	}
+	if st := h.state(); st.LogtimeAttemptedAt != nil || st.LogtimeSyncedAt != nil {
+		t.Errorf("state: %+v", st)
+	}
+
+	// A pilot (the fixture user's login is user01): the read, as if the
+	// switch were on.
+	h.engine = New(h.pool, h.fake, h.cipher, Options{Notifier: h.notifier, LogtimePilotLogins: map[string]bool{"user01": true}})
+	h.engine.now = func() time.Time { return h.now }
+	r, err = h.engine.Sync(ctx, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.LogtimeCall || r.LogtimeDays != 1 || callsWithPrefix(fx.Calls, "Locations(") != 1 {
+		t.Errorf("pilot: logtime=%v days=%d intra=%v", r.LogtimeCall, r.LogtimeDays, fx.Calls)
+	}
+	if st := h.state(); st.LogtimeSyncedAt == nil || st.LogtimeAttemptedAt == nil {
+		t.Errorf("state: %+v", st)
+	}
+	if n := h.count(`SELECT count(*) FROM logtime_days WHERE user_id = $1`, int64(userID)); n != 1 {
+		t.Errorf("logtime_days: %d", n)
+	}
+}
