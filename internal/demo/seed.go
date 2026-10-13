@@ -31,12 +31,17 @@ const (
 	Login = "demo"
 	// CampusID is the review account's campus: a synthetic campuses row in
 	// Options.Timezone, so the logtime month is cut like a real campus's and
-	// LOGTIME_BASELINES can give it marks ("-1:40/80") without naming a real
-	// campus in the code.
+	// LOGTIME_BASELINES ("-1:40/80") and LOGTIME_DAILY_CAP_HOURS ("-1:12")
+	// can give it marks and a cap without naming a real campus in the code.
 	CampusID int32 = -1
 
 	DefaultTimezone = "Asia/Seoul"
 	DefaultLocale   = "en"
+
+	// longDayHours is the seed's one day over a 12-hour daily cap
+	// (LOGTIME_DAILY_CAP_HOURS "-1:12"): a crunch before a deadline, so the
+	// home tab shows the cap at work (13.5 h logged, 12 h counted).
+	longDayHours = 13.5
 )
 
 // Options tune the seed. Zero values take the defaults.
@@ -284,8 +289,16 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 
 	// -- logtime: the month so far, as the mirror would hold it (a real
 	// account's comes from the intra, data-model.md §5 step E): weekdays
-	// five to seven hours, Saturdays three, Sundays none, and today's a
-	// morning's worth. The API shows it with the campus baseline.
+	// five to seven hours, Saturdays three, Sundays none, today's a
+	// morning's worth, and the nearest day before today that is not a
+	// Sunday a long one over the daily cap (none on the 1st, or on the 2nd
+	// after a Sunday). The API shows it with the campus baseline and cap.
+	longDay, hasLongDay := 0, false
+	for d := -1; d >= 1-today.Day() && !hasLongDay; d-- {
+		if day(d, 0, 0).Weekday() != time.Sunday {
+			longDay, hasLongDay = d, true
+		}
+	}
 	var days []time.Time
 	var seconds []int32
 	for d := 1 - today.Day(); d <= 0; d++ {
@@ -298,8 +311,11 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 		default:
 			h = 5 + float64(int(wd)%3) // 5, 6, 7
 		}
-		if d == 0 {
+		switch {
+		case d == 0:
 			h = 2.5
+		case hasLongDay && d == longDay:
+			h = longDayHours
 		}
 		days = append(days, date(d))
 		seconds = append(seconds, int32(h*3600))
