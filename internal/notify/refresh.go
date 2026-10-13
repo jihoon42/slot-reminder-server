@@ -38,6 +38,10 @@ const (
 	cancelWindowOver          = "window_over"
 	cancelNoConflict          = "no_conflict"
 	cancelNothingToDigest     = "nothing_to_digest"
+	cancelExamUnregistered    = "exam_unregistered"
+	cancelExamMoved           = "exam_moved"
+	cancelExamOver            = "exam_over"
+	cancelWindowOutsideExam   = "window_outside_exam"
 )
 
 // refresh renders row again as of now, from the database. A row whose
@@ -121,6 +125,44 @@ func (d *Dispatcher) refresh(ctx context.Context, row dbgen.ListDueNotifications
 		}
 		return refreshed{text: r.conflictWindow(*w, titles)}, nil
 
+	case KindExamReminder, KindExamConflict:
+		x, gone, err := d.exam(ctx, row, key, true, now)
+		if err != nil || gone != "" {
+			return refreshed{cancel: gone}, err
+		}
+		if x == nil {
+			return asPlanned, nil
+		}
+		if kind == KindExamReminder {
+			return refreshed{text: r.examReminder(*x, key.Lead)}, nil
+		}
+		titles, err := d.titles(ctx, row.UserID, r.loc, x.BeginAt, x.EndAt)
+		if err != nil {
+			return refreshed{}, err
+		}
+		if len(titles) == 0 {
+			return refreshed{cancel: cancelNoConflict}, nil
+		}
+		return refreshed{text: r.examConflict(*x, titles)}, nil
+
+	case KindExamSlotOpen:
+		// The key's time is the window's, not the exam's.
+		x, gone, err := d.exam(ctx, row, key, false, now)
+		if err != nil || gone != "" {
+			return refreshed{cancel: gone}, err
+		}
+		w, gone, err := d.window(ctx, row, key.At, now)
+		if err != nil || gone != "" {
+			return refreshed{cancel: gone}, err
+		}
+		if x == nil || w == nil {
+			return asPlanned, nil
+		}
+		if !w.BeginAt.Before(x.EndAt) || !x.BeginAt.Before(w.EndAt) {
+			return refreshed{cancel: cancelWindowOutsideExam}, nil
+		}
+		return refreshed{text: r.examSlotOpen(*x, *w)}, nil
+
 	case KindDailyDigest:
 		day, err := time.ParseInLocation("2006-01-02", key.Day, r.loc)
 		if err != nil {
@@ -144,13 +186,51 @@ func (d *Dispatcher) refresh(ctx context.Context, row dbgen.ListDueNotifications
 		for _, wr := range windowRows {
 			windows = append(windows, Window{BeginAt: wr.BeginAt, EndAt: wr.EndAt, Chunks: int(wr.ChunkCount)})
 		}
-		txt, ok := r.digest(day, evals, windows)
+		examRows, err := d.q.ListUserExams(ctx, dbgen.ListUserExamsParams{UserID: row.UserID, FromTs: day, ToTs: dayEnd})
+		if err != nil {
+			return refreshed{}, fmt.Errorf("exams: %w", err)
+		}
+		var exams []Exam
+		for _, xr := range examRows {
+			exams = append(exams, ExamFromRow(xr))
+		}
+		txt, ok := r.digest(day, evals, windows, exams)
 		if !ok {
 			return refreshed{cancel: cancelNothingToDigest}, nil
 		}
 		return refreshed{text: txt}, nil
 	}
 	return asPlanned, nil
+}
+
+// exam loads the row's exam as the user is registered for it, or says why
+// the row must not go out: the registration was withdrawn, the exam moved
+// away from the time the key is about (when keyIsBegin: the key's time is
+// the exam's), or it is already over. A row whose key names no exam gives
+// (nil, "", nil).
+func (d *Dispatcher) exam(ctx context.Context, row dbgen.ListDueNotificationsRow, key keyParts, keyIsBegin bool, now time.Time) (*Exam, string, error) {
+	if key.ExamID == 0 {
+		d.log.Warn("dispatch: exam row without an exam in its key, sending as planned", "notification_id", row.ID, "dedupe_key", row.DedupeKey)
+		return nil, "", nil
+	}
+	xr, err := d.q.GetUserExam(ctx, dbgen.GetUserExamParams{UserID: row.UserID, ExamID: key.ExamID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, cancelExamUnregistered, nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("exam %d: %w", key.ExamID, err)
+	}
+	x := Exam{ID: xr.ID, Name: xr.Name, BeginAt: xr.BeginAt, EndAt: xr.EndAt}
+	if xr.Location != nil {
+		x.Location = *xr.Location
+	}
+	switch {
+	case keyIsBegin && !key.At.IsZero() && x.BeginAt.Unix() != key.At.Unix():
+		return nil, cancelExamMoved, nil
+	case !x.EndAt.After(now):
+		return nil, cancelExamOver, nil
+	}
+	return &x, "", nil
 }
 
 // evaluation loads the row's evaluation as the user takes part in it, or
@@ -222,13 +302,15 @@ func localDate(t time.Time, loc *time.Location) time.Time {
 }
 
 // keyParts are the identifying parts of a dedupe key (data-model.md §6):
-// the subject's begin time (t… for an evaluation, w… for a window), the
-// lead (l…, minutes) and the local day (d…). The key is where a row records
-// what it is about, so the dispatcher reads it back from there.
+// the subject's begin time (t… for an evaluation or an exam, w… for a
+// window), the exam (x…), the lead (l…, minutes) and the local day (d…).
+// The key is where a row records what it is about, so the dispatcher
+// reads it back from there.
 type keyParts struct {
-	At   time.Time
-	Lead time.Duration
-	Day  string
+	At     time.Time
+	ExamID int64
+	Lead   time.Duration
+	Day    string
 }
 
 func parseKey(key string) keyParts {
@@ -243,6 +325,10 @@ func parseKey(key string) keyParts {
 		case 't', 'w':
 			if n, err := strconv.ParseInt(rest, 10, 64); err == nil {
 				k.At = time.Unix(n, 0).UTC()
+			}
+		case 'x':
+			if n, err := strconv.ParseInt(rest, 10, 64); err == nil {
+				k.ExamID = n
 			}
 		case 'l':
 			if n, err := strconv.Atoi(rest); err == nil {

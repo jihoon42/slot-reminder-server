@@ -42,7 +42,7 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Timetables != 1 || s.Items != 3 || s.Events != 3 || s.Evaluations != 5 || s.Slots != 24 || s.Notifications == 0 {
+	if s.Timetables != 1 || s.Items != 3 || s.Events != 3 || s.Evaluations != 5 || s.Slots != 24 || s.Exams != 1 || s.Notifications == 0 {
 		t.Errorf("summary: %+v", s)
 	}
 	// Logtime: the month so far, one row per day but Sundays, today
@@ -159,8 +159,23 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 		t.Errorf("minishell evaluation at %v does not overlap Operating Systems: %+v", minishell.BeginAt, classes)
 	}
 
+	// The exam: tomorrow 15:00–18:00 local, registered, over the dentist
+	// (16:00–17:00) and the open slots (16:00–18:00) of that afternoon.
+	exams, err := q.ListUserExams(ctx, dbgen.ListUserExamsParams{UserID: UserID, FromTs: now, ToTs: now.Add(7 * 24 * time.Hour)})
+	if err != nil || len(exams) != 1 {
+		t.Fatalf("exams: %v %v", exams, err)
+	}
+	if x := exams[0]; x.ID != -1 || x.Name == "" || x.Location == nil || x.CampusID == nil || *x.CampusID != CampusID ||
+		x.BeginAt.In(loc).Hour() != 15 || x.EndAt.Sub(x.BeginAt) != 3*time.Hour || !x.BeginAt.After(now) || x.BeginAt.After(now.Add(48*time.Hour)) {
+		t.Errorf("exam: %+v", x)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM open_slot_windows w JOIN exams e ON e.id = -1 WHERE w.user_id = $1 AND w.begin_at < e.end_at AND e.begin_at < w.end_at`, UserID); n == 0 {
+		t.Error("the demo should have a slot open during its exam")
+	}
+
 	// Notifications came through the planner: scheduled/cancelled notices now,
-	// reminders and a conflict notice later.
+	// reminders and a conflict notice later. The exam kinds are not among
+	// them: the account has no device on an app that knows them.
 	kinds := map[string]int{}
 	rows, _ := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
 	for _, r := range rows {
@@ -170,6 +185,27 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 		if kinds[k] == 0 {
 			t.Errorf("no %s notification: %v", k, kinds)
 		}
+	}
+	for _, k := range []string{"exam_reminder", "exam_conflict", "exam_slot_open"} {
+		if kinds[k] != 0 {
+			t.Errorf("%s planned without a 1.1 device: %v", k, kinds)
+		}
+	}
+	// With an install on app 1.1.0 the next seed plans them too: the
+	// reminders, the conflict with the dentist, the slot open during it.
+	if _, err := pool.Exec(ctx, `INSERT INTO devices (user_id, install_id, platform, app_version) VALUES ($1, '11111111-2222-4333-8444-555555555555', 'ios', '1.1.0 (7)')`, UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Seed(ctx, pool, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	kinds = map[string]int{}
+	rows, _ = q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
+	for _, r := range rows {
+		kinds[r.Kind]++
+	}
+	if kinds["exam_reminder"] == 0 || kinds["exam_conflict"] != 1 || kinds["exam_slot_open"] == 0 {
+		t.Errorf("exam notifications with a 1.1 device: %v", kinds)
 	}
 
 	// Running again replaces the demo data, keeps the session, and leaves
@@ -192,6 +228,7 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	for table, want := range map[string]int{
 		"users WHERE id = -1": 1, "intra_users WHERE id < 0": 4, "timetables WHERE user_id = -1": 1, "personal_events WHERE user_id = -1": 3,
 		"evaluations WHERE id < 0": 5, "slots WHERE user_id = -1": 24, "sessions WHERE user_id = -1": 1,
+		"exams WHERE id < 0": 1, "exam_registrations WHERE user_id = -1": 1, "devices WHERE user_id = -1": 1,
 		"timetables WHERE user_id = 100001": 1, "evaluations WHERE id = 9000001": 1, "slots WHERE user_id = 100001": 1,
 		"evaluation_participants WHERE evaluation_id = 9000001": 1,
 	} {

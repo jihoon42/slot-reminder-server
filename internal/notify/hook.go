@@ -44,9 +44,10 @@ func (h *Hook) AfterSync(ctx context.Context, q *dbgen.Queries, r *syncer.Result
 	if err != nil {
 		return err
 	}
-	if applied.Inserted > 0 || applied.CancelledWindows > 0 || len(out.CancelEvaluations) > 0 {
+	if applied.Inserted > 0 || applied.CancelledWindows > 0 || applied.CancelledExams > 0 || len(out.CancelEvaluations) > 0 {
 		h.log.Info("notify: planned", "user_id", r.UserID, "candidates", len(out.Candidates), "inserted", applied.Inserted,
-			"cancelled_evaluations", len(out.CancelEvaluations), "cancelled_windows", applied.CancelledWindows, "events", len(r.Events))
+			"cancelled_evaluations", len(out.CancelEvaluations), "cancelled_windows", applied.CancelledWindows,
+			"cancelled_exams", applied.CancelledExams, "exam_notices", in.ExamNotices, "events", len(r.Events))
 	}
 	return nil
 }
@@ -79,7 +80,28 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 	for _, row := range evals {
 		in.Evaluations = append(in.Evaluations, EvaluationFromRow(row))
 	}
-	windows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: r.UserID, FromTs: now, ToTs: now.Add(WindowHorizon)})
+	// The exams the user is registered for, running or ahead inside the
+	// slot horizon; whether their rows may be planned depends on the
+	// user's installs (versions.go), asked only when there is an exam.
+	exams, err := q.ListUserExams(ctx, dbgen.ListUserExamsParams{UserID: r.UserID, FromTs: now, ToTs: now.Add(ExamSlotHorizon)})
+	if err != nil {
+		return Input{}, fmt.Errorf("notify: exams: %w", err)
+	}
+	windowsTo := now.Add(WindowHorizon)
+	for _, x := range exams {
+		in.Exams = append(in.Exams, ExamFromRow(x))
+		if x.EndAt.After(windowsTo) {
+			windowsTo = x.EndAt // the windows over every exam, not only the next two days'
+		}
+	}
+	if len(in.Exams) > 0 {
+		versions, err := q.ListDeviceAppVersions(ctx, r.UserID)
+		if err != nil {
+			return Input{}, fmt.Errorf("notify: device versions: %w", err)
+		}
+		in.ExamNotices = examNoticesEnabled(versions)
+	}
+	windows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: r.UserID, FromTs: now, ToTs: windowsTo})
 	if err != nil {
 		return Input{}, fmt.Errorf("notify: windows: %w", err)
 	}
@@ -87,7 +109,7 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 		in.Windows = append(in.Windows, Window{BeginAt: w.BeginAt, EndAt: w.EndAt, Chunks: int(w.ChunkCount)})
 	}
 	// Conflicts only matter when something can conflict.
-	if in.Settings.NotifyConflict && (len(in.Evaluations) > 0 || len(in.Windows) > 0) {
+	if in.Settings.NotifyConflict && (len(in.Evaluations) > 0 || len(in.Windows) > 0 || len(in.Exams) > 0) {
 		lnow := now.In(loc)
 		from := time.Date(lnow.Year(), lnow.Month(), lnow.Day(), 0, 0, 0, 0, time.UTC)
 		to := from.Add(ReminderHorizon)
@@ -153,6 +175,7 @@ func (z *zoneCache) load(name string) *time.Location {
 type Applied struct {
 	Inserted         int // candidates actually inserted (or revived); the rest already existed
 	CancelledWindows int // pending window rows cancelled because their window is no longer open
+	CancelledExams   int // pending exam rows cancelled because their exam, or the window over it, is gone
 }
 
 // Apply writes a plan: cancellations first (the evaluations' rows, then the
@@ -170,6 +193,10 @@ func Apply(ctx context.Context, q *dbgen.Queries, userID int64, out Output) (App
 		return a, err
 	}
 	a.CancelledWindows = n
+	if n, err = cancelVanishedExams(ctx, q, userID, out.Exams, out.Windows); err != nil {
+		return a, err
+	}
+	a.CancelledExams = n
 	for _, c := range out.Candidates {
 		data, err := json.Marshal(c.Data)
 		if err != nil {
@@ -228,6 +255,77 @@ func vanishedWindowRows(rows []dbgen.ListPendingWindowNotificationsRow, open []t
 		ids = append(ids, row.ID)
 	}
 	return ids
+}
+
+// cancelVanishedExams cancels the user's pending exam rows whose subject is
+// gone: the registration withdrawn (the row's exam is not among the
+// plan's), the exam moved (its time is not the key's), or, for the notice
+// about an open slot, no open window at the key's time over the exam any
+// more. A subject that comes back is revived by the enqueue (same key).
+func cancelVanishedExams(ctx context.Context, q *dbgen.Queries, userID int64, exams []Exam, windows []Window) (int, error) {
+	rows, err := q.ListPendingExamNotifications(ctx, userID)
+	if err != nil {
+		return 0, fmt.Errorf("notify: pending exam rows: %w", err)
+	}
+	ids := vanishedExamRows(rows, exams, windows)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := q.CancelNotifications(ctx, ids)
+	if err != nil {
+		return 0, fmt.Errorf("notify: cancel exam rows: %w", err)
+	}
+	return int(n), nil
+}
+
+// vanishedExamRows picks the rows to cancel (cancelVanishedExams). A row
+// whose key names no exam cannot be judged and is left alone.
+func vanishedExamRows(rows []dbgen.ListPendingExamNotificationsRow, exams []Exam, windows []Window) []int64 {
+	byID := make(map[int64]Exam, len(exams))
+	for _, x := range exams {
+		byID[x.ID] = x
+	}
+	var ids []int64
+	for _, row := range rows {
+		k := parseKey(row.DedupeKey)
+		if k.ExamID == 0 {
+			continue
+		}
+		x, registered := byID[k.ExamID]
+		if !registered {
+			ids = append(ids, row.ID)
+			continue
+		}
+		switch Kind(row.Kind) {
+		case KindExamSlotOpen:
+			if k.At.IsZero() {
+				continue
+			}
+			open := false
+			for _, w := range windows {
+				if w.BeginAt.Unix() == k.At.Unix() && w.BeginAt.Before(x.EndAt) && x.BeginAt.Before(w.EndAt) {
+					open = true
+				}
+			}
+			if !open {
+				ids = append(ids, row.ID)
+			}
+		default:
+			if !k.At.IsZero() && x.BeginAt.Unix() != k.At.Unix() {
+				ids = append(ids, row.ID)
+			}
+		}
+	}
+	return ids
+}
+
+// ExamFromRow converts a ListUserExams row.
+func ExamFromRow(row dbgen.ListUserExamsRow) Exam {
+	x := Exam{ID: row.ID, Name: row.Name, BeginAt: row.BeginAt, EndAt: row.EndAt}
+	if row.Location != nil {
+		x.Location = *row.Location
+	}
+	return x
 }
 
 // SettingsFromRow converts a notification_settings row.

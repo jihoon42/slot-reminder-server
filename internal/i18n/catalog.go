@@ -32,6 +32,17 @@ const (
 	MsgWhoHidden                 = "who.hidden"
 	MsgProjectUnknown            = "project.unknown"
 
+	// Exams (2026-10-14): the reminder, the conflict notice, the notice
+	// about a slot open during the exam, the digest line, and the place
+	// when the intra names none.
+	MsgExamReminderTitle   = "exam_reminder.title"
+	MsgExamReminderBody    = "exam_reminder.body"
+	MsgExamConflictBody    = "exam_conflict.body"
+	MsgExamSlotOpenTitle   = "exam_slot_open.title"
+	MsgExamSlotOpenBody    = "exam_slot_open.body"
+	MsgDailyDigestExamLine = "daily_digest.exam_line"
+	MsgWhereUnknown        = "where.unknown"
+
 	// Calendar feed text (internal/ics).
 	MsgICSCalendarName  = "ics.calendar_name"
 	MsgICSEvalSummary   = "ics.eval.summary"
@@ -45,7 +56,7 @@ const (
 )
 
 // catalog: locale → key → template. Kept as plain strings on purpose: four
-// languages and ~25 keys do not justify a translation framework.
+// languages and ~40 keys do not justify a translation framework.
 var catalog = map[string]map[string]string{
 	"ko": {
 		MsgEvalCreatedCorrectorTitle: "평가 예약됨",
@@ -74,6 +85,13 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "피평가",
 		MsgWhoHidden:                 "미공개",
 		MsgProjectUnknown:            "평가",
+		MsgExamReminderTitle:         "{lead} 뒤 시험",
+		MsgExamReminderBody:          "{when} · {name} · {where}",
+		MsgExamConflictBody:          "{when} {name} 시험이 다른 일정과 겹칩니다: {titles}",
+		MsgExamSlotOpenTitle:         "시험 시간에 열린 슬롯",
+		MsgExamSlotOpenBody:          "{when} {name} 시험 시간에 열어 둔 슬롯이 있습니다({wstart}부터 {span}). 예약되면 평가를 취소해야 하니 지금 닫아 주세요.",
+		MsgDailyDigestExamLine:       "{clock} {name} (시험)",
+		MsgWhereUnknown:              "장소 미정",
 		MsgICSCalendarName:           "Telecadeta",
 		MsgICSEvalSummary:            "{project} · {role}",
 		MsgICSCancelled:              "취소됨",
@@ -111,6 +129,13 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "evaluated",
 		MsgWhoHidden:                 "hidden",
 		MsgProjectUnknown:            "evaluation",
+		MsgExamReminderTitle:         "Exam in {lead}",
+		MsgExamReminderBody:          "{when} · {name} · {where}",
+		MsgExamConflictBody:          "{when} {name} overlaps: {titles}",
+		MsgExamSlotOpenTitle:         "Open slot during your exam",
+		MsgExamSlotOpenBody:          "You have a slot open during {name} at {when} ({span} from {wstart}). Close it now, or you will have to cancel the evaluation.",
+		MsgDailyDigestExamLine:       "{clock} {name} (exam)",
+		MsgWhereUnknown:              "location to be announced",
 		MsgICSCalendarName:           "Telecadeta",
 		MsgICSEvalSummary:            "{project} · {role}",
 		MsgICSCancelled:              "cancelled",
@@ -148,6 +173,13 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "évalué",
 		MsgWhoHidden:                 "masqué",
 		MsgProjectUnknown:            "évaluation",
+		MsgExamReminderTitle:         "Examen dans {lead}",
+		MsgExamReminderBody:          "{when} · {name} · {where}",
+		MsgExamConflictBody:          "{when} {name} chevauche : {titles}",
+		MsgExamSlotOpenTitle:         "Créneau ouvert pendant votre examen",
+		MsgExamSlotOpenBody:          "Vous avez un créneau ouvert pendant {name} {when} ({span} à partir de {wstart}). Fermez-le maintenant, sinon vous devrez annuler l'évaluation.",
+		MsgDailyDigestExamLine:       "{clock} {name} (examen)",
+		MsgWhereUnknown:              "lieu à préciser",
 		MsgICSCalendarName:           "Telecadeta",
 		MsgICSEvalSummary:            "{project} · {role}",
 		MsgICSCancelled:              "annulée",
@@ -185,6 +217,13 @@ var catalog = map[string]map[string]string{
 		MsgRoleCorrected:             "avaliado",
 		MsgWhoHidden:                 "oculto",
 		MsgProjectUnknown:            "avaliação",
+		MsgExamReminderTitle:         "Prova em {lead}",
+		MsgExamReminderBody:          "{when} · {name} · {where}",
+		MsgExamConflictBody:          "{when} {name} coincide com: {titles}",
+		MsgExamSlotOpenTitle:         "Slot aberto durante sua prova",
+		MsgExamSlotOpenBody:          "Você tem um slot aberto durante {name} {when} ({span} a partir de {wstart}). Feche-o agora, ou terá de cancelar a avaliação.",
+		MsgDailyDigestExamLine:       "{clock} {name} (prova)",
+		MsgWhereUnknown:              "local a confirmar",
 		MsgICSCalendarName:           "Telecadeta",
 		MsgICSEvalSummary:            "{project} · {role}",
 		MsgICSCancelled:              "cancelada",

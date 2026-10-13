@@ -1,8 +1,8 @@
 // Package demo seeds the App Store review account (docs/architecture.md
 // §5.7): a synthetic 42 user with a school timetable, personal events,
-// evaluations in both roles, open and booked slots, a month of logtime,
-// and the notifications those produce through the same planner a real
-// sync uses. Every id it
+// evaluations in both roles, open and booked slots, a month of logtime, an
+// exam tomorrow afternoon, and the notifications those produce through the
+// same planner a real sync uses. Every id it
 // writes is negative and every instant is relative to the run, so
 // "tomorrow 14:00" is tomorrow whenever a reviewer looks.
 package demo
@@ -54,7 +54,7 @@ type Options struct {
 
 // Summary is what one run wrote.
 type Summary struct {
-	Timetables, Items, Events, Evaluations, Slots, Notifications, LogtimeDays int
+	Timetables, Items, Events, Evaluations, Slots, Exams, Notifications, LogtimeDays int
 }
 
 // Seed writes the demo account and its data in one transaction. Running it
@@ -156,6 +156,9 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	}
 	if err := q.DeleteDemoEvaluations(ctx); err != nil {
 		return s, fmt.Errorf("demo: clear evaluations: %w", err)
+	}
+	if err := q.DeleteDemoExams(ctx); err != nil {
+		return s, fmt.Errorf("demo: clear exams: %w", err)
 	}
 
 	// -- timetable: three courses on the weekdays of the coming days, so the
@@ -286,6 +289,18 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	); err != nil {
 		return s, err
 	}
+
+	// -- exam: tomorrow 15:00–18:00, over the dentist and the open slots of
+	// that afternoon, so the review account shows the exam conflict and the
+	// slot left open during an exam (when its app knows the exam kinds).
+	if err := q.UpsertExam(ctx, dbgen.UpsertExamParams{ID: -1, Name: "Exam Rank 02", BeginAt: day(1, 15, 0), EndAt: day(1, 18, 0),
+		Location: ptr("Cluster 3"), CampusID: ptr(CampusID)}); err != nil {
+		return s, fmt.Errorf("demo: exam: %w", err)
+	}
+	if err := q.UpsertExamRegistration(ctx, dbgen.UpsertExamRegistrationParams{UserID: UserID, ExamID: -1}); err != nil {
+		return s, fmt.Errorf("demo: exam registration: %w", err)
+	}
+	s.Exams++
 
 	// -- logtime: the month so far, as the mirror would hold it (a real
 	// account's comes from the intra, data-model.md §5 step E): weekdays
