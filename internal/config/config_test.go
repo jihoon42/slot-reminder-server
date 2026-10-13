@@ -138,8 +138,8 @@ func TestLogtimeSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Logtime.Enabled || c.Logtime.Baselines != nil || c.Logtime.PilotLogins != nil {
-		t.Errorf("logtime must be off, with no pilots and no baselines, by default: %+v", c.Logtime)
+	if c.Logtime.Enabled || c.Logtime.Baselines != nil || c.Logtime.PilotLogins != nil || c.Logtime.DailyCapHours != nil {
+		t.Errorf("logtime must be off, with no pilots, no baselines and no daily caps, by default: %+v", c.Logtime)
 	}
 	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_ENABLED": "true",
 		"LOGTIME_BASELINES": " 69:40/80 , -1:40/80 ", "LOGTIME_PILOT_LOGINS": " jkim2, Demo_Jane ,"}))
@@ -165,5 +165,30 @@ func TestLogtimeSettings(t *testing.T) {
 	}
 	if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_ENABLED": "yes"})); err == nil || !strings.Contains(err.Error(), "LOGTIME_ENABLED") {
 		t.Errorf("want an error naming LOGTIME_ENABLED, got %v", err)
+	}
+}
+
+// The daily cap is per campus like the marks: one integer number of hours
+// a day can hold, no wildcard, no default.
+func TestLogtimeDailyCap(t *testing.T) {
+	c, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_DAILY_CAP_HOURS": " 69:12 , -1:12 ,"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Logtime.DailyCapHours) != 2 || c.Logtime.DailyCapHours[69] != 12 || c.Logtime.DailyCapHours[-1] != 12 {
+		t.Errorf("daily caps: %+v", c.Logtime.DailyCapHours)
+	}
+	if _, ok := c.Logtime.DailyCapHours[7]; ok {
+		t.Errorf("a campus not listed must have no cap: %+v", c.Logtime.DailyCapHours)
+	}
+	for _, bad := range []string{"69", "69:", "69:0", "69:25", "69:-1", "69:12/13", "69:12.5", "69:twelve", "x:12", "0:12", "*:12", "69:12,69:10", ","} {
+		if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_DAILY_CAP_HOURS": bad})); err == nil || !strings.Contains(err.Error(), "LOGTIME_DAILY_CAP_HOURS") {
+			t.Errorf("%q: want an error naming LOGTIME_DAILY_CAP_HOURS, got %v", bad, err)
+		}
+	}
+	// A bad cap does not hide the other problems (every problem at once).
+	_, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_DAILY_CAP_HOURS": "69:0", "LOGTIME_BASELINES": "69:0"}))
+	if err == nil || !strings.Contains(err.Error(), "LOGTIME_DAILY_CAP_HOURS") || !strings.Contains(err.Error(), "LOGTIME_BASELINES") {
+		t.Errorf("want both settings named, got %v", err)
 	}
 }

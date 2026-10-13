@@ -76,11 +76,16 @@ type Config struct {
 	// account. Baselines are a campus's monthly reference marks the API
 	// shows next to the total, per 42 campus id (LOGTIME_BASELINES=
 	// "69:40/80": Gyeongsan's support thresholds); a campus not listed has
-	// none, since the marks differ by campus.
+	// none, since the marks differ by campus. DailyCapHours is the most of
+	// one day a campus counts, per campus id the same way
+	// (LOGTIME_DAILY_CAP_HOURS="69:12": Gyeongsan's support grant counts a
+	// day up to 12 hours); a campus not listed has no cap. The cap is a
+	// reading rule of the API: the stored totals are never cut.
 	Logtime struct {
-		Enabled     bool
-		PilotLogins map[string]bool
-		Baselines   map[int32][]int
+		Enabled       bool
+		PilotLogins   map[string]bool
+		Baselines     map[int32][]int
+		DailyCapHours map[int32]int
 	}
 }
 
@@ -215,6 +220,11 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	if v := get("LOGTIME_BASELINES"); v != "" {
 		if c.Logtime.Baselines, err = parseBaselines(v); err != nil {
 			fail("LOGTIME_BASELINES: %v", err)
+		}
+	}
+	if v := get("LOGTIME_DAILY_CAP_HOURS"); v != "" {
+		if c.Logtime.DailyCapHours, err = parseDailyCaps(v); err != nil {
+			fail("LOGTIME_DAILY_CAP_HOURS: %v", err)
 		}
 	}
 
@@ -391,11 +401,21 @@ func parseLogins(v string) (map[string]bool, error) {
 	return logins, nil
 }
 
+// parseCampusID reads the campus of a per-campus entry: a 42 campus id, or
+// a negative one for a synthetic campus (the review account's is -1).
+// There is no wildcard: such a setting is one campus's rule, wrong for
+// another.
+func parseCampusID(s string) (int32, error) {
+	id, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || id == 0 || id < math.MinInt32 || id > math.MaxInt32 {
+		return 0, errors.New("campus id must be a non-zero integer (no wildcard: the setting is one campus's)")
+	}
+	return int32(id), nil
+}
+
 // parseBaselines parses "<campus id>:<hours>[/<hours>...][,...]". Hours are
 // positive integers in ascending order (40/80: the first mark, then the
-// next). A campus id is a 42 campus id, or a negative one for a synthetic
-// campus (the review account's is -1). There is no wildcard: the marks are
-// one campus's rules, wrong for another.
+// next). The campus id rules are parseCampusID's.
 func parseBaselines(v string) (map[int32][]int, error) {
 	byCampus := map[int32][]int{}
 	for _, part := range strings.Split(v, ",") {
@@ -418,14 +438,48 @@ func parseBaselines(v string) (map[int32][]int, error) {
 			}
 			hours = append(hours, n)
 		}
-		id, err := strconv.Atoi(strings.TrimSpace(campus))
-		if err != nil || id == 0 || id < math.MinInt32 || id > math.MaxInt32 {
-			return nil, fmt.Errorf("entry %q: campus id must be a non-zero integer (no wildcard: the marks are one campus's)", part)
+		id, err := parseCampusID(campus)
+		if err != nil {
+			return nil, fmt.Errorf("entry %q: %w", part, err)
 		}
-		if _, dup := byCampus[int32(id)]; dup {
+		if _, dup := byCampus[id]; dup {
 			return nil, fmt.Errorf("campus %d listed twice", id)
 		}
-		byCampus[int32(id)] = hours
+		byCampus[id] = hours
+	}
+	if len(byCampus) == 0 {
+		return nil, errors.New("no entries")
+	}
+	return byCampus, nil
+}
+
+// parseDailyCaps parses "<campus id>:<hours>[,...]": the most of one day a
+// campus counts, an integer number of hours in 1..24 (a cap a day cannot
+// reach is a typo). The campus id rules are parseCampusID's: no wildcard,
+// since the cap is one campus's rule; a campus not listed has no cap.
+func parseDailyCaps(v string) (map[int32]int, error) {
+	byCampus := map[int32]int{}
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		campus, hours, ok := strings.Cut(part, ":")
+		if !ok {
+			return nil, fmt.Errorf("entry %q must look like <campus id>:<hours>", part)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(hours))
+		if err != nil || n < 1 || n > 24 {
+			return nil, fmt.Errorf("entry %q: hours must be an integer in [1, 24]", part)
+		}
+		id, err := parseCampusID(campus)
+		if err != nil {
+			return nil, fmt.Errorf("entry %q: %w", part, err)
+		}
+		if _, dup := byCampus[id]; dup {
+			return nil, fmt.Errorf("campus %d listed twice", id)
+		}
+		byCampus[id] = n
 	}
 	if len(byCampus) == 0 {
 		return nil, errors.New("no entries")
