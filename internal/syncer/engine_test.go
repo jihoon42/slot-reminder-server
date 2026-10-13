@@ -66,6 +66,10 @@ func (f *fakeIntra) WithToken(accessToken string) intra.Source {
 	return f.fixture
 }
 
+// App is the application's view: the fixture, whose scripted failures
+// stand in for a token the intra refuses or a permission it took away.
+func (f *fakeIntra) App() intra.AppSource { return f.fixture }
+
 type unauthorizedSource struct{}
 
 func (unauthorizedSource) err() error {

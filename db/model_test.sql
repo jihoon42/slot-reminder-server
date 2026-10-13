@@ -52,6 +52,24 @@ BEGIN
     RAISE NOTICE 'ok   logtime days rewrite in place';
 END $$;
 
+-- ---------- exam mirror (migration 00010) ----------
+INSERT INTO exams (id, name, begin_at, end_at, location, campus_id) VALUES (20001, 'EXAM', '2026-09-19 06:00Z', '2026-09-19 09:00Z', 'cluster3', 69);
+INSERT INTO exam_registrations (user_id, exam_id) VALUES (100001, 20001);
+SELECT pg_temp.expect_fail($q$INSERT INTO exams (id, name, begin_at, end_at) VALUES (20002, 'EXAM', '2026-09-19 09:00Z', '2026-09-19 06:00Z')$q$, '23514');  -- end <= begin
+SELECT pg_temp.expect_fail($q$INSERT INTO exam_registrations (user_id, exam_id) VALUES (100001, 20001)$q$, '23505');   -- registered once
+SELECT pg_temp.expect_fail($q$INSERT INTO exam_registrations (user_id, exam_id) VALUES (100003, 20001)$q$, '23503');   -- not an app user
+SELECT pg_temp.expect_fail($q$INSERT INTO exam_registrations (user_id, exam_id) VALUES (100002, 20009)$q$, '23503');   -- unknown exam
+-- the exam notification kinds pass the kind check (the row is removed again so the counts below stay)
+INSERT INTO notifications (user_id, kind, dedupe_key, scheduled_for, title, body)
+    VALUES (100001, 'exam_reminder', 'exam_reminder:u100001:x20001:t1790143200:l60', '2026-09-19 05:00Z', 't', 'b');
+DELETE FROM notifications WHERE kind = 'exam_reminder';
+DO $$
+BEGIN
+    ASSERT (SELECT count(*) = 1 FROM exam_registrations r JOIN exams e ON e.id = r.exam_id WHERE r.user_id = 100001 AND e.begin_at < '2026-09-20' AND e.end_at > '2026-09-19'),
+        'the registered exam should be in the user''s week';
+    RAISE NOTICE 'ok   exam registrations';
+END $$;
+
 INSERT INTO devices (user_id, install_id, platform, push_token, push_env)
     VALUES (100001, '11111111-1111-1111-1111-111111111111', 'ios', 'tok-ios-1', 'sandbox');
 SELECT pg_temp.expect_fail($q$INSERT INTO devices (user_id, install_id, platform, push_token, push_env)
@@ -282,6 +300,8 @@ BEGIN
     SELECT count(*) INTO n FROM timetables WHERE user_id = 100001;         ASSERT n = 0, 'timetables not cascaded';
     SELECT count(*) INTO n FROM timetable_item_times;                      ASSERT n = 0, 'item_times not cascaded';
     SELECT count(*) INTO n FROM notifications WHERE user_id = 100001;      ASSERT n = 0, 'notifications not cascaded';
+    SELECT count(*) INTO n FROM exam_registrations WHERE user_id = 100001; ASSERT n = 0, 'exam_registrations not cascaded';
+    SELECT count(*) INTO n FROM exams;                                     ASSERT n = 1, 'shared exam row must survive';
     SELECT count(*) INTO n FROM devices WHERE user_id = 100001;            ASSERT n = 0, 'devices not cascaded';
     SELECT count(*) INTO n FROM sync_states WHERE user_id = 100001;        ASSERT n = 0, 'sync_states not cascaded';
     SELECT count(*) INTO n FROM logtime_days WHERE user_id = 100001;       ASSERT n = 0, 'logtime_days not cascaded';

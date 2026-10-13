@@ -87,6 +87,16 @@ type Config struct {
 		Baselines     map[int32][]int
 		DailyCapHours map[int32]int
 	}
+
+	// Exams is the exam mirror (data-model.md §5 step F): the exam sessions
+	// the user is registered for, read with the application token. On per
+	// account the same way as the logtime mirror: everyone when Enabled
+	// (EXAMS_ENABLED), the 42 logins in PilotLogins (EXAMS_PILOT_LOGINS,
+	// lower case) whatever the switch, and the review account.
+	Exams struct {
+		Enabled     bool
+		PilotLogins map[string]bool
+	}
 }
 
 // Load reads the process environment.
@@ -225,6 +235,15 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	if v := get("LOGTIME_DAILY_CAP_HOURS"); v != "" {
 		if c.Logtime.DailyCapHours, err = parseDailyCaps(v); err != nil {
 			fail("LOGTIME_DAILY_CAP_HOURS: %v", err)
+		}
+	}
+
+	if c.Exams.Enabled, err = parseBool(get, "EXAMS_ENABLED", false); err != nil {
+		fail("%v", err)
+	}
+	if v := get("EXAMS_PILOT_LOGINS"); v != "" {
+		if c.Exams.PilotLogins, err = parseLogins(v); err != nil {
+			fail("EXAMS_PILOT_LOGINS: %v", err)
 		}
 	}
 

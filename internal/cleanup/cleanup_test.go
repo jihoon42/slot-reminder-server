@@ -49,6 +49,12 @@ func TestOnceKeepsRecentRowsAndDeletesOldOnes(t *testing.T) {
 		`INSERT INTO calendar_feeds (user_id, token_hash, revoked_at) VALUES (100001, '\x21', now() - interval '100 days')`,
 		`INSERT INTO calendar_feeds (user_id, token_hash, revoked_at) VALUES (100001, '\x22', now() - interval '1 day')`,
 		`INSERT INTO calendar_feeds (user_id, token_hash) VALUES (100001, '\x23')`,
+		// exams: over 8 days ago (registered: the registration cascades) / over 6 days ago / next week
+		`INSERT INTO exams (id, name, begin_at, end_at) VALUES (20001, 'EXAM', now() - interval '8 days' - interval '3 hours', now() - interval '8 days')`,
+		`INSERT INTO exams (id, name, begin_at, end_at) VALUES (20002, 'EXAM', now() - interval '6 days' - interval '3 hours', now() - interval '6 days')`,
+		`INSERT INTO exams (id, name, begin_at, end_at) VALUES (20003, 'EXAM', now() + interval '7 days', now() + interval '7 days' + interval '3 hours')`,
+		`INSERT INTO exam_registrations (user_id, exam_id) VALUES (100001, 20001), (100001, 20003)`,
+		`INSERT INTO notifications (user_id, kind, dedupe_key, scheduled_for, title, body, status, created_at) VALUES (100001, 'exam_reminder', 'exam_reminder:u100001:x20001:t0:l60', now() - interval '8 days', 't', 'b', 'sent', now() - interval '9 days')`,
 	} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
@@ -59,14 +65,16 @@ func TestOnceKeepsRecentRowsAndDeletesOldOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r != (Report{Slots: 2, Notifications: 1, LoginCodes: 1, Sessions: 2, Feeds: 1}) {
+	if r != (Report{Slots: 2, Notifications: 1, LoginCodes: 1, Sessions: 2, Feeds: 1, Exams: 1}) {
 		t.Errorf("report: %+v", r)
 	}
 	for table, want := range map[string]int{
 		"slots": 2, "slots WHERE id IN (3, 4)": 2, "evaluations": 1,
-		"notifications": 1, "notifications WHERE dedupe_key = 'recent'": 1, "notification_deliveries": 0,
+		"notifications": 2, "notifications WHERE dedupe_key = 'recent'": 1, "notification_deliveries": 0,
+		"notifications WHERE kind = 'exam_reminder'": 1, // history about a deleted exam stays
 		"login_codes": 1, "sessions": 2, "sessions WHERE token_hash IN ('\\x13', '\\x14')": 2,
 		"calendar_feeds": 2, "calendar_feeds WHERE token_hash IN ('\\x22', '\\x23')": 2,
+		"exams": 2, "exams WHERE id IN (20002, 20003)": 2, "exam_registrations": 1, "exam_registrations WHERE exam_id = 20003": 1,
 	} {
 		if n := count(t, pool, table); n != want {
 			t.Errorf("%s: %d rows, want %d", table, n, want)

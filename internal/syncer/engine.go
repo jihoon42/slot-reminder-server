@@ -15,10 +15,13 @@ import (
 	"github.com/jihoon42/slot-reminder-server/internal/store"
 )
 
-// Intra is what the engine needs from internal/intra.
+// Intra is what the engine needs from internal/intra: the user's token
+// refreshed and bound, and the application's own view (App) for the one
+// read a student token cannot make, the exam registrations.
 type Intra interface {
 	Refresh(ctx context.Context, refreshToken string) (intra.Token, error)
 	WithToken(accessToken string) intra.Source
+	App() intra.AppSource
 }
 
 // Cipher decrypts the stored tokens and encrypts rotated ones
@@ -74,6 +77,8 @@ type Result struct {
 	HarvestCall bool // the completed history was read for scale → project pairs (D), whatever came of it
 	LogtimeCall bool // the month's locations were read for the logtime mirror (E), whatever came of it
 	LogtimeDays int  // logtime days written by E
+	ExamsCall   bool // the exam registrations were read with the application token (F), whatever came of it
+	Exams       int  // registrations written by F
 	Truncated   bool
 	NextIn      time.Duration
 	Duration    time.Duration
@@ -94,6 +99,10 @@ type Options struct {
 	LogtimePilotLogins      map[string]bool // ...and for these 42 logins (lower case) whatever the switch (LOGTIME_PILOT_LOGINS)
 	LogtimeRefresh          time.Duration   // the locations are not read again within this of the previous read...
 	LogtimeRefreshRequested time.Duration   // ...or within this once the app asked for a sync (POST /me/sync)
+	Exams                   bool            // read the exam registrations with the application token (F) for everyone (EXAMS_ENABLED)...
+	ExamPilotLogins         map[string]bool // ...and for these 42 logins (lower case) whatever the switch (EXAMS_PILOT_LOGINS)
+	ExamsRefresh            time.Duration   // the exams are not read again within this of the previous read...
+	ExamsRefreshRequested   time.Duration   // ...or within this once the app asked for a sync
 	Notifier                Notifier
 	Logger                  *slog.Logger
 }
@@ -144,6 +153,12 @@ func New(pool *store.Pool, ic Intra, cipher Cipher, o Options) *Engine {
 	}
 	if o.LogtimeRefreshRequested <= 0 {
 		o.LogtimeRefreshRequested = DefaultLogtimeRefreshRequested
+	}
+	if o.ExamsRefresh <= 0 {
+		o.ExamsRefresh = DefaultExamsRefresh
+	}
+	if o.ExamsRefreshRequested <= 0 {
+		o.ExamsRefreshRequested = DefaultExamsRefreshRequested
 	}
 	if o.Notifier == nil {
 		o.Notifier = NopNotifier{}
@@ -197,8 +212,8 @@ func (e *Engine) Sync(ctx context.Context, userID int64) (*Result, error) {
 	}
 	e.log.Info("sync", "user_id", userID, "calls", r.Calls, "evaluations", len(r.Evaluations), "slots", len(r.Slots),
 		"events", len(r.Events), "first", r.First, "recent_call", r.RecentCall, "harvest_call", r.HarvestCall,
-		"logtime_call", r.LogtimeCall, "logtime_days", r.LogtimeDays, "truncated", r.Truncated,
-		"next_in", r.NextIn, "duration_ms", r.Duration.Milliseconds())
+		"logtime_call", r.LogtimeCall, "logtime_days", r.LogtimeDays, "exams_call", r.ExamsCall, "exams", r.Exams,
+		"truncated", r.Truncated, "next_in", r.NextIn, "duration_ms", r.Duration.Milliseconds())
 	return r, nil
 }
 
@@ -281,6 +296,15 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 			return err
 		}
 	}
+	// F. The exam registrations, for the accounts it is on for, when its
+	// refresh is due: read with the application token, the one the intra
+	// lets see them (exams.go). Like D and E, its failure is not the sync's.
+	var exams *examsRead
+	if e.o.Exams || len(e.o.ExamPilotLogins) > 0 {
+		if exams, err = e.readExams(ctx, userID, r, requested, now); err != nil {
+			return err
+		}
+	}
 	// Upcoming first, completed last: an evaluation the intra filled between
 	// the two calls is written twice and the completed object wins.
 	teams := intra.List[intra.ScaleTeam]{Truncated: upcoming.Truncated}
@@ -305,6 +329,11 @@ func (e *Engine) run(ctx context.Context, userID int64, r *Result, start time.Ti
 		}
 		if logtime != nil {
 			if err := e.writeLogtime(ctx, q, userID, r, logtime); err != nil {
+				return err
+			}
+		}
+		if exams != nil {
+			if err := e.writeExams(ctx, q, userID, r, exams); err != nil {
 				return err
 			}
 		}

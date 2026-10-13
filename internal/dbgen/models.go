@@ -72,6 +72,24 @@ type EvaluationParticipant struct {
 	Role         string `json:"role"`
 }
 
+type Exam struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	BeginAt     time.Time `json:"begin_at"`
+	EndAt       time.Time `json:"end_at"`
+	Location    *string   `json:"location"`
+	CampusID    *int32    `json:"campus_id"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
+type ExamRegistration struct {
+	UserID      int64     `json:"user_id"`
+	ExamID      int64     `json:"exam_id"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
 type IntraToken struct {
 	UserID               int64      `json:"user_id"`
 	AccessTokenEnc       []byte     `json:"access_token_enc"`
@@ -224,6 +242,8 @@ type SyncState struct {
 	SyncRequestedAt          *time.Time `json:"sync_requested_at"`
 	LogtimeAttemptedAt       *time.Time `json:"logtime_attempted_at"`
 	LogtimeSyncedAt          *time.Time `json:"logtime_synced_at"`
+	ExamsAttemptedAt         *time.Time `json:"exams_attempted_at"`
+	ExamsSyncedAt            *time.Time `json:"exams_synced_at"`
 }
 
 type Timetable struct {
