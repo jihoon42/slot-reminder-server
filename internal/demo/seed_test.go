@@ -61,6 +61,11 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 		time.Date(now.In(seoul).Year(), now.In(seoul).Month(), now.In(seoul).Day(), 0, 0, 0, 0, time.UTC)); n != 0 {
 		t.Errorf("logtime rows in the future, on a Sunday or empty: %d", n)
 	}
+	// One day over a 12-hour cap, before today, unless the month has no
+	// such day yet (TestSeedLongDay pins the dates).
+	if n := count(t, pool, `SELECT count(*) FROM logtime_days WHERE user_id = $1 AND seconds > 12 * 3600`, UserID); n > 1 || (n == 0 && now.In(seoul).Day() >= 3) {
+		t.Errorf("days over 12 hours: %d on day %d of the month", n, now.In(seoul).Day())
+	}
 
 	// The account: is_demo, no 42 tokens, no sync state, settings present.
 	u, err := q.GetUser(ctx, UserID)
@@ -211,5 +216,54 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	}
 	if _, err := Seed(ctx, pool, Options{Timezone: "Mars/Olympus"}); err == nil {
 		t.Error("unknown time zone accepted")
+	}
+}
+
+// The seed's one long day, over a 12-hour daily cap, is the nearest day
+// before today that is not a Sunday; the rest of the month stays under
+// seven hours, and a month with no such day yet has none.
+func TestSeedLongDay(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	seoul, _ := time.LoadLocation(DefaultTimezone)
+	for _, c := range []struct {
+		name    string
+		today   time.Time
+		longDay string // "" = none
+	}{
+		{"a Wednesday mid-month: Tuesday", time.Date(2026, 10, 14, 10, 0, 0, 0, seoul), "2026-10-13"},
+		{"a Monday after a Sunday: Saturday", time.Date(2026, 10, 5, 10, 0, 0, 0, seoul), "2026-10-03"},
+		{"the 1st: none", time.Date(2026, 10, 1, 10, 0, 0, 0, seoul), ""},
+		{"the 2nd after a Sunday the 1st: none", time.Date(2026, 11, 2, 10, 0, 0, 0, seoul), ""},
+		{"the 2nd after a weekday the 1st", time.Date(2026, 10, 2, 10, 0, 0, 0, seoul), "2026-10-01"},
+	} {
+		if _, err := Seed(ctx, pool, Options{Now: c.today}); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var long []string
+		rows, err := pool.Query(ctx, `SELECT to_char(day, 'YYYY-MM-DD'), seconds FROM logtime_days WHERE user_id = $1 ORDER BY day`, UserID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var day string
+			var seconds int32
+			if err := rows.Scan(&day, &seconds); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case seconds == int32(longDayHours*3600):
+				long = append(long, day)
+			case seconds > 7*3600:
+				t.Errorf("%s: %s has %d seconds, neither a normal day nor the long one", c.name, day, seconds)
+			}
+		}
+		rows.Close()
+		switch {
+		case c.longDay == "" && len(long) != 0:
+			t.Errorf("%s: want no long day, got %v", c.name, long)
+		case c.longDay != "" && (len(long) != 1 || long[0] != c.longDay):
+			t.Errorf("%s: want the long day on %s, got %v", c.name, c.longDay, long)
+		}
 	}
 }

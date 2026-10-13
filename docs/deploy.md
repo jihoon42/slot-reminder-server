@@ -258,12 +258,12 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose 
 
 ## 11. 로그타임 미러 (iOS 1.1 홈 탭, 2026-10-13)
 
-켜기는 계정 단위다(`architecture.md` §5.5, §8): 데모 계정은 항상(시드된 이달 치), `LOGTIME_PILOT_LOGINS`의 42 로그인은 스위치와 무관하게, `LOGTIME_ENABLED=true`면 전원. 켜진 계정은 워커가 한 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) `/v2/users/:id/locations`를 읽어 날짜별 합계만 저장하고, `GET /v1/me/logtime`이 그것을 돌려준다(`architecture.md` §5.2 2-E). 42 호출 예산에 미치는 영향은 `data-model.md` §5 예산 문단(60분 간격 사용자 기준 2 → 3 호출/h). 기준치 `LOGTIME_BASELINES`는 캠퍼스별이고 기본값이 없다: `69:40/80`은 경산의 월 지원 기준이라 다른 캠퍼스에는 보이지 않는다(빈 배열). 데모 계정은 합성 캠퍼스 `-1`에 있으므로 `-1:40/80`을 더하면 데모에도 보인다.
+켜기는 계정 단위다(`architecture.md` §5.5, §8): 데모 계정은 항상(시드된 이달 치), `LOGTIME_PILOT_LOGINS`의 42 로그인은 스위치와 무관하게, `LOGTIME_ENABLED=true`면 전원. 켜진 계정은 워커가 한 시간에 한 번(앱이 동기화를 청한 뒤에는 15분에 한 번) `/v2/users/:id/locations`를 읽어 날짜별 합계만 저장하고, `GET /v1/me/logtime`이 그것을 돌려준다(`architecture.md` §5.2 2-E). 42 호출 예산에 미치는 영향은 `data-model.md` §5 예산 문단(60분 간격 사용자 기준 2 → 3 호출/h). 기준치 `LOGTIME_BASELINES`는 캠퍼스별이고 기본값이 없다: `69:40/80`은 경산의 월 지원 기준이라 다른 캠퍼스에는 보이지 않는다(빈 배열). 데모 계정은 합성 캠퍼스 `-1`에 있으므로 `-1:40/80`을 더하면 데모에도 보인다. 하루 상한 `LOGTIME_DAILY_CAP_HOURS`(2026-10-14)도 캠퍼스별이고 기본값이 없다: `69:12`는 경산이 지원금 산정 때 하루 12시간까지만 인정하는 규칙이다. 저장된 값은 자르지 않고 `GET /v1/me/logtime`이 `daily_cap_hours`와 날짜별·달 `counted_seconds`를 더해 돌려준다(원값 `seconds`·`total_seconds`는 그대로). 데모에는 `-1:12`. 상한을 넣거나 바꾸는 것은 `.env` 수정 뒤 `docker compose up -d app`뿐이다(마이그레이션 없음, 저장된 값은 그대로).
 
 순서는 둘이다. 개인정보 처리방침의 접속 시간 항목은 2026-10-20 시행이라(10/13 배포, 10항의 7일 공지) 그 전에는 운영자 본인 계정만 파일럿으로 받아 인트라 프로필의 로그타임 달력과 대조한다.
 
 ```sh
-nano .env                     # LOGTIME_PILOT_LOGINS=<운영자 42 로그인>, LOGTIME_BASELINES=69:40/80,-1:40/80
+nano .env                     # LOGTIME_PILOT_LOGINS=<운영자 42 로그인>, LOGTIME_BASELINES=69:40/80,-1:40/80, LOGTIME_DAILY_CAP_HOURS=69:12,-1:12
 docker compose up -d app
 docker compose logs --since 2m app | grep '"msg":"worker started"'      # "logtime":false,"logtime_pilots":1
 docker compose logs --since 1h app | grep '"msg":"sync"' | tail -3      # 파일럿 계정만 logtime_call=true, 시간에 한 번

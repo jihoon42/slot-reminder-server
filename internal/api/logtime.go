@@ -15,13 +15,15 @@ import (
 )
 
 // LogtimeConfig is the server side of GET /me/logtime (architecture.md §8):
-// for whom the worker fills the logtime mirror, and the reference marks
-// shown next to a month's total, in hours and ascending, per 42 campus id
-// (LOGTIME_BASELINES). Nothing about a campus is in the code.
+// for whom the worker fills the logtime mirror, the reference marks shown
+// next to a month's total, in hours and ascending, per 42 campus id
+// (LOGTIME_BASELINES), and the most of one day a campus counts, per campus
+// id (LOGTIME_DAILY_CAP_HOURS). Nothing about a campus is in the code.
 type LogtimeConfig struct {
-	Enabled     bool            // everyone (LOGTIME_ENABLED)
-	PilotLogins map[string]bool // these 42 logins whatever the switch (LOGTIME_PILOT_LOGINS, lower case)
-	Baselines   map[int32][]int
+	Enabled       bool            // everyone (LOGTIME_ENABLED)
+	PilotLogins   map[string]bool // these 42 logins whatever the switch (LOGTIME_PILOT_LOGINS, lower case)
+	Baselines     map[int32][]int
+	DailyCapHours map[int32]int // a campus not listed has no cap
 }
 
 // enabledFor says whether the account gets the mirror: the review account
@@ -45,11 +47,35 @@ func (c LogtimeConfig) baselineFor(campusID *int32) []int {
 	return []int{}
 }
 
+// dailyCapFor is the campus's daily cap in hours, nil for a campus without
+// one (the wire shape is nullable). Like the marks it has no default: it
+// is one campus's rule (Gyeongsan's support grant counts a day up to 12
+// hours), wrong for another.
+func (c LogtimeConfig) dailyCapFor(campusID *int32) *int {
+	if campusID != nil {
+		if hours, ok := c.DailyCapHours[*campusID]; ok {
+			return &hours
+		}
+	}
+	return nil
+}
+
+// countedSeconds is what the campus counts of one day's total: the total,
+// cut at the cap when there is one. The cap is a reading rule: the stored
+// total is never cut (data-model.md §3.2), and the API serves both.
+func countedSeconds(seconds int, capHours *int) int {
+	if capHours != nil && seconds > *capHours*3600 {
+		return *capHours * 3600
+	}
+	return seconds
+}
+
 // GetLogtime serves one month of the logtime mirror (data-model.md §5 step
-// E): the daily totals the worker wrote, cut in the campus time zone, and
-// the instant they count up to. For an account the mirror is not on for
-// the month is empty and says so (enabled: false) rather than 404, so the
-// app can tell "not for this account" from "not read yet" (as_of null).
+// E): the daily totals the worker wrote, cut in the campus time zone, the
+// same totals cut at the campus's daily cap, and the instant they count up
+// to. For an account the mirror is not on for the month is empty and says
+// so (enabled: false) rather than 404, so the app can tell "not for this
+// account" from "not read yet" (as_of null).
 func (h *handlers) GetLogtime(ctx context.Context, req apigen.GetLogtimeRequestObject) (apigen.GetLogtimeResponseObject, error) {
 	p, _ := principalFrom(ctx)
 	q, err := h.queries()
@@ -75,8 +101,9 @@ func (h *handlers) GetLogtime(ctx context.Context, req apigen.GetLogtimeRequestO
 	}
 	next := first.AddDate(0, 1, 0)
 
+	capHours := h.logtime.dailyCapFor(zone.CampusID)
 	out := apigen.LogtimeMonth{Month: first.Format("2006-01"), TimeZone: loc.String(), Enabled: h.logtime.enabledFor(p.IsDemo, zone.Login),
-		Days: []apigen.LogtimeDay{}, BaselineHours: h.logtime.baselineFor(zone.CampusID)}
+		Days: []apigen.LogtimeDay{}, BaselineHours: h.logtime.baselineFor(zone.CampusID), DailyCapHours: capHours}
 	if !out.Enabled {
 		return apigen.GetLogtime200JSONResponse(out), nil
 	}
@@ -85,8 +112,10 @@ func (h *handlers) GetLogtime(ctx context.Context, req apigen.GetLogtimeRequestO
 		return nil, fmt.Errorf("logtime days: %w", err)
 	}
 	for _, r := range rows {
-		out.Days = append(out.Days, apigen.LogtimeDay{Date: openapi_types.Date{Time: r.Day}, Seconds: int(r.Seconds)})
-		out.TotalSeconds += int(r.Seconds)
+		seconds, counted := int(r.Seconds), countedSeconds(int(r.Seconds), capHours)
+		out.Days = append(out.Days, apigen.LogtimeDay{Date: openapi_types.Date{Time: r.Day}, Seconds: seconds, CountedSeconds: counted})
+		out.TotalSeconds += seconds
+		out.CountedSeconds += counted
 	}
 	if p.IsDemo {
 		// The review account has no sync; its seed is relative to the run,

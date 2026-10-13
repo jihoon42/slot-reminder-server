@@ -392,6 +392,11 @@ paths:
         for anyone else it is false, `days` is empty, `total_seconds` 0 and `as_of` null, and the app should not
         show the feature. `baseline_hours` are the campus's monthly reference marks, ascending (Gyeongsan: 40 and
         80), from a per-campus server setting; empty for a campus without one, since the marks differ by campus.
+
+        `daily_cap_hours` is the most of one day the campus counts (Gyeongsan's support grant counts a day up to
+        12 hours), from a per-campus server setting; null for a campus without one. `seconds` and `total_seconds`
+        are the intra's totals as they are, never cut; `counted_seconds` (per day and for the month) cuts each day
+        at the cap, and equals the uncut value when there is none. The app shows both: "12.9 h logged, 12 h counted".
       parameters:
         - name: month
           in: query
@@ -1040,7 +1045,7 @@ components:
 
     LogtimeMonth:
       type: object
-      required: [month, time_zone, enabled, as_of, days, total_seconds, baseline_hours]
+      required: [month, time_zone, enabled, as_of, days, total_seconds, counted_seconds, baseline_hours, daily_cap_hours]
       properties:
         month: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: "2026-10" }
         time_zone:
@@ -1058,18 +1063,28 @@ components:
           type: array
           description: Days with a total, ascending; days without one are left out (0)
           items: { $ref: "#/components/schemas/LogtimeDay" }
-        total_seconds: { type: integer, description: Sum of `days` }
+        total_seconds: { type: integer, description: "Sum of `days[].seconds`: the intra's totals, not cut at the cap" }
+        counted_seconds:
+          type: integer
+          description: "Sum of `days[].counted_seconds`: each day cut at `daily_cap_hours`; equal to `total_seconds` when there is no cap"
         baseline_hours:
           type: array
           description: The campus's monthly reference marks in hours, ascending (per-campus server setting); empty for a campus without one
           items: { type: integer }
+        daily_cap_hours:
+          type: integer
+          nullable: true
+          description: The most of one day the campus counts, in hours (per-campus server setting); null for a campus without a cap
 
     LogtimeDay:
       type: object
-      required: [date, seconds]
+      required: [date, seconds, counted_seconds]
       properties:
         date: { type: string, format: date, description: Calendar day in `time_zone` }
-        seconds: { type: integer, description: Logged-in time that day in seconds }
+        seconds: { type: integer, description: "Logged-in time that day in seconds, as the intra has it (not cut at the cap)" }
+        counted_seconds:
+          type: integer
+          description: "`seconds` cut at `daily_cap_hours`; equal to `seconds` when there is no cap"
 
     Timetable:
       type: object

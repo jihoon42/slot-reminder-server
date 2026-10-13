@@ -526,10 +526,13 @@ type Locale string
 
 // LogtimeDay defines model for LogtimeDay.
 type LogtimeDay struct {
+	// CountedSeconds `seconds` cut at `daily_cap_hours`; equal to `seconds` when there is no cap
+	CountedSeconds int `json:"counted_seconds"`
+
 	// Date Calendar day in `time_zone`
 	Date openapi_types.Date `json:"date"`
 
-	// Seconds Logged-in time that day in seconds
+	// Seconds Logged-in time that day in seconds, as the intra has it (not cut at the cap)
 	Seconds int `json:"seconds"`
 }
 
@@ -540,6 +543,12 @@ type LogtimeMonth struct {
 
 	// BaselineHours The campus's monthly reference marks in hours, ascending (per-campus server setting); empty for a campus without one
 	BaselineHours []int `json:"baseline_hours"`
+
+	// CountedSeconds Sum of `days[].counted_seconds`: each day cut at `daily_cap_hours`; equal to `total_seconds` when there is no cap
+	CountedSeconds int `json:"counted_seconds"`
+
+	// DailyCapHours The most of one day the campus counts, in hours (per-campus server setting); null for a campus without a cap
+	DailyCapHours *int `json:"daily_cap_hours"`
 
 	// Days Days with a total, ascending; days without one are left out (0)
 	Days []LogtimeDay `json:"days"`
@@ -553,7 +562,7 @@ type LogtimeMonth struct {
 	// TimeZone IANA zone the days are cut in (the campus's; the user's own `timezone` when the campus is unknown)
 	TimeZone string `json:"time_zone"`
 
-	// TotalSeconds Sum of `days`
+	// TotalSeconds Sum of `days[].seconds`: the intra's totals, not cut at the cap
 	TotalSeconds int `json:"total_seconds"`
 }
 

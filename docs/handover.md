@@ -14,7 +14,7 @@
 | 2 | 골격: config, store, migrate, /healthz, CI | 완료 |
 | 3 | `internal/intra` 42 클라이언트(리미터·페이지네이션·에러 분류·픽스처) | 완료 |
 | 4 | `internal/auth` 로그인·세션·계정, `/auth/*`·`/me` | 완료. **실제 42 앱으로 브라우저 로그인 왕복 확인** |
-| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-13: 로그타임 미러 단계 E + `GET /me/logtime`(`logtime-mirror`, 마이그레이션 9, 기본 꺼짐). **배포·켜기·확인 대기**(§6-16). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
+| 5 | `internal/syncer` 동기화 엔진·스케줄러, `tools/fake-intra` | 완료. **실제 계정으로 동기화 확인**(refresh 경로 포함, 슬롯 16청크 미러). 2026-10-13: 로그타임 미러 단계 E + `GET /me/logtime`(`logtime-mirror`, 마이그레이션 9, 기본 꺼짐). 2026-10-14 파일럿으로 인트라 달력과 일치 확인(§7), 전체 켜기는 시행일 뒤(§6-16). 같은 날 하루 상한 `logtime-daily-cap`(마이그레이션 없음) **배포·확인 대기**(§6-17). 2026-10-08: 예정 평가가 미러에 안 들어오던 문제 수정(`fix-upcoming-evals`, 마이그레이션 6) — **배포·확인 대기**(§6-12). 2026-10-09: 팀 없는 예정 평가의 과제를 scale→과제 수확으로 채움(`scale-projects`, 마이그레이션 7, PR #11 머지)과 그 이력 읽기 D의 실패가 동기화 전체를 막던 문제 수정(`fix-harvest-nonfatal`, 마이그레이션 8) — 둘 다 **배포·확인 대기**(§6-13) |
 | 6 | `internal/notify` 계획·훅·디스패처, `notify/apns`·`notify/fcm`, 기기·설정·알림 이력 API | 완료. APNs 키는 운영에 설정됨(2026-10-09, `deploy.md` §9); 실물 푸시 확인은 앱이 생기면(§6-2), FCM 키는 Android 앱 때. 2026-10-11: 실기기에서 본 알림 문제 셋(계획 시점에 굳은 문구, 지운 슬롯의 리마인더, 슬롯 리마인더 문구)을 `fix-notify-render`로 고침 — **배포·확인 대기**(§6-14) |
 | 7 | `internal/schedule` + 아젠다·평가·슬롯 창·동기화 상태·시간표·일정 API | 완료 |
 | 8 | `internal/ics` + 피드 API 4개, `seed-demo`(`internal/demo`), 정리 작업(`internal/cleanup`, 워커 고루틴) | 완료. 실제 캘린더 앱 구독 확인은 배포 뒤. 2026-10-11 `release-prep`(App Store 제출용): 데모 `DELETE /me`는 재시드, 정리 작업에 고아 평가·프로필 삭제, `/privacy`·`/support` 임베드 서빙 — **배포·확인 대기**(§6-15) |
@@ -98,7 +98,9 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 15. **App Store 제출 준비**(2026-10-11, 브랜치 `release-prep`, 기준은 `../ios/docs/release.md` §6 — 거기 적힌 문장들이 이 변경에 기댄다): (1) 개인정보 처리방침·지원 페이지를 앱이 `/privacy`·`/support`로 서빙한다(`internal/api/site/`의 HTML을 임베드, GET·HEAD, `text/html; charset=utf-8`, `Cache-Control: public, max-age=3600`; 운영자 이름·연락 이메일을 채웠다). Caddy·compose는 손대지 않아 운영 반영은 `docker compose pull && up -d`로 끝나고 Caddy 설정 실수로 API가 내려갈 길이 없다. (2) 데모 계정의 `DELETE /me`는 삭제 대신 재시드 + **요청한 세션만** 폐기(`api.Deps.DemoReset` ← `demo.Seed`, architecture §5.7, 스펙 설명 갱신) — 전에는 사용자 행이 통째로 지워져 `seed-demo` 전까지 데모 로그인이 막혔다. (3) 정리 작업이 앱 사용자가 아무도 뒤에 없는 `evaluations`(참여자 전부 탈퇴 계정·동료뿐, 어느 사용자의 예약 청크·알림도 가리키지 않음)와 계정도 참여자도 아닌 `intra_users`를 지운다(동기화가 1시간 안에 만진 줄은 다음 날; architecture §10, data-model §3.1·§3.2; 마이그레이션 없음). (4) `deploy/fetch-backup.sh`가 맥 사본을 최근 8개만 남기고, 심사 기간에는 매일 KST 16:00(UTC 07:00)에 `seed-demo`를 돌리는 cron(deploy.md §8). (5) 사용자에게 보이는 이름은 Telecadeta — ICS 캘린더 이름(4개 언어)·PRODID·로그인 오류 페이지 제목(roadmap §6 결정). OpenAPI 제목·README·설계 문서 제목·CLI 도움말의 "42 Slot Reminder"는 개발자용이라 그대로. (6) `slot_reminder` 문구: ko 본문 "…있습니다", en 제목 "Your open slot starts in {lead}". 머지 뒤 재배포 후 §7의 "release-prep 배포 뒤 확인"을 돌리고 이 항목을 지운다. iOS 쪽 숙제: `../ios/docs/release.md` §0의 "서버 Caddy가 `server/deploy/site/`를 서빙"은 이제 "앱 바이너리가 서빙"으로 고친다(`deploy/site/`는 없어졌다).
 
-16. **로그타임 미러 + `GET /me/logtime`**(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009, iOS 1.1 홈 탭 "이번 달 공부 시간"의 서버 쪽; 설계는 data-model §3.2·§5 E·§9-16, architecture §5.2 2-E·§5.5·§8·§12): `/v2/users/:id/locations`의 세션을 캠퍼스 시간대(`campuses`, 로그인 때 적고 옛 계정은 동기화가 `/v2/me`로 한 번 채움) 자정에서 잘라 날짜별 합계만 `logtime_days`에 저장한다(자리·세션 시각은 저장 안 함, 처리방침 1절에 적음). 동기화의 새 단계 E는 켜진 계정(`LOGTIME_ENABLED=true`면 전원, 아니면 `LOGTIME_PILOT_LOGINS`의 로그인)에만, 마지막 시도로부터 1시간(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 부르고, 실패하면 경고 로그(`"msg":"sync: locations failed, logtime postponed"` 등)만 남기고 A·B·C로 정상 마감한다. API는 `GET /me/logtime?month=YYYY-MM`(날짜별 합계, 합계, `as_of`, `time_zone`, `baseline_hours`; `enabled`는 계정 단위: 데모는 항상 시드된 이달 치를, 파일럿 로그인은 스위치와 무관하게, 나머지는 스위치가 꺼져 있으면 `enabled: false`에 빈 달). 기준치는 `.env`의 `LOGTIME_BASELINES=69:40/80`(경산의 월 지원 기준; 와일드카드 없음, 다른 캠퍼스는 빈 배열, 데모의 합성 캠퍼스는 `-1:40/80`). **열린 것**: (a) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터에서 `tools/intra-probe`를 다시 돌려 본다(어느 쪽이든 동작하게 짜 둠). (b) 날짜 기준·접속 중 처리·`primary=false` 세션은 배포 뒤 인트라 프로필의 로그타임 달력과 하루 단위로 대조해야 안다. (c) 개인정보 처리방침의 시행일은 2026-10-20으로 올렸다(10/13 배포로 10항의 "시행 7일 전 공지"를 지킨다; 언어별 섹션 머리에 이번 개정의 내용(1·2·3·4항)과 "그 전까지는 10/12 판 적용"을 한 줄로 알린다). 그 전에는 운영자 본인 계정만 `LOGTIME_PILOT_LOGINS`로 받아 인트라 달력과 대조한다. **전체 켜기(`LOGTIME_ENABLED=true`)는 시행일 이후, iOS 1.1 출시에 맞춰.** 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다. 머지·재배포 뒤 §7의 "logtime-mirror 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+16. **로그타임 미러 + `GET /me/logtime`**(2026-10-13, 브랜치 `logtime-mirror`, 마이그레이션 00009, iOS 1.1 홈 탭 "이번 달 공부 시간"의 서버 쪽; 설계는 data-model §3.2·§5 E·§9-16, architecture §5.2 2-E·§5.5·§8·§12): `/v2/users/:id/locations`의 세션을 캠퍼스 시간대(`campuses`, 로그인 때 적고 옛 계정은 동기화가 `/v2/me`로 한 번 채움) 자정에서 잘라 날짜별 합계만 `logtime_days`에 저장한다(자리·세션 시각은 저장 안 함, 처리방침 1절에 적음). 동기화의 새 단계 E는 켜진 계정(`LOGTIME_ENABLED=true`면 전원, 아니면 `LOGTIME_PILOT_LOGINS`의 로그인)에만, 마지막 시도로부터 1시간(앱이 `POST /me/sync`로 청한 뒤 처음 도는 동기화는 15분) 지났을 때만 부르고, 실패하면 경고 로그(`"msg":"sync: locations failed, logtime postponed"` 등)만 남기고 A·B·C로 정상 마감한다. API는 `GET /me/logtime?month=YYYY-MM`(날짜별 합계, 합계, `as_of`, `time_zone`, `baseline_hours`; `enabled`는 계정 단위: 데모는 항상 시드된 이달 치를, 파일럿 로그인은 스위치와 무관하게, 나머지는 스위치가 꺼져 있으면 `enabled: false`에 빈 달). 기준치는 `.env`의 `LOGTIME_BASELINES=69:40/80`(경산의 월 지원 기준; 와일드카드 없음, 다른 캠퍼스는 빈 배열, 데모의 합성 캠퍼스는 `-1:40/80`). **열린 것**: (a) 접속 중 세션이 `end_at: null`로 오는지는 2026-10-14 클러스터에서 `tools/intra-probe`를 다시 돌려 본다(어느 쪽이든 동작하게 짜 둠). (b) 날짜 기준은 2026-10-14 파일럿으로 확인됐다(운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 달력과 일치, 캠퍼스 시간대의 날 기준); 접속 중 처리·`primary=false` 세션은 더 대조해야 안다. (c) 개인정보 처리방침의 시행일은 2026-10-20으로 올렸다(10/13 배포로 10항의 "시행 7일 전 공지"를 지킨다; 언어별 섹션 머리에 이번 개정의 내용(1·2·3·4항)과 "그 전까지는 10/12 판 적용"을 한 줄로 알린다). 그 전에는 운영자 본인 계정만 `LOGTIME_PILOT_LOGINS`로 받아 인트라 달력과 대조한다. **전체 켜기(`LOGTIME_ENABLED=true`)는 시행일 이후, iOS 1.1 출시에 맞춰.** 읽을 때마다 이달 전체를 다시 계산하므로 미리 모아 둘 이득이 없다. 머지·재배포 뒤 §7의 "logtime-mirror 배포 뒤 확인"을 돌리고 이 항목을 지운다.
+
+17. **로그타임 하루 상한**(2026-10-14, 브랜치 `logtime-daily-cap`, 마이그레이션 없음; 설계는 data-model §3.2·§9-16, architecture §5.5·§8·§12): 42경산은 지원금 산정 때 하루 로그타임을 최대 12시간까지만 인정한다(파일럿에서 운영자 계정의 10/9가 12.90h였다). 캠퍼스 규칙이라 `LOGTIME_BASELINES`처럼 캠퍼스별 서버 설정 `LOGTIME_DAILY_CAP_HOURS=69:12,-1:12`(캠퍼스 id:시간, 정수 1~24, 와일드카드 없음, 목록에 없는 캠퍼스는 상한 없음; 파싱·검증은 `config`의 기준치 옆)로 두고 사용자 설정은 없다. 저장(`logtime_days.seconds`)은 인트라 원값 그대로이고 상한은 **읽을 때만** 적용한다: `GET /me/logtime`에 `daily_cap_hours`(정수, 없으면 null), 달의 `counted_seconds`(날짜별 `min(seconds, 상한)`의 합; 상한이 없으면 `total_seconds`와 같다), `days[].counted_seconds`가 늘었고 `seconds`·`total_seconds`는 원값 합 그대로다(스펙에 필수 필드 셋 추가, 버전 범프 없음; iOS 1.1 홈 탭이 "12.9h 접속, 12h 인정"을 보여 준다). 데모 시드는 오늘 전 가장 가까운 일요일 아닌 날을 13.5시간으로 넣어 홈 탭에서 상한이 보인다(1일, 또는 1일이 일요일인 2일에는 없음). 머지 뒤 재배포 + `.env`에 상한 한 줄(deploy.md §11) → §7의 "logtime-daily-cap 배포 뒤 확인"을 돌리고 이 항목을 지운다.
 
 ## 7. 다음 단계 체크리스트
 
@@ -230,6 +232,8 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 
 마이그레이션 00009(`campuses`, `logtime_days`, `sync_states` 컬럼 셋)가 있다. 기본은 꺼져 있으므로 배포만으로는 데모 계정(시드된 이달 치, 항상 `enabled: true`) 말고는 달라지지 않는다. 절차는 `docs/deploy.md` §11: 먼저 운영자 계정만 파일럿으로, 전체는 처리방침 시행일 2026-10-20 이후 iOS 1.1 출시에 맞춰.
 
+**2026-10-14 파일럿 결과**: 운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 프로필의 로그타임 달력과 일치했고, 캠퍼스 시간대의 날 기준이 확인됐다(§6-16 (b)). 12.90h는 경산의 하루 상한 12시간을 넘는 실제 사례라 `logtime-daily-cap`(§6-17)으로 이어졌다.
+
 - [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `docker compose ps`에서 `migrate: exited (0)`(`current version: 9`), `app: healthy`. 로그인·동기화·알림이 전과 같은지(`"msg":"sync"` 줄에 `logtime_call=false`).
 - [ ] 파일럿 켜기: `.env`에 `LOGTIME_PILOT_LOGINS=<운영자 42 로그인>`, `LOGTIME_BASELINES=69:40/80,-1:40/80` → `docker compose up -d app` → 시작 로그 `worker started`에 `logtime=false`, `logtime_pilots=1`. 다른 계정의 `"msg":"sync"` 줄은 `logtime_call=false` 그대로.
 - [ ] 첫 동기화 로그(운영 로그는 JSON):
@@ -239,7 +243,7 @@ docker compose logs --since 10m app | grep -E '"msg":"sync(: campus learned from
 ```
 
   기대: 옛 계정은 `campus learned from /v2/me` 한 줄 뒤 `"msg":"sync"`에 `logtime_call=true`, `logtime_days`가 이달 날 수 안팎. 다음 동기화부터 한 시간 안에는 `logtime_call=false`. 경고 `locations failed, logtime postponed`가 반복되면 `err`를 본다(403이면 42 앱 스코프 문제).
-- [ ] API:
+- [x] API(2026-10-14 확인: 운영자 계정의 10/8 5.50h, 10/9 12.90h가 인트라 달력과 일치, 캠퍼스 시간대 날짜 기준 확인됨):
 
 ```sh
 curl -s https://api.slotremind.com/v1/me/logtime -H 'authorization: Bearer <session_token>'   # 붙여넣을 때 토큰은 지운다
@@ -257,6 +261,23 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 - [ ] 앱 포그라운드 경로: 앱(또는 `curl -X POST …/v1/me/sync`)으로 동기화를 청한 뒤 15분 안에 두 번째 요청을 보내도 `logtime_call`이 한 번만 서는지.
 - [ ] 개인정보 처리방침: `/privacy`의 시행일이 두 언어 모두 2026년 10월 20일이고, 그 아래 개정 안내 줄(1·2·3·4항, 그 전까지는 10/12 판)과 1항의 접속 시간 항목이 보이는지.
 - [ ] 전체 켜기(2026-10-20 이후, iOS 1.1 출시에 맞춰): `.env`에 `LOGTIME_ENABLED=true` → `docker compose up -d app` → `worker started`에 `logtime=true` → 한 시간 안에 다른 계정의 `"msg":"sync"` 줄에도 `logtime_call=true`, DB 질의의 `unread`가 0. 그러면 §6-16을 지운다.
+
+### logtime-daily-cap 배포 뒤 확인 (2026-10-14, §6-17)
+
+마이그레이션은 없다. 상한은 `.env`에 없으면 어느 캠퍼스에도 걸리지 않으므로(`daily_cap_hours: null`, `counted_seconds` = `total_seconds`) 배포만으로는 응답에 필드 셋이 늘 뿐이다. 절차는 `docs/deploy.md` §11.
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `app: healthy`(`migrate`는 그대로 버전 9).
+- [ ] `.env`에 `LOGTIME_DAILY_CAP_HOURS=69:12,-1:12` → `docker compose up -d app`.
+- [ ] API(운영자 세션; 붙여넣을 때 토큰은 지운다):
+
+```sh
+curl -s https://api.slotremind.com/v1/me/logtime -H 'authorization: Bearer <session_token>'
+```
+
+  기대: `daily_cap_hours: 12`. 10/9는 `seconds` 46440(12.90h) 그대로에 `counted_seconds` 43200, 10/8은 둘 다 19800(5.50h). 달의 `counted_seconds`는 `total_seconds`보다 12시간을 넘긴 날의 초과분만큼(10/9 기준 3240) 작고, 12시간을 안 넘는 날은 둘이 같다.
+- [ ] 데모: `docker compose exec app /slotreminder seed-demo`(심사 기간 cron이 매일 KST 16:00에도 돈다) 뒤 `POST /v1/auth/demo` 세션으로 같은 요청 → `daily_cap_hours: 12`, 오늘 전 가장 가까운 일요일 아닌 날이 `seconds` 48600·`counted_seconds` 43200(1일, 또는 1일이 일요일인 2일에는 없음), 나머지 날은 둘이 같다.
+- [ ] 상한을 지운 `.env`로 올리면(`LOGTIME_DAILY_CAP_HOURS` 줄 삭제 → `up -d app`) `daily_cap_hours: null`, `counted_seconds` = `total_seconds`; 확인했으면 다시 넣는다. 다른 캠퍼스 계정이 생기면 그 계정은 상한 줄이 있어도 null.
+- [ ] 끝나면 §6-17을 지운다.
 
 ### 앱이 붙을 때
 
