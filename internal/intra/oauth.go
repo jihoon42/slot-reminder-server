@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -58,6 +59,40 @@ func (c *Client) Refresh(ctx context.Context, refreshToken string) (Token, error
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {refreshToken},
 	})
+}
+
+// The application's own token (the client_credentials grant), for the
+// reads the intra refuses a student token: the user's exam registrations
+// (/v2/users/:id/exams is 403 for a student, 200 for the application,
+// probe 2026-10-14). It carries no refresh token and is simply fetched
+// again when it expires, or once when a call answers 401 (revoked early).
+// Such a token can read any user's exams, so the one rule of its use is
+// that it is only ever asked about the user being synced, by that user's
+// own 42 id (architecture.md §6). It is never logged.
+const appTokenLeeway = 5 * time.Minute
+
+type appToken struct {
+	mu        sync.Mutex
+	token     string
+	expiresAt time.Time
+}
+
+// appAccessToken returns the application token, fetching a new one when
+// none is cached, when the cached one expires within appTokenLeeway, or
+// when stale names the cached one (a call with it answered 401). A stale
+// token another caller has already replaced is not fetched twice.
+func (c *Client) appAccessToken(ctx context.Context, stale string) (string, error) {
+	c.app.mu.Lock()
+	defer c.app.mu.Unlock()
+	if c.app.token != "" && c.app.token != stale && time.Until(c.app.expiresAt) > appTokenLeeway {
+		return c.app.token, nil
+	}
+	tok, err := c.token(ctx, url.Values{"grant_type": {"client_credentials"}})
+	if err != nil {
+		return "", err
+	}
+	c.app.token, c.app.expiresAt = tok.AccessToken, tok.ExpiresAt
+	return c.app.token, nil
 }
 
 type wireToken struct {

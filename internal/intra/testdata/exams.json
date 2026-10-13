@@ -1,0 +1,47 @@
+[
+ {
+  "id": 20001,
+  "name": "EXAM",
+  "begin_at": "2026-10-06T06:00:00.000Z",
+  "end_at": "2026-10-06T09:00:00.000Z",
+  "location": "cluster3",
+  "ip_range": "10.11.0.0/16",
+  "max_people": 60,
+  "nbr_subscribers": 41,
+  "campus": {"id": 69, "name": "Gyeongsan"},
+  "cursus": [{"id": 21, "name": "42cursus", "slug": "42cursus"}],
+  "projects": [{"id": 1320, "name": "Exam Rank 02", "slug": "exam-rank-02"}, {"id": 1321, "name": "Exam Rank 03", "slug": "exam-rank-03"}],
+  "created_at": "2026-09-20T01:00:00.000Z",
+  "updated_at": "2026-10-06T09:05:00.000Z"
+ },
+ {
+  "id": 20002,
+  "name": "EXAM",
+  "begin_at": "2026-10-20T06:00:00.000Z",
+  "end_at": "2026-10-20T09:00:00.000Z",
+  "location": "cluster3",
+  "ip_range": "10.11.0.0/16",
+  "max_people": 60,
+  "nbr_subscribers": 12,
+  "campus": {"id": 69, "name": "Gyeongsan"},
+  "cursus": [{"id": 21, "name": "42cursus", "slug": "42cursus"}],
+  "projects": [{"id": 1320, "name": "Exam Rank 02", "slug": "exam-rank-02"}],
+  "created_at": "2026-10-01T01:00:00.000Z",
+  "updated_at": "2026-10-13T12:00:00.000Z"
+ },
+ {
+  "id": 20003,
+  "name": "C Piscine Exam 00",
+  "begin_at": "2026-11-24T06:00:00.000Z",
+  "end_at": "2026-11-24T10:00:00.000Z",
+  "location": null,
+  "ip_range": "10.11.0.0/16",
+  "max_people": null,
+  "nbr_subscribers": 3,
+  "campus": {"id": 69, "name": "Gyeongsan"},
+  "cursus": [{"id": 9, "name": "C Piscine", "slug": "c-piscine"}],
+  "projects": [],
+  "created_at": "2026-10-10T01:00:00.000Z",
+  "updated_at": "2026-10-10T01:00:00.000Z"
+ }
+]

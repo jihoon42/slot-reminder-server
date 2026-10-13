@@ -209,6 +209,21 @@ type Location struct {
 	Primary  bool
 }
 
+// Exam is one exam session as /v2/users/{id}/exams returns it to the
+// application token (probe 2026-10-14; the student token gets 403), reduced
+// to what the mirror keeps: when and where it is, its name and campus. The
+// IP range, the capacity, the subscriber count, the cursus and the projects
+// are in the response and are dropped here (data-model.md §3.2).
+type Exam struct {
+	ID         int64
+	Name       string
+	BeginAt    time.Time
+	EndAt      time.Time
+	Location   string // "cluster3", "" when the intra gives none
+	CampusID   int64  // campus.id, 0 when absent
+	CampusName string
+}
+
 // ---------------------------------------------------------------- wire types
 //
 // Field names follow the intra's JSON. Only fields the decoders use are
@@ -495,6 +510,38 @@ func decodeLocations(items []json.RawMessage) (out []Location, skipped int) {
 			continue
 		}
 		out = append(out, Location{ID: w.ID, BeginAt: *w.BeginAt, EndAt: w.EndAt, CampusID: w.CampusID, Primary: w.Primary})
+	}
+	return out, skipped
+}
+
+// decodeExams is lenient like decodeLocations: an exam needs an id, a
+// begin_at and an end_at after it; one that lacks them, or does not decode,
+// is skipped and counted, never fatal. The campus is an object the intra
+// may omit; a shape it does not take leaves the campus unknown rather than
+// dropping the exam.
+func decodeExams(items []json.RawMessage) (out []Exam, skipped int) {
+	for _, raw := range items {
+		var w struct {
+			ID       int64           `json:"id"`
+			Name     string          `json:"name"`
+			BeginAt  *time.Time      `json:"begin_at"`
+			EndAt    *time.Time      `json:"end_at"`
+			Location string          `json:"location"`
+			Campus   json.RawMessage `json:"campus"`
+		}
+		if err := json.Unmarshal(raw, &w); err != nil || w.ID == 0 || w.BeginAt == nil || w.EndAt == nil || !w.EndAt.After(*w.BeginAt) {
+			skipped++
+			continue
+		}
+		x := Exam{ID: w.ID, Name: w.Name, BeginAt: *w.BeginAt, EndAt: *w.EndAt, Location: w.Location}
+		var campus struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(w.Campus, &campus) == nil {
+			x.CampusID, x.CampusName = campus.ID, campus.Name
+		}
+		out = append(out, x)
 	}
 	return out, skipped
 }
