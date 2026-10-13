@@ -38,6 +38,9 @@ type Deps struct {
 	// Logtime is what GET /me/logtime tells the app about the logtime mirror
 	// (logtime.go): whether the worker fills it, and the campus baselines.
 	Logtime LogtimeConfig
+	// Exams is the same for GET /me/exams (exams.go): for whom the worker
+	// fills the exam mirror.
+	Exams ExamsConfig
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB; timetables and settings are tiny
@@ -72,7 +75,7 @@ func New(d Deps) http.Handler {
 	}
 
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
-		publicBaseURL: d.PublicBaseURL, now: d.Now, demoReset: d.DemoReset, logtime: d.Logtime}
+		publicBaseURL: d.PublicBaseURL, now: d.Now, demoReset: d.DemoReset, logtime: d.Logtime, exams: d.Exams}
 	if h.now == nil {
 		h.now = time.Now
 	}
