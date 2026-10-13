@@ -34,6 +34,10 @@ type Deps struct {
 	// DemoReset re-seeds the review account (internal/demo.Seed): DELETE /me on
 	// it resets the data instead of deleting the account. nil answers 503.
 	DemoReset func(ctx context.Context) error
+
+	// Logtime is what GET /me/logtime tells the app about the logtime mirror
+	// (logtime.go): whether the worker fills it, and the campus baselines.
+	Logtime LogtimeConfig
 }
 
 const maxBodyBytes = 1 << 20 // 1 MiB; timetables and settings are tiny
@@ -68,7 +72,7 @@ func New(d Deps) http.Handler {
 	}
 
 	h := &handlers{db: d.DB, version: d.Version, auth: d.Auth, limiter: newIPLimiter(codeAttemptsPerMinute), log: d.Logger,
-		publicBaseURL: d.PublicBaseURL, now: d.Now, demoReset: d.DemoReset}
+		publicBaseURL: d.PublicBaseURL, now: d.Now, demoReset: d.DemoReset, logtime: d.Logtime}
 	if h.now == nil {
 		h.now = time.Now
 	}

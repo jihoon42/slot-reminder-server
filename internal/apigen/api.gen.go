@@ -524,6 +524,39 @@ type FeedInput struct {
 // is a deliberate spec bump because the apps ship the matching translations.
 type Locale string
 
+// LogtimeDay defines model for LogtimeDay.
+type LogtimeDay struct {
+	// Date Calendar day in `time_zone`
+	Date openapi_types.Date `json:"date"`
+
+	// Seconds Logged-in time that day in seconds
+	Seconds int `json:"seconds"`
+}
+
+// LogtimeMonth defines model for LogtimeMonth.
+type LogtimeMonth struct {
+	// AsOf The instant the totals count up to; null until the first read
+	AsOf *time.Time `json:"as_of"`
+
+	// BaselineHours The campus's reference marks in hours, ascending (server setting); empty when there are none
+	BaselineHours []int `json:"baseline_hours"`
+
+	// Days Days with a total, ascending; days without one are left out (0)
+	Days []LogtimeDay `json:"days"`
+
+	// Enabled False while the server runs without the logtime mirror; the other fields are then empty
+	Enabled bool `json:"enabled"`
+
+	// Month Example: 2026-10
+	Month string `json:"month"`
+
+	// TimeZone IANA zone the days are cut in (the campus's; the user's own `timezone` when the campus is unknown)
+	TimeZone string `json:"time_zone"`
+
+	// TotalSeconds Sum of `days`
+	TotalSeconds int `json:"total_seconds"`
+}
+
 // Notification defines model for Notification.
 type Notification struct {
 	Body      string    `json:"body"`
@@ -839,6 +872,12 @@ type ListEventsParams struct {
 	To To `form:"to" json:"to"`
 }
 
+// GetLogtimeParams defines parameters for GetLogtime.
+type GetLogtimeParams struct {
+	// Month Calendar month `YYYY-MM` in the campus time zone; the current month there when omitted
+	Month *string `form:"month,omitempty" json:"month,omitempty"`
+}
+
 // ListNotificationsParams defines parameters for ListNotifications.
 type ListNotificationsParams struct {
 	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
@@ -1128,6 +1167,9 @@ type ServerInterface interface {
 	// RevokeFeed Revoke a feed URL
 	// (DELETE /me/feeds/{feedId})
 	RevokeFeed(w http.ResponseWriter, r *http.Request, feedId int64)
+	// GetLogtime Daily logtime totals of one month, as mirrored from the intra
+	// (GET /me/logtime)
+	GetLogtime(w http.ResponseWriter, r *http.Request, params GetLogtimeParams)
 	// ListNotifications Notification history (newest first)
 	// (GET /me/notifications)
 	ListNotifications(w http.ResponseWriter, r *http.Request, params ListNotificationsParams)
@@ -1299,6 +1341,12 @@ func (_ Unimplemented) CreateFeed(w http.ResponseWriter, r *http.Request) {
 // RevokeFeed Revoke a feed URL
 // (DELETE /me/feeds/{feedId})
 func (_ Unimplemented) RevokeFeed(w http.ResponseWriter, r *http.Request, feedId int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetLogtime Daily logtime totals of one month, as mirrored from the intra
+// (GET /me/logtime)
+func (_ Unimplemented) GetLogtime(w http.ResponseWriter, r *http.Request, params GetLogtimeParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1947,6 +1995,39 @@ func (siw *ServerInterfaceWrapper) RevokeFeed(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetLogtime operation middleware
+func (siw *ServerInterfaceWrapper) GetLogtime(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetLogtimeParams
+
+	// ------------- Optional query parameter "month" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "month", r.URL.Query(), &params.Month, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "month"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "month", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLogtime(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListNotifications operation middleware
 func (siw *ServerInterfaceWrapper) ListNotifications(w http.ResponseWriter, r *http.Request) {
 
@@ -2457,6 +2538,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/me/sync", wrapper.RequestSync)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/logtime", wrapper.GetLogtime)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/timetables", wrapper.ListTimetables)
@@ -3459,6 +3543,56 @@ func (response RevokeFeed404JSONResponse) VisitRevokeFeedResponse(w http.Respons
 	return err
 }
 
+type GetLogtimeRequestObject struct {
+	Params GetLogtimeParams
+}
+
+type GetLogtimeResponseObject interface {
+	VisitGetLogtimeResponse(w http.ResponseWriter) error
+}
+
+type GetLogtime200JSONResponse LogtimeMonth
+
+func (response GetLogtime200JSONResponse) VisitGetLogtimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLogtime400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetLogtime400JSONResponse) VisitGetLogtimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLogtime401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetLogtime401JSONResponse) VisitGetLogtimeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListNotificationsRequestObject struct {
 	Params ListNotificationsParams
 }
@@ -4227,6 +4361,9 @@ type StrictServerInterface interface {
 	// RevokeFeed Revoke a feed URL
 	// (DELETE /me/feeds/{feedId})
 	RevokeFeed(ctx context.Context, request RevokeFeedRequestObject) (RevokeFeedResponseObject, error)
+	// GetLogtime Daily logtime totals of one month, as mirrored from the intra
+	// (GET /me/logtime)
+	GetLogtime(ctx context.Context, request GetLogtimeRequestObject) (GetLogtimeResponseObject, error)
 	// ListNotifications Notification history (newest first)
 	// (GET /me/notifications)
 	ListNotifications(ctx context.Context, request ListNotificationsRequestObject) (ListNotificationsResponseObject, error)
@@ -4878,6 +5015,32 @@ func (sh *strictHandler) RevokeFeed(w http.ResponseWriter, r *http.Request, feed
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeFeedResponseObject); ok {
 		if err := validResponse.VisitRevokeFeedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetLogtime operation middleware
+func (sh *strictHandler) GetLogtime(w http.ResponseWriter, r *http.Request, params GetLogtimeParams) {
+	var request GetLogtimeRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetLogtime(ctx, request.(GetLogtimeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLogtime")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetLogtimeResponseObject); ok {
+		if err := validResponse.VisitGetLogtimeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

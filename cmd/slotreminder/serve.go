@@ -30,7 +30,8 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 	}
 	defer pool.Close()
 
-	deps := api.Deps{DB: pool, Queries: pool, Tx: pool, Version: version, TrustProxy: cfg.TrustProxy, PublicBaseURL: cfg.PublicBaseURL}
+	deps := api.Deps{DB: pool, Queries: pool, Tx: pool, Version: version, TrustProxy: cfg.TrustProxy, PublicBaseURL: cfg.PublicBaseURL,
+		Logtime: api.LogtimeConfig{Enabled: cfg.Logtime.Enabled, Baselines: cfg.Logtime.Baselines, DefaultBaseline: cfg.Logtime.Default}}
 	// DELETE /me on the demo account puts the seed back (architecture §5.7).
 	deps.DemoReset = func(ctx context.Context) error {
 		_, err := demo.Seed(ctx, pool, demo.Options{})

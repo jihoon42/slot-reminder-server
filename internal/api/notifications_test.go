@@ -20,6 +20,13 @@ var testNow = time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC)
 // (user 100001).
 func newDBServer(t *testing.T) (http.Handler, *store.Pool) {
 	t.Helper()
+	return newDBServerWith(t, nil)
+}
+
+// newDBServerWith is newDBServer with a hand on the Deps before the server
+// is built (the logtime settings).
+func newDBServerWith(t *testing.T, tweak func(*Deps)) (http.Handler, *store.Pool) {
+	t.Helper()
 	pool := testdb.New(t)
 	ctx := context.Background()
 	for _, stmt := range []string{
@@ -32,8 +39,12 @@ func newDBServer(t *testing.T) (http.Handler, *store.Pool) {
 		}
 	}
 	base, _ := url.Parse("https://api.example.com")
-	return New(Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: &fakeAuth{}, PublicBaseURL: base,
-		Now: func() time.Time { return testNow }}), pool
+	deps := Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: &fakeAuth{}, PublicBaseURL: base,
+		Now: func() time.Time { return testNow }}
+	if tweak != nil {
+		tweak(&deps)
+	}
+	return New(deps), pool
 }
 
 const installA = "11111111-2222-4333-8444-555555555555"
