@@ -192,3 +192,50 @@ func TestLogtimeDailyCap(t *testing.T) {
 		t.Errorf("want both settings named, got %v", err)
 	}
 }
+
+// The exam mirror is switched on like the logtime mirror: off by default,
+// for the pilot logins whatever the switch, for everyone once it is on.
+func TestExamSettings(t *testing.T) {
+	c, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Exams.Enabled || c.Exams.PilotLogins != nil {
+		t.Errorf("exams must be off, with no pilots, by default: %+v", c.Exams)
+	}
+	// The review account's exam notices have a switch of their own, off
+	// by default.
+	if c.Demo.ExamNotices {
+		t.Error("the demo account's exam notices must be off by default")
+	}
+	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "DEMO_EXAM_NOTICES": "true"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Demo.ExamNotices {
+		t.Error("DEMO_EXAM_NOTICES=true not read")
+	}
+	if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "DEMO_EXAM_NOTICES": "yes"})); err == nil || !strings.Contains(err.Error(), "DEMO_EXAM_NOTICES") {
+		t.Errorf("want an error naming DEMO_EXAM_NOTICES, got %v", err)
+	}
+	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "EXAMS_ENABLED": "true", "EXAMS_PILOT_LOGINS": " jkim2, Demo_Jane ,"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Exams.Enabled || len(c.Exams.PilotLogins) != 2 || !c.Exams.PilotLogins["jkim2"] || !c.Exams.PilotLogins["demo_jane"] {
+		t.Errorf("exams: %+v", c.Exams)
+	}
+	for _, bad := range []string{",", "j kim", "jkim2@student.42gyeongsan.kr"} {
+		if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "EXAMS_PILOT_LOGINS": bad})); err == nil || !strings.Contains(err.Error(), "EXAMS_PILOT_LOGINS") {
+			t.Errorf("%q: want an error naming EXAMS_PILOT_LOGINS, got %v", bad, err)
+		}
+	}
+	if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "EXAMS_ENABLED": "yes"})); err == nil || !strings.Contains(err.Error(), "EXAMS_ENABLED") {
+		t.Errorf("want an error naming EXAMS_ENABLED, got %v", err)
+	}
+	// The two mirrors are switched independently.
+	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "LOGTIME_ENABLED": "true"}))
+	if err != nil || !c.Logtime.Enabled || c.Exams.Enabled {
+		t.Errorf("logtime on, exams off: %v %+v %+v", err, c.Logtime.Enabled, c.Exams.Enabled)
+	}
+}

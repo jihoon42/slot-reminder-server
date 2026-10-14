@@ -16,9 +16,13 @@
 // ones inside it, without a range the whole history, paged, which is what
 // the sync's one-time scale → project harvest reads. /v2/users/{id}/locations
 // serves made-up sessions of the last 45 days for the logtime mirror
-// (LOGTIME_ENABLED=true on the server). Every response also carries
-// X-Hourly-Ratelimit-Remaining so the server's limiter sees what it would
-// see in production.
+// (LOGTIME_ENABLED=true on the server). /v2/users/{id}/exams serves
+// exams.json (shifted so its newest begins three days from now) to the
+// application token only, which the token endpoint hands out for the
+// client_credentials grant, as the intra does (EXAMS_ENABLED=true on the
+// server; a student token gets 403 there, as on the intra). Every response
+// also carries X-Hourly-Ratelimit-Remaining so the server's limiter sees
+// what it would see in production.
 package main
 
 import (
@@ -42,14 +46,16 @@ type fake struct {
 	dir             string
 	tokens          atomic.Int64
 	locationsStatus int // when not 0, /v2/users/{id}/locations answers with this status and no sessions
+	examsStatus     int // when not 0, /v2/users/{id}/exams answers with this status (403: the intra took the permission away)
 }
 
 func main() {
 	addr := flag.String("addr", ":8484", "listen address")
 	dir := flag.String("fixtures", "internal/intra/testdata", "fixture directory (me.json, scale_teams.json, slots.json, projects.json)")
 	locationsStatus := flag.Int("locations-status", 0, "answer /v2/users/{id}/locations with this HTTP status instead of sessions (502: watch the sync go through without the logtime)")
+	examsStatus := flag.Int("exams-status", 0, "answer /v2/users/{id}/exams with this HTTP status instead of exams (403: watch the sync go through without the exams)")
 	flag.Parse()
-	f := &fake{dir: *dir, locationsStatus: *locationsStatus}
+	f := &fake{dir: *dir, locationsStatus: *locationsStatus, examsStatus: *examsStatus}
 	for _, name := range []string{"me.json", "scale_teams.json", "slots.json", "projects.json"} {
 		if _, err := os.Stat(filepath.Join(*dir, name)); err != nil {
 			log.Fatalf("fixture %s: %v", name, err)
@@ -63,6 +69,7 @@ func main() {
 	mux.HandleFunc("GET /v2/users/{id}/scale_teams", f.auth(f.scaleTeams))
 	mux.HandleFunc("GET /v2/me/slots", f.auth(f.slots))
 	mux.HandleFunc("GET /v2/users/{id}/locations", f.auth(f.locations))
+	mux.HandleFunc("GET /v2/users/{id}/exams", f.auth(f.exams))
 	mux.HandleFunc("GET /v2/projects/{id}", f.auth(f.project))
 	log.Printf("fake intra listening on %s, fixtures from %s", *addr, *dir)
 	log.Fatal(http.ListenAndServe(*addr, logRequests(mux)))
@@ -95,22 +102,29 @@ func (f *fake) token(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	w.Header().Set("Content-Type", "application/json")
 	grant := r.PostForm.Get("grant_type")
+	n := f.tokens.Add(1)
 	switch {
 	case grant == "authorization_code" && strings.HasPrefix(r.PostForm.Get("code"), "fake-code-"):
 	case grant == "refresh_token" && strings.HasPrefix(r.PostForm.Get("refresh_token"), "fake-refresh-"):
+	case grant == "client_credentials":
+		// The application's own token: no refresh token, as on the intra.
+		fmt.Fprintf(w, `{"access_token":"fake-app-%d","token_type":"bearer","expires_in":7200,"scope":"public","created_at":%d}`, n, time.Now().Unix())
+		return
 	default:
 		w.WriteHeader(400)
 		fmt.Fprint(w, `{"error":"invalid_grant","error_description":"fake intra: unknown code or refresh token"}`)
 		return
 	}
-	n := f.tokens.Add(1)
 	fmt.Fprintf(w, `{"access_token":"fake-access-%d","token_type":"bearer","expires_in":7200,"refresh_token":"fake-refresh-%d","scope":"public projects","created_at":%d}`,
 		n, n, time.Now().Unix())
 }
 
+// auth admits a user token (fake-access-) or the application token
+// (fake-app-); which one a route wants is the route's business (exams).
 func (f *fake) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer fake-access-") {
+		bearer := r.Header.Get("Authorization")
+		if !strings.HasPrefix(bearer, "Bearer fake-access-") && !strings.HasPrefix(bearer, "Bearer fake-app-") {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(401)
 			fmt.Fprint(w, `{"error":"invalid_token"}`)
@@ -245,6 +259,34 @@ func (f *fake) locations(w http.ResponseWriter, r *http.Request) {
 			}
 			items = append(items, item)
 		}
+	}
+	f.serve(w, r, items)
+}
+
+// exams is /v2/users/{id}/exams, the user's exam registrations: exams.json
+// shifted so its newest begins three days from now, served to the
+// application token only, as the intra does (a student token is 403 there,
+// probe 2026-10-14). Without the fixture file the user has no registrations.
+func (f *fake) exams(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case f.examsStatus != 0:
+		w.WriteHeader(f.examsStatus)
+		fmt.Fprint(w, `{"error":"fake intra: exams unavailable"}`)
+		return
+	case !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer fake-app-"):
+		w.WriteHeader(403)
+		fmt.Fprint(w, `{"error":"Access Denied","message":"You are not authorized to access this page."}`)
+		return
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "exams.json")); err != nil {
+		f.serve(w, r, nil)
+		return
+	}
+	items, err := f.load("exams.json", 72*time.Hour)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
 	}
 	f.serve(w, r, items)
 }

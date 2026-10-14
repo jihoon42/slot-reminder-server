@@ -250,7 +250,7 @@ func (q *Queries) FinishSyncOK(ctx context.Context, arg FinishSyncOKParams) erro
 }
 
 const getSyncState = `-- name: GetSyncState :one
-SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at, scales_harvested_at, scales_harvest_attempted_at, sync_requested_at, logtime_attempted_at, logtime_synced_at FROM sync_states WHERE user_id = $1
+SELECT user_id, next_sync_at, lease_until, last_started_at, last_success_at, last_error, consecutive_failures, paused_reason, updated_at, scales_harvested_at, scales_harvest_attempted_at, sync_requested_at, logtime_attempted_at, logtime_synced_at, exams_attempted_at, exams_synced_at FROM sync_states WHERE user_id = $1
 `
 
 func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, error) {
@@ -271,6 +271,8 @@ func (q *Queries) GetSyncState(ctx context.Context, userID int64) (SyncState, er
 		&i.SyncRequestedAt,
 		&i.LogtimeAttemptedAt,
 		&i.LogtimeSyncedAt,
+		&i.ExamsAttemptedAt,
+		&i.ExamsSyncedAt,
 	)
 	return i, err
 }
@@ -486,7 +488,7 @@ SET next_sync_at = CASE
     sync_requested_at = now()
 FROM (SELECT p.user_id AS prev_user_id, p.next_sync_at AS previous FROM sync_states p WHERE p.user_id = $1) prev
 WHERE s.user_id = prev.prev_user_id
-RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, s.scales_harvested_at, s.scales_harvest_attempted_at, s.sync_requested_at, s.logtime_attempted_at, s.logtime_synced_at, (s.next_sync_at < prev.previous)::boolean AS requested
+RETURNING s.user_id, s.next_sync_at, s.lease_until, s.last_started_at, s.last_success_at, s.last_error, s.consecutive_failures, s.paused_reason, s.updated_at, s.scales_harvested_at, s.scales_harvest_attempted_at, s.sync_requested_at, s.logtime_attempted_at, s.logtime_synced_at, s.exams_attempted_at, s.exams_synced_at, (s.next_sync_at < prev.previous)::boolean AS requested
 `
 
 type RequestSyncNowRow struct {
@@ -504,6 +506,8 @@ type RequestSyncNowRow struct {
 	SyncRequestedAt          *time.Time `json:"sync_requested_at"`
 	LogtimeAttemptedAt       *time.Time `json:"logtime_attempted_at"`
 	LogtimeSyncedAt          *time.Time `json:"logtime_synced_at"`
+	ExamsAttemptedAt         *time.Time `json:"exams_attempted_at"`
+	ExamsSyncedAt            *time.Time `json:"exams_synced_at"`
 	Requested                bool       `json:"requested"`
 }
 
@@ -530,6 +534,8 @@ func (q *Queries) RequestSyncNow(ctx context.Context, userID int64) (RequestSync
 		&i.SyncRequestedAt,
 		&i.LogtimeAttemptedAt,
 		&i.LogtimeSyncedAt,
+		&i.ExamsAttemptedAt,
+		&i.ExamsSyncedAt,
 		&i.Requested,
 	)
 	return i, err

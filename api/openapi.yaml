@@ -39,6 +39,8 @@ tags:
     description: State of the 42 mirror sync
   - name: logtime
     description: Daily logtime totals mirrored from the intra (home tab "study time this month")
+  - name: exams
+    description: Exam sessions the user is registered for, mirrored from the intra
   - name: system
     description: Health
 
@@ -409,6 +411,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LogtimeMonth" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  # ---------------------------------------------------------------- exams
+  /me/exams:
+    get:
+      tags: [exams]
+      operationId: listExams
+      summary: Exams the user is registered for, in a time range (mirrored from the intra)
+      description: |
+        The exam sessions the user signed up for on the intra, as the worker mirrors them (name, time, place and
+        campus; nothing else of the intra's exam object is kept), overlapping `[from, to)` and sorted by start.
+        Each carries the classes and personal events it overlaps (`conflicts`, the agenda's rule) and the open
+        slot windows the user has during it (`open_slot_windows`): a slot left open during one's own exam gets
+        booked and the evaluation then has to be cancelled.
+
+        Exams are not part of `GET /me/agenda`: the 1.0 app decodes agenda items with a closed discriminator
+        and would fail on a kind it does not know.
+
+        `enabled` is decided per account, like the logtime mirror: the review (demo) account always (its exam is
+        seeded), accounts the server lists as pilots, and everyone once the server's switch is on
+        (`EXAMS_ENABLED`); for anyone else it is false, `items` is empty and `as_of` null, and the app should not
+        show the feature. `as_of` is when the registrations were last read from the intra (about every six
+        hours, and about every 15 minutes while the app keeps asking for syncs); null until the first read.
+      parameters:
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+      responses:
+        "200":
+          description: Exams
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExamList" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
@@ -1086,6 +1121,52 @@ components:
           type: integer
           description: "`seconds` cut at `daily_cap_hours`; equal to `seconds` when there is no cap"
 
+    ExamList:
+      type: object
+      required: [enabled, as_of, items]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the exam mirror is on for this account (review account, pilot, or everyone once switched on); items is empty and as_of null when false
+        as_of:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the registrations were last read from the intra; null until the first read
+        items:
+          type: array
+          description: Registered exams overlapping the range, by start time
+          items: { $ref: "#/components/schemas/Exam" }
+
+    Exam:
+      type: object
+      description: One exam session the user is registered for, as mirrored from the intra
+      required: [id, name, begin_at, end_at, conflicts, open_slot_windows]
+      properties:
+        id: { type: integer, format: int64, description: 42 exam id }
+        name: { type: string, example: EXAM }
+        begin_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        location: { type: string, nullable: true, description: "The intra's location string, e.g. cluster3" }
+        campus_id: { type: integer, nullable: true, description: 42 campus id of the session }
+        conflicts:
+          type: array
+          description: Classes and personal events overlapping the exam (the agenda's rule; all-day events never conflict)
+          items: { $ref: "#/components/schemas/ConflictRef" }
+        open_slot_windows:
+          type: array
+          description: The user's open (unbooked) slot windows overlapping the exam, earliest first
+          items: { $ref: "#/components/schemas/ExamSlotWindow" }
+
+    ExamSlotWindow:
+      type: object
+      description: A run of free 15-minute chunks the user has open during an exam
+      required: [begin_at, end_at, chunk_count]
+      properties:
+        begin_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        chunk_count: { type: integer }
+
     Timetable:
       type: object
       required: [id, name, valid_from, valid_to, items, created_at, updated_at]
@@ -1188,7 +1269,13 @@ components:
         id: { type: integer, format: int64 }
         kind:
           type: string
-          enum: [eval_created, eval_cancelled, eval_rescheduled, eval_reminder, slot_reminder, conflict, daily_digest, intra_token_invalid]
+          description: |
+            `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+            recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+            this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+            `window_begin`/`window_end`.
+          enum: [eval_created, eval_cancelled, eval_rescheduled, eval_reminder, slot_reminder, conflict, daily_digest, intra_token_invalid,
+                 exam_reminder, exam_conflict, exam_slot_open]
         title: { type: string }
         body: { type: string }
         data:

@@ -224,7 +224,7 @@ func (d *Dispatcher) record(ctx context.Context, notificationID, deviceID int64,
 func (d *Dispatcher) message(row dbgen.ListDueNotificationsRow) Message {
 	msg := Message{ID: row.ID, Kind: Kind(row.Kind), Title: row.Title, Body: row.Body, CollapseID: row.DedupeKey}
 	switch msg.Kind {
-	case KindEvalReminder, KindSlotReminder:
+	case KindEvalReminder, KindSlotReminder, KindExamReminder:
 		msg.Expires = d.now().Add(time.Hour)
 	default:
 		msg.Expires = d.now().Add(24 * time.Hour)

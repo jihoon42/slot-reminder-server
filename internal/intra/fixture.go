@@ -22,11 +22,12 @@ type Fixture struct {
 	Teams    []ScaleTeam // any time span; split by FilledAt the way the intra does (see UpcomingScaleTeams)
 	Chunks   []Slot      // slot chunks, likewise
 	Sessions []Location  // locations, served by begin_at range; none in the capture (the probe's are the author's whereabouts)
+	Exams    []Exam      // the fixture user's exam registrations (exams.json), served by begin_at range to that user only
 	Projects map[int64]Project
 
 	// Fail returns the next error for a method ("Me", "UpcomingScaleTeams",
-	// "ScaleTeams", "ScaleTeamHistory", "Slots", "Locations", "Project")
-	// and removes it; nil means success. Set with FailNext.
+	// "ScaleTeams", "ScaleTeamHistory", "Slots", "Locations", "Project",
+	// "UserExams") and removes it; nil means success. Set with FailNext.
 	Fail map[string][]error
 	// Truncated makes every list report Truncated: true.
 	Truncated bool
@@ -47,6 +48,7 @@ const (
 	FixtureUpcoming   = "scale_teams_future.json" // array: GET /v2/me/scale_teams?filter[future]=true; optional
 	FixtureSlots      = "slots.json"              // array: GET /v2/me/slots
 	FixtureProjects   = "projects.json"           // array of {id, name, slug}; optional
+	FixtureExams      = "exams.json"              // array: GET /v2/users/{id}/exams (application token); optional, hand-written in the 2026-10-14 shape
 )
 
 // LoadFixture reads a fixture directory through the same decoders the HTTP
@@ -102,6 +104,16 @@ func LoadFixture(dir string) (*Fixture, error) {
 		}
 		f.Projects[p.ID] = p
 	}
+
+	items = nil
+	if err := readJSON(filepath.Join(dir, FixtureExams), &items); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	exams, skipped := decodeExams(items)
+	if skipped > 0 {
+		return nil, fmt.Errorf("%s: %d objects without a usable exam", FixtureExams, skipped)
+	}
+	f.Exams = exams
 	return f, nil
 }
 
@@ -258,6 +270,24 @@ func (f *Fixture) Locations(ctx context.Context, userID int64, from, to time.Tim
 	return List[Location]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
 }
 
+// UserExams returns the fixture user's Exams with from <= begin_at < to,
+// sorted, the way /v2/users/{id}/exams answers the application token for
+// that user; another user has no registrations here.
+func (f *Fixture) UserExams(ctx context.Context, userID int64, from, to time.Time) (List[Exam], error) {
+	if err := f.record("UserExams", userID, from.UTC().Format(time.RFC3339), to.UTC().Format(time.RFC3339)); err != nil {
+		return List[Exam]{}, err
+	}
+	var out []Exam
+	for _, x := range f.Exams {
+		if userID != f.User.ID || x.BeginAt.Before(from) || !x.BeginAt.Before(to) {
+			continue
+		}
+		out = append(out, x)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
+	return List[Exam]{Items: out, Total: len(out), Truncated: f.Truncated}, nil
+}
+
 // Project answers from Projects or fails like the intra does for an unknown
 // id (404 → KindPermanent).
 func (f *Fixture) Project(ctx context.Context, id int64) (Project, error) {
@@ -299,6 +329,13 @@ func (f *Fixture) Shift(d time.Duration) {
 			f.Sessions[i].EndAt = &t
 		}
 	}
+	for i := range f.Exams {
+		f.Exams[i].BeginAt = f.Exams[i].BeginAt.Add(d)
+		f.Exams[i].EndAt = f.Exams[i].EndAt.Add(d)
+	}
 }
 
-var _ Source = (*Fixture)(nil)
+var (
+	_ Source    = (*Fixture)(nil)
+	_ AppSource = (*Fixture)(nil)
+)

@@ -35,3 +35,7 @@ DELETE FROM evaluations WHERE id < 0;
 -- UpsertEvaluation always clears cancelled_at (a row that is back is not
 -- cancelled), so the seed's cancelled example is stamped afterwards.
 UPDATE evaluations SET cancelled_at = now() WHERE id = sqlc.arg(id) AND id < 0;
+
+-- name: DeleteDemoExams :exec
+-- Synthetic exams only (registrations cascade).
+DELETE FROM exams WHERE id < 0;

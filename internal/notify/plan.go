@@ -25,6 +25,12 @@ const (
 	KindConflict          Kind = "conflict"
 	KindDailyDigest       Kind = "daily_digest"
 	KindIntraTokenInvalid Kind = "intra_token_invalid"
+
+	// The exam kinds (2026-10-14). Planned only when Input.ExamNotices: the
+	// 1.0 app decodes the history with a closed enum and would fail on them.
+	KindExamReminder Kind = "exam_reminder"  // an exam the user is registered for begins in a lead's time
+	KindExamConflict Kind = "exam_conflict"  // the exam overlaps a class or a personal event
+	KindExamSlotOpen Kind = "exam_slot_open" // the user has a slot open during their own exam
 )
 
 // Role is the user's side of an evaluation, as evaluation_participants.role.
@@ -65,6 +71,16 @@ type Evaluation struct {
 	Corrector  string   // login; "" when the intra hides it
 	Correcteds []string // logins
 	Cancelled  bool
+}
+
+// Exam is one exam session the user is registered for, as the mirror knows
+// it (exam_registrations joined to exams).
+type Exam struct {
+	ID       int64
+	Name     string
+	BeginAt  time.Time
+	EndAt    time.Time
+	Location string // "" when the intra gives none
 }
 
 // Window is a run of open (unbooked) slot chunks.
@@ -111,8 +127,14 @@ type Input struct {
 	// Evaluations the user takes part in inside the sync window, cancelled
 	// ones included (an event may refer to one).
 	Evaluations []Evaluation
-	Windows     []Window // open windows inside WindowHorizon
+	Windows     []Window // open windows inside WindowHorizon, or up to the last exam's end when there are exams
 	Busy        []Busy   // classes and personal events inside ReminderHorizon
+	// Exams the user is registered for that are running or upcoming inside
+	// ExamSlotHorizon, in time order. Their rows are planned only when
+	// ExamNotices is set: the account's recent installs all run app 1.1.0
+	// or later (versions.go), the first app that knows the exam kinds.
+	Exams       []Exam
+	ExamNotices bool
 }
 
 // Candidate is one notifications row to insert (dedupe_key decides whether
@@ -139,6 +161,12 @@ type Output struct {
 	// time is about a window that closed, or lost its first chunks (it is
 	// then planned anew under its new begin time), and is cancelled.
 	OpenWindows []time.Time
+	// Exams and Windows are what the plan saw of them, for the exam rows:
+	// a pending exam row whose exam is no longer among these at the time its
+	// key names, or whose window is not open over the exam any more, is
+	// cancelled (vanishedExamRows).
+	Exams   []Exam
+	Windows []Window
 }
 
 const (
@@ -148,6 +176,11 @@ const (
 	ReminderHorizon = 7 * 24 * time.Hour
 	// WindowHorizon does the same for open-slot reminders.
 	WindowHorizon = 48 * time.Hour
+	// ExamSlotHorizon bounds how far ahead a slot open during one's own
+	// exam is noticed: the slot mirror's own horizon, since the notice goes
+	// out at once and the row is cheap, and a slot left open during an exam
+	// in three weeks is as wrong as one tomorrow.
+	ExamSlotHorizon = 30 * 24 * time.Hour
 	// DigestLeeway: the daily digest row is only created this close to its
 	// send time. Its text is rendered again when it is sent, so this is not
 	// about freshness: a row made a day ahead would, on every day with
@@ -169,10 +202,12 @@ func Plan(in Input) Output {
 	for _, w := range in.Windows {
 		p.out.OpenWindows = append(p.out.OpenWindows, w.BeginAt)
 	}
+	p.out.Exams, p.out.Windows = in.Exams, in.Windows
 	p.events()
 	p.reminders()
 	p.slotReminders()
 	p.conflicts()
+	p.examRows()
 	p.digest()
 	return p.out
 }
@@ -312,6 +347,72 @@ func (p *planner) conflicts() {
 	}
 }
 
+// ---------------------------------------------------------------- exams
+
+// examRows plans the three exam kinds, for an account whose app knows
+// them: reminders on the evaluation leads (an exam is an evaluation one
+// cannot miss; the settings have no leads of their own and the 1.0 app
+// could not send them), a conflict notice under the conflict toggle, and
+// the notice about a slot open during the exam, always: someone books it,
+// and the evaluation then has to be cancelled (roadmap §1).
+func (p *planner) examRows() {
+	if !p.in.ExamNotices {
+		return
+	}
+	for _, x := range p.upcomingExams(ReminderHorizon) {
+		for _, lead := range p.in.Settings.EvalReminderLeads {
+			at := x.BeginAt.Add(-lead)
+			if !at.After(p.in.Now) {
+				continue
+			}
+			p.add(Candidate{Kind: KindExamReminder,
+				DedupeKey:    fmt.Sprintf("exam_reminder:u%d:x%d:t%d:l%d", p.in.UserID, x.ID, x.BeginAt.Unix(), int(lead/time.Minute)),
+				ScheduledFor: at, // reminders ignore quiet hours
+				Data:         examData(x)}, p.r.examReminder(x, lead))
+		}
+		if p.in.Settings.NotifyConflict {
+			if titles := overlappingTitles(p.in.Busy, x.BeginAt, x.EndAt); len(titles) > 0 {
+				p.add(Candidate{Kind: KindExamConflict,
+					DedupeKey:    fmt.Sprintf("exam_conflict:u%d:x%d:t%d", p.in.UserID, x.ID, x.BeginAt.Unix()),
+					ScheduledFor: p.quiet(p.in.Now),
+					Data:         examData(x)}, p.r.examConflict(x, titles))
+			}
+		}
+	}
+	for _, x := range p.in.Exams {
+		if !x.EndAt.After(p.in.Now) || x.BeginAt.Sub(p.in.Now) > ExamSlotHorizon {
+			continue
+		}
+		for _, w := range p.in.Windows {
+			if !w.EndAt.After(p.in.Now) || !w.BeginAt.Before(x.EndAt) || !x.BeginAt.Before(w.EndAt) {
+				continue
+			}
+			data := examData(x)
+			for k, v := range windowData(w) {
+				data[k] = v
+			}
+			p.add(Candidate{Kind: KindExamSlotOpen,
+				DedupeKey:    fmt.Sprintf("exam_slot_open:u%d:x%d:w%d", p.in.UserID, x.ID, w.BeginAt.Unix()),
+				ScheduledFor: p.quiet(p.in.Now),
+				Data:         data}, p.r.examSlotOpen(x, w))
+		}
+	}
+}
+
+// upcomingExams lists the registered exams beginning after now and within
+// horizon, in time order.
+func (p *planner) upcomingExams(horizon time.Duration) []Exam {
+	var out []Exam
+	for _, x := range p.in.Exams {
+		if !x.BeginAt.After(p.in.Now) || x.BeginAt.Sub(p.in.Now) > horizon {
+			continue
+		}
+		out = append(out, x)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].BeginAt.Before(out[j].BeginAt) })
+	return out
+}
+
 // ---------------------------------------------------------------- digest
 
 func (p *planner) digest() {
@@ -328,7 +429,7 @@ func (p *planner) digest() {
 		return
 	}
 	day := time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, p.in.Location)
-	txt, ok := p.r.digest(day, p.in.Evaluations, p.in.Windows)
+	txt, ok := p.r.digest(day, p.in.Evaluations, p.in.Windows, p.in.Exams)
 	if !ok {
 		return // nothing that day: no digest rather than an empty one
 	}
@@ -387,6 +488,8 @@ func (p *planner) quiet(t time.Time) time.Time {
 }
 
 func evalData(id int64) map[string]any { return map[string]any{"evaluation_id": id} }
+
+func examData(x Exam) map[string]any { return map[string]any{"exam_id": x.ID} }
 
 func windowData(w Window) map[string]any {
 	return map[string]any{"window_begin": w.BeginAt.UTC().Format(time.RFC3339), "window_end": w.EndAt.UTC().Format(time.RFC3339)}

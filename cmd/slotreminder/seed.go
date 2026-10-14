@@ -17,7 +17,7 @@ func runSeedDemo(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer pool.Close()
-	s, err := demo.Seed(ctx, pool, demo.Options{})
+	s, err := demo.Seed(ctx, pool, demo.Options{ExamNotices: cfg.Demo.ExamNotices})
 	if err != nil {
 		return err
 	}

@@ -33,6 +33,7 @@ type handlers struct {
 
 	publicBaseURL *url.URL // nil when PUBLIC_BASE_URL is not configured
 	logtime       LogtimeConfig
+	exams         ExamsConfig
 
 	zonesMu sync.Mutex
 	zones   map[string]*time.Location // users' time zones, loaded once each

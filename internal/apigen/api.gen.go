@@ -215,6 +215,9 @@ const (
 	NotificationKindEvalCreated       NotificationKind = "eval_created"
 	NotificationKindEvalReminder      NotificationKind = "eval_reminder"
 	NotificationKindEvalRescheduled   NotificationKind = "eval_rescheduled"
+	NotificationKindExamConflict      NotificationKind = "exam_conflict"
+	NotificationKindExamReminder      NotificationKind = "exam_reminder"
+	NotificationKindExamSlotOpen      NotificationKind = "exam_slot_open"
 	NotificationKindIntraTokenInvalid NotificationKind = "intra_token_invalid"
 	NotificationKindSlotReminder      NotificationKind = "slot_reminder"
 )
@@ -233,6 +236,12 @@ func (e NotificationKind) Valid() bool {
 	case NotificationKindEvalReminder:
 		return true
 	case NotificationKindEvalRescheduled:
+		return true
+	case NotificationKindExamConflict:
+		return true
+	case NotificationKindExamReminder:
+		return true
+	case NotificationKindExamSlotOpen:
 		return true
 	case NotificationKindIntraTokenInvalid:
 		return true
@@ -492,6 +501,49 @@ type EvaluationStatus string
 // EvaluationType defines model for Evaluation.Type.
 type EvaluationType string
 
+// Exam One exam session the user is registered for, as mirrored from the intra
+type Exam struct {
+	BeginAt time.Time `json:"begin_at"`
+
+	// CampusId 42 campus id of the session
+	CampusId *int `json:"campus_id,omitempty"`
+
+	// Conflicts Classes and personal events overlapping the exam (the agenda's rule; all-day events never conflict)
+	Conflicts []ConflictRef `json:"conflicts"`
+	EndAt     time.Time     `json:"end_at"`
+
+	// Id 42 exam id
+	Id int64 `json:"id"`
+
+	// Location The intra's location string, e.g. cluster3
+	Location *string `json:"location,omitempty"`
+
+	// Name Example: EXAM
+	Name string `json:"name"`
+
+	// OpenSlotWindows The user's open (unbooked) slot windows overlapping the exam, earliest first
+	OpenSlotWindows []ExamSlotWindow `json:"open_slot_windows"`
+}
+
+// ExamList defines model for ExamList.
+type ExamList struct {
+	// AsOf When the registrations were last read from the intra; null until the first read
+	AsOf *time.Time `json:"as_of"`
+
+	// Enabled Whether the exam mirror is on for this account (review account, pilot, or everyone once switched on); items is empty and as_of null when false
+	Enabled bool `json:"enabled"`
+
+	// Items Registered exams overlapping the range, by start time
+	Items []Exam `json:"items"`
+}
+
+// ExamSlotWindow A run of free 15-minute chunks the user has open during an exam
+type ExamSlotWindow struct {
+	BeginAt    time.Time `json:"begin_at"`
+	ChunkCount int       `json:"chunk_count"`
+	EndAt      time.Time `json:"end_at"`
+}
+
 // Feed defines model for Feed.
 type Feed struct {
 	CreatedAt          time.Time  `json:"created_at"`
@@ -572,16 +624,24 @@ type Notification struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// Data Deep-link payload, e.g. {"evaluation_id": 123}
-	Data         *map[string]interface{} `json:"data,omitempty"`
-	Id           int64                   `json:"id"`
-	Kind         NotificationKind        `json:"kind"`
-	ScheduledFor time.Time               `json:"scheduled_for"`
-	SentAt       *time.Time              `json:"sent_at,omitempty"`
-	Status       NotificationStatus      `json:"status"`
-	Title        string                  `json:"title"`
+	Data *map[string]interface{} `json:"data,omitempty"`
+	Id   int64                   `json:"id"`
+
+	// Kind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+	// recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+	// this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+	// `window_begin`/`window_end`.
+	Kind         NotificationKind   `json:"kind"`
+	ScheduledFor time.Time          `json:"scheduled_for"`
+	SentAt       *time.Time         `json:"sent_at,omitempty"`
+	Status       NotificationStatus `json:"status"`
+	Title        string             `json:"title"`
 }
 
-// NotificationKind defines model for Notification.Kind.
+// NotificationKind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+// recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+// this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+// `window_begin`/`window_end`.
 type NotificationKind string
 
 // NotificationStatus defines model for Notification.Status.
@@ -881,6 +941,15 @@ type ListEventsParams struct {
 	To To `form:"to" json:"to"`
 }
 
+// ListExamsParams defines parameters for ListExams.
+type ListExamsParams struct {
+	// From Start of the range (inclusive)
+	From From `form:"from" json:"from"`
+
+	// To End of the range (exclusive); at most 62 days after `from`
+	To To `form:"to" json:"to"`
+}
+
 // GetLogtimeParams defines parameters for GetLogtime.
 type GetLogtimeParams struct {
 	// Month Calendar month `YYYY-MM` in the campus time zone; the current month there when omitted
@@ -1167,6 +1236,9 @@ type ServerInterface interface {
 	// UpdateEvent Update a one-off event
 	// (PATCH /me/events/{eventId})
 	UpdateEvent(w http.ResponseWriter, r *http.Request, eventId int64)
+	// ListExams Exams the user is registered for, in a time range (mirrored from the intra)
+	// (GET /me/exams)
+	ListExams(w http.ResponseWriter, r *http.Request, params ListExamsParams)
 	// ListFeeds ICS feeds (without their secret URLs)
 	// (GET /me/feeds)
 	ListFeeds(w http.ResponseWriter, r *http.Request)
@@ -1332,6 +1404,12 @@ func (_ Unimplemented) DeleteEvent(w http.ResponseWriter, r *http.Request, event
 // UpdateEvent Update a one-off event
 // (PATCH /me/events/{eventId})
 func (_ Unimplemented) UpdateEvent(w http.ResponseWriter, r *http.Request, eventId int64) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListExams Exams the user is registered for, in a time range (mirrored from the intra)
+// (GET /me/exams)
+func (_ Unimplemented) ListExams(w http.ResponseWriter, r *http.Request, params ListExamsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1950,6 +2028,52 @@ func (siw *ServerInterfaceWrapper) UpdateEvent(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListExams operation middleware
+func (siw *ServerInterfaceWrapper) ListExams(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListExamsParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListExams(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListFeeds operation middleware
 func (siw *ServerInterfaceWrapper) ListFeeds(w http.ResponseWriter, r *http.Request) {
 
@@ -2550,6 +2674,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/logtime", wrapper.GetLogtime)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/exams", wrapper.ListExams)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/timetables", wrapper.ListTimetables)
@@ -3419,6 +3546,56 @@ func (response UpdateEvent404JSONResponse) VisitUpdateEventResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListExamsRequestObject struct {
+	Params ListExamsParams
+}
+
+type ListExamsResponseObject interface {
+	VisitListExamsResponse(w http.ResponseWriter) error
+}
+
+type ListExams200JSONResponse ExamList
+
+func (response ListExams200JSONResponse) VisitListExamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListExams400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListExams400JSONResponse) VisitListExamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListExams401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListExams401JSONResponse) VisitListExamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4361,6 +4538,9 @@ type StrictServerInterface interface {
 	// UpdateEvent Update a one-off event
 	// (PATCH /me/events/{eventId})
 	UpdateEvent(ctx context.Context, request UpdateEventRequestObject) (UpdateEventResponseObject, error)
+	// ListExams Exams the user is registered for, in a time range (mirrored from the intra)
+	// (GET /me/exams)
+	ListExams(ctx context.Context, request ListExamsRequestObject) (ListExamsResponseObject, error)
 	// ListFeeds ICS feeds (without their secret URLs)
 	// (GET /me/feeds)
 	ListFeeds(ctx context.Context, request ListFeedsRequestObject) (ListFeedsResponseObject, error)
@@ -4943,6 +5123,32 @@ func (sh *strictHandler) UpdateEvent(w http.ResponseWriter, r *http.Request, eve
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateEventResponseObject); ok {
 		if err := validResponse.VisitUpdateEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListExams operation middleware
+func (sh *strictHandler) ListExams(w http.ResponseWriter, r *http.Request, params ListExamsParams) {
+	var request ListExamsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListExams(ctx, request.(ListExamsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListExams")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListExamsResponseObject); ok {
+		if err := validResponse.VisitListExamsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

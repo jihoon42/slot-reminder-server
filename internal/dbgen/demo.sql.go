@@ -31,6 +31,16 @@ func (q *Queries) DeleteDemoEvaluations(ctx context.Context) error {
 	return err
 }
 
+const deleteDemoExams = `-- name: DeleteDemoExams :exec
+DELETE FROM exams WHERE id < 0
+`
+
+// Synthetic exams only (registrations cascade).
+func (q *Queries) DeleteDemoExams(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteDemoExams)
+	return err
+}
+
 const deleteDemoLogtimeDays = `-- name: DeleteDemoLogtimeDays :exec
 DELETE FROM logtime_days WHERE user_id = $1 AND user_id < 0
 `

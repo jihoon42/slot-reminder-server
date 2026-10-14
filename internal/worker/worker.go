@@ -64,13 +64,15 @@ func Run(ctx context.Context, cfg *config.Config, pool *store.Pool, d Deps) erro
 			return
 		}
 		engine := syncer.New(pool, d.Client, d.Cipher, syncer.Options{
-			SlotHorizonDays: cfg.Sync.SlotHorizonDays, Logtime: cfg.Logtime.Enabled, LogtimePilotLogins: cfg.Logtime.PilotLogins, Notifier: notify.NewHook(nil),
+			SlotHorizonDays: cfg.Sync.SlotHorizonDays, Logtime: cfg.Logtime.Enabled, LogtimePilotLogins: cfg.Logtime.PilotLogins,
+			Exams: cfg.Exams.Enabled, ExamPilotLogins: cfg.Exams.PilotLogins, Notifier: notify.NewHook(nil, notify.WithDemoExamNotices(cfg.Demo.ExamNotices)),
 		})
 		sched := syncer.NewScheduler(pool, engine, d.Client.Limiter(), syncer.SchedulerOptions{
 			Tick: cfg.Sync.Tick, Lease: cfg.Sync.Lease, Concurrency: cfg.Sync.Concurrency,
 		})
 		slog.Info("worker started", "tick", cfg.Sync.Tick, "lease", cfg.Sync.Lease, "concurrency", cfg.Sync.Concurrency,
-			"slot_horizon_days", cfg.Sync.SlotHorizonDays, "logtime", cfg.Logtime.Enabled, "logtime_pilots", len(cfg.Logtime.PilotLogins))
+			"slot_horizon_days", cfg.Sync.SlotHorizonDays, "logtime", cfg.Logtime.Enabled, "logtime_pilots", len(cfg.Logtime.PilotLogins),
+			"exams", cfg.Exams.Enabled, "exam_pilots", len(cfg.Exams.PilotLogins))
 		if err := sched.Run(ctx); err != nil {
 			errCh <- fmt.Errorf("scheduler: %w", err)
 		}

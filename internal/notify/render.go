@@ -90,10 +90,34 @@ func (r renderer) conflictWindow(w Window, titles []string) text {
 	}
 }
 
-// digest lists the evaluations and open windows beginning on the local day
-// that starts at day, in time order. ok is false when there is nothing to
-// list: no digest is better than an empty one.
-func (r renderer) digest(day time.Time, evals []Evaluation, windows []Window) (txt text, ok bool) {
+func (r renderer) examReminder(x Exam, lead time.Duration) text {
+	return text{
+		Title: r.t(i18n.MsgExamReminderTitle, i18n.Args{"lead": i18n.Duration(r.locale, lead)}),
+		Body:  r.t(i18n.MsgExamReminderBody, i18n.Args{"when": r.when(x.BeginAt), "name": x.Name, "where": r.where(x)}),
+	}
+}
+
+func (r renderer) examConflict(x Exam, titles []string) text {
+	return text{
+		Title: r.t(i18n.MsgConflictTitle, nil),
+		Body:  r.t(i18n.MsgExamConflictBody, i18n.Args{"when": r.when(x.BeginAt), "name": x.Name, "titles": strings.Join(titles, ", ")}),
+	}
+}
+
+// examSlotOpen names the exam and the whole window the user left open
+// over it, whether or not the window began before the exam.
+func (r renderer) examSlotOpen(x Exam, w Window) text {
+	return text{
+		Title: r.t(i18n.MsgExamSlotOpenTitle, nil),
+		Body: r.t(i18n.MsgExamSlotOpenBody, i18n.Args{"when": r.when(x.BeginAt), "name": x.Name,
+			"wstart": i18n.Clock(r.locale, w.BeginAt, r.loc), "span": i18n.Duration(r.locale, w.EndAt.Sub(w.BeginAt))}),
+	}
+}
+
+// digest lists the evaluations, open windows and exams beginning on the
+// local day that starts at day, in time order. ok is false when there is
+// nothing to list: no digest is better than an empty one.
+func (r renderer) digest(day time.Time, evals []Evaluation, windows []Window, exams []Exam) (txt text, ok bool) {
 	dayEnd := day.AddDate(0, 0, 1)
 	type line struct {
 		at   time.Time
@@ -123,6 +147,13 @@ func (r renderer) digest(day time.Time, evals []Evaluation, windows []Window) (t
 			"clock": i18n.Clock(r.locale, w.BeginAt, r.loc),
 			"span":  i18n.Duration(r.locale, w.EndAt.Sub(w.BeginAt))})})
 	}
+	for _, x := range exams {
+		if x.BeginAt.Before(day) || !x.BeginAt.Before(dayEnd) {
+			continue
+		}
+		lines = append(lines, line{x.BeginAt, r.t(i18n.MsgDailyDigestExamLine, i18n.Args{
+			"clock": i18n.Clock(r.locale, x.BeginAt, r.loc), "name": x.Name})})
+	}
 	if len(lines) == 0 {
 		return text{}, false
 	}
@@ -149,6 +180,14 @@ func (r renderer) project(e Evaluation) string {
 		return r.t(i18n.MsgProjectUnknown, nil)
 	}
 	return e.Project
+}
+
+// where names an exam's place, or says it is not announced.
+func (r renderer) where(x Exam) string {
+	if x.Location == "" {
+		return r.t(i18n.MsgWhereUnknown, nil)
+	}
+	return x.Location
 }
 
 // who names the other side of an evaluation from the user's point of view.

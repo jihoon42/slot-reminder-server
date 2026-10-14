@@ -79,9 +79,24 @@ type Source interface {
 	Project(ctx context.Context, id int64) (Project, error)
 }
 
+// AppSource is the intra as the application itself sees it, with its own
+// token (the client_credentials grant, oauth.go) rather than a user's. It
+// exists for the one list a student token cannot read, the user's exam
+// registrations. The application token can read anyone's exams, so the
+// sync only ever asks about the user it is syncing, by that user's own 42
+// id, and nothing else is read with it (architecture.md §6). Client.App
+// and Fixture implement it.
+type AppSource interface {
+	// UserExams is GET /v2/users/{userID}/exams?range[begin_at]=from,to: the
+	// exam sessions the user is registered for that begin inside the
+	// range (probe 2026-10-14: the user's list is the registrations, the
+	// campus list every session), through a lenient decoder (Skipped).
+	UserExams(ctx context.Context, userID int64, from, to time.Time) (List[Exam], error)
+}
+
 // Client talks to the intra on behalf of one registered application. Create
 // one per process and share it: the Limiter inside is the application's rate
-// budget.
+// budget, and the application token (App) is cached in it.
 type Client struct {
 	baseURL      string
 	http         *http.Client
@@ -90,6 +105,7 @@ type Client struct {
 	limiter      *Limiter
 	maxPages     int
 	log          *slog.Logger
+	app          appToken
 }
 
 // Option configures a Client.
@@ -139,9 +155,47 @@ func (c *Client) WithToken(accessToken string) Source {
 	return &userSource{c: c, token: accessToken}
 }
 
+// App is the intra as the application: the reads made with the
+// application token, through the same limiter as every other call.
+func (c *Client) App() AppSource {
+	return &appSource{c: c}
+}
+
 type userSource struct {
 	c     *Client
 	token string
+}
+
+type appSource struct {
+	c *Client
+}
+
+func (a *appSource) UserExams(ctx context.Context, userID int64, from, to time.Time) (List[Exam], error) {
+	path := "/v2/users/" + strconv.FormatInt(userID, 10) + "/exams"
+	items, total, truncated, err := a.c.appGetPages(ctx, path, url.Values{"range[begin_at]": {rangeParam(from, to)}})
+	if err != nil {
+		return List[Exam]{}, err
+	}
+	exams, skipped := decodeExams(items)
+	return List[Exam]{Items: exams, Total: total, Truncated: truncated, Skipped: skipped}, nil
+}
+
+// appGetPages is getPages with the application token: fetched when there
+// is none, and fetched once more when the intra answers 401 to it (the
+// token was revoked before its expiry), after which the call is made again.
+func (c *Client) appGetPages(ctx context.Context, path string, query url.Values) (items []json.RawMessage, total int, truncated bool, err error) {
+	tok, err := c.appAccessToken(ctx, "")
+	if err != nil {
+		return nil, 0, false, err
+	}
+	items, total, truncated, err = c.getPages(ctx, tok, path, query)
+	if errors.Is(err, ErrUnauthorized) {
+		if tok, err = c.appAccessToken(ctx, tok); err != nil {
+			return nil, 0, false, err
+		}
+		items, total, truncated, err = c.getPages(ctx, tok, path, query)
+	}
+	return items, total, truncated, err
 }
 
 func (u *userSource) Me(ctx context.Context) (Me, error) {

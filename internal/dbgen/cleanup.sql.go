@@ -9,6 +9,20 @@ import (
 	"context"
 )
 
+const deleteOldExams = `-- name: DeleteOldExams :execrows
+DELETE FROM exams WHERE end_at < now() - interval '7 days'
+`
+
+// Exam sessions over for a week (registrations cascade). The notification
+// rows about them carry no reference and stay as history.
+func (q *Queries) DeleteOldExams(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldExams)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOldNotifications = `-- name: DeleteOldNotifications :execrows
 DELETE FROM notifications WHERE created_at < now() - interval '180 days'
 `

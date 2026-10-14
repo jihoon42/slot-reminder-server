@@ -40,3 +40,8 @@ DELETE FROM intra_users iu
 WHERE iu.synced_at < now() - interval '1 hour'
   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = iu.id)
   AND NOT EXISTS (SELECT 1 FROM evaluation_participants p WHERE p.intra_user_id = iu.id);
+
+-- name: DeleteOldExams :execrows
+-- Exam sessions over for a week (registrations cascade). The notification
+-- rows about them carry no reference and stay as history.
+DELETE FROM exams WHERE end_at < now() - interval '7 days';

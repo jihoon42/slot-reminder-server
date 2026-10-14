@@ -64,9 +64,18 @@ type Config struct {
 		SlotHorizonDays int
 	}
 
+	// Demo is the App Store review account (architecture.md §5.7).
+	// ExamNotices lets it have the exam notification kinds planned, under
+	// the device rule like every account (DEMO_EXAM_NOTICES, default
+	// false). Off, the account keeps its seeded exam and GET /me/exams but
+	// gets no exam rows: the reviewers on app 1.0 sign in after the seed
+	// planned them, so the device rule cannot hold the rows back, and one
+	// row breaks their notification history until the next seed. To be
+	// turned on once no reviewer is on 1.0 any more.
 	Demo struct {
-		Enabled bool
-		Code    string
+		Enabled     bool
+		Code        string
+		ExamNotices bool
 	}
 
 	// Logtime is the logtime mirror behind the home tab (data-model.md §5
@@ -86,6 +95,16 @@ type Config struct {
 		PilotLogins   map[string]bool
 		Baselines     map[int32][]int
 		DailyCapHours map[int32]int
+	}
+
+	// Exams is the exam mirror (data-model.md §5 step F): the exam sessions
+	// the user is registered for, read with the application token. On per
+	// account the same way as the logtime mirror: everyone when Enabled
+	// (EXAMS_ENABLED), the 42 logins in PilotLogins (EXAMS_PILOT_LOGINS,
+	// lower case) whatever the switch, and the review account.
+	Exams struct {
+		Enabled     bool
+		PilotLogins map[string]bool
 	}
 }
 
@@ -208,6 +227,9 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	if c.Demo.Enabled && len(c.Demo.Code) < 8 {
 		fail("DEMO_CODE must be at least 8 characters when DEMO_ENABLED=true")
 	}
+	if c.Demo.ExamNotices, err = parseBool(get, "DEMO_EXAM_NOTICES", false); err != nil {
+		fail("%v", err)
+	}
 
 	if c.Logtime.Enabled, err = parseBool(get, "LOGTIME_ENABLED", false); err != nil {
 		fail("%v", err)
@@ -225,6 +247,15 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	if v := get("LOGTIME_DAILY_CAP_HOURS"); v != "" {
 		if c.Logtime.DailyCapHours, err = parseDailyCaps(v); err != nil {
 			fail("LOGTIME_DAILY_CAP_HOURS: %v", err)
+		}
+	}
+
+	if c.Exams.Enabled, err = parseBool(get, "EXAMS_ENABLED", false); err != nil {
+		fail("%v", err)
+	}
+	if v := get("EXAMS_PILOT_LOGINS"); v != "" {
+		if c.Exams.PilotLogins, err = parseLogins(v); err != nil {
+			fail("EXAMS_PILOT_LOGINS: %v", err)
 		}
 	}
 
