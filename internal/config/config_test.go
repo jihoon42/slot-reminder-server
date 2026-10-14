@@ -203,6 +203,21 @@ func TestExamSettings(t *testing.T) {
 	if c.Exams.Enabled || c.Exams.PilotLogins != nil {
 		t.Errorf("exams must be off, with no pilots, by default: %+v", c.Exams)
 	}
+	// The review account's exam notices have a switch of their own, off
+	// by default.
+	if c.Demo.ExamNotices {
+		t.Error("the demo account's exam notices must be off by default")
+	}
+	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "DEMO_EXAM_NOTICES": "true"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Demo.ExamNotices {
+		t.Error("DEMO_EXAM_NOTICES=true not read")
+	}
+	if _, err := LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "DEMO_EXAM_NOTICES": "yes"})); err == nil || !strings.Contains(err.Error(), "DEMO_EXAM_NOTICES") {
+		t.Errorf("want an error naming DEMO_EXAM_NOTICES, got %v", err)
+	}
 	c, err = LoadFromEnv(env(map[string]string{"DATABASE_URL": "postgres://x", "EXAMS_ENABLED": "true", "EXAMS_PILOT_LOGINS": " jkim2, Demo_Jane ,"}))
 	if err != nil {
 		t.Fatal(err)

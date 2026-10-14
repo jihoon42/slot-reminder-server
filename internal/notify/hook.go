@@ -20,17 +20,35 @@ import (
 // transaction-bound queries the engine hands it, runs Plan, and writes the
 // result into the outbox in the same transaction.
 type Hook struct {
-	log   *slog.Logger
-	now   func() time.Time
-	zones *zoneCache
+	log             *slog.Logger
+	now             func() time.Time
+	zones           *zoneCache
+	demoExamNotices bool
+}
+
+// HookOption tunes a Hook.
+type HookOption func(*Hook)
+
+// WithDemoExamNotices lets the review account have the exam notification
+// kinds planned, under the device rule (versions.go) like every account.
+// Off by default (DEMO_EXAM_NOTICES): the reviewers on app 1.0 sign in
+// after the seed planned the rows, so the device rule cannot hold them
+// back, and one row breaks their notification history until the next
+// seed. The seeded exam and GET /me/exams are not affected.
+func WithDemoExamNotices(on bool) HookOption {
+	return func(h *Hook) { h.demoExamNotices = on }
 }
 
 // NewHook builds a hook. Logger may be nil.
-func NewHook(log *slog.Logger) *Hook {
+func NewHook(log *slog.Logger, opts ...HookOption) *Hook {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Hook{log: log, now: time.Now, zones: newZoneCache(log)}
+	h := &Hook{log: log, now: time.Now, zones: newZoneCache(log)}
+	for _, o := range opts {
+		o(h)
+	}
+	return h
 }
 
 // AfterSync implements syncer.Notifier.
@@ -83,7 +101,8 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 	// The exams the user is registered for, running or ahead inside the
 	// slot horizon; whether their rows may be planned depends on the
 	// user's recent installs (versions.go), asked only when there is an
-	// exam.
+	// exam, and never for the review account without its own switch
+	// (WithDemoExamNotices).
 	exams, err := q.ListUserExams(ctx, dbgen.ListUserExamsParams{UserID: r.UserID, FromTs: now, ToTs: now.Add(ExamSlotHorizon)})
 	if err != nil {
 		return Input{}, fmt.Errorf("notify: exams: %w", err)
@@ -95,7 +114,7 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 			windowsTo = x.EndAt // the windows over every exam, not only the next two days'
 		}
 	}
-	if len(in.Exams) > 0 {
+	if len(in.Exams) > 0 && (!user.IsDemo || h.demoExamNotices) {
 		devices, err := q.ListDeviceAppVersions(ctx, r.UserID)
 		if err != nil {
 			return Input{}, fmt.Errorf("notify: device versions: %w", err)

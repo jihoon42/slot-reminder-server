@@ -23,7 +23,10 @@ import (
 // written, stays in the history and cannot be taken back. The price is an
 // account that keeps an old 1.0 install around getting no exam notices
 // for up to fourteen days after that install was last opened, and a
-// broken history screen is worse (2026-10-14).
+// broken history screen is worse (2026-10-14). The review account is held
+// back further: its reviewers on 1.0 sign in after the seed planned the
+// rows, so it gets the exam kinds only under DEMO_EXAM_NOTICES (hook.go,
+// WithDemoExamNotices).
 
 // examNoticesMinVersion is the first app version that knows the exam kinds.
 var examNoticesMinVersion = [3]int{1, 1, 0}

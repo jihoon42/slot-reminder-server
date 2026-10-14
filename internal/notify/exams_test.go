@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
+	"github.com/jihoon42/slot-reminder-server/internal/syncer"
 )
 
 // ---------------------------------------------------------------- versions
@@ -357,6 +358,63 @@ func TestHookPlansAndCancelsExamRows(t *testing.T) {
 	}
 	if got["slot_reminder:u100001:t"+itoa(exam.Unix())+":l30"] != "pending" || got["eval_reminder:u100001:e9000001:t"+itoa(h.eval.Unix())+":l15"] != "pending" {
 		t.Errorf("other rows touched: %v", got)
+	}
+}
+
+// The review account gets no exam rows whatever its installs unless the
+// hook was built with WithDemoExamNotices; then the device rule applies
+// to it like to every account.
+func TestHookKeepsExamRowsOffTheDemoAccount(t *testing.T) {
+	h := newHookHarness(t)
+	ctx := context.Background()
+	exec := func(stmt string, args ...any) {
+		t.Helper()
+		if _, err := h.pool.Exec(ctx, stmt, args...); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	exec(`INSERT INTO intra_users (id, login) VALUES (-1, 'demo')`)
+	exec(`INSERT INTO users (id, is_demo, timezone, locale) VALUES (-1, true, 'Asia/Seoul', 'ko')`)
+	exec(`INSERT INTO notification_settings (user_id) VALUES (-1)`)
+	exam := h.eval.Add(24 * time.Hour)
+	exec(`INSERT INTO exams (id, name, begin_at, end_at, location) VALUES (20001, 'EXAM', $1, $2, 'cluster3')`, exam, exam.Add(3*time.Hour))
+	exec(`INSERT INTO exam_registrations (user_id, exam_id) VALUES (-1, 20001)`)
+	exec(`INSERT INTO devices (user_id, install_id, platform, app_version, last_seen_at) VALUES (-1, '11111111-2222-4333-8444-555555555555', 'ios', '1.1.0 (3)', $1)`, h.now)
+	demoSync := func() {
+		t.Helper()
+		if err := h.hook.AfterSync(ctx, h.q, &syncer.Result{UserID: -1}); err != nil {
+			t.Fatalf("AfterSync: %v", err)
+		}
+	}
+	examRows := func() []string {
+		var keys []string
+		for k, status := range h.rows() {
+			if strings.HasPrefix(k, "exam_") && status == "pending" {
+				keys = append(keys, k)
+			}
+		}
+		return keys
+	}
+
+	// Off (the default): a 1.1 install only, still nothing.
+	demoSync()
+	if keys := examRows(); len(keys) != 0 {
+		t.Errorf("exam rows for the demo account without the switch: %v", keys)
+	}
+
+	// On: the device rule. A reviewer's 1.0 install opened today holds
+	// the rows back; once it has not been opened for fifteen days they come.
+	h.hook = NewHook(nil, WithDemoExamNotices(true))
+	h.hook.now = func() time.Time { return h.now }
+	exec(`INSERT INTO devices (user_id, install_id, platform, app_version, last_seen_at) VALUES (-1, '22222222-2222-4333-8444-555555555555', 'ios', '1.0.0 (5)', $1)`, h.now)
+	demoSync()
+	if keys := examRows(); len(keys) != 0 {
+		t.Errorf("exam rows next to a reviewer's 1.0 install: %v", keys)
+	}
+	exec(`UPDATE devices SET last_seen_at = $1 WHERE app_version = '1.0.0 (5)'`, h.now.Add(-15*24*time.Hour))
+	demoSync()
+	if keys := examRows(); len(keys) == 0 {
+		t.Error("no exam rows for the demo account with the switch on and only a 1.1 install recent")
 	}
 }
 

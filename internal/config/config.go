@@ -64,9 +64,18 @@ type Config struct {
 		SlotHorizonDays int
 	}
 
+	// Demo is the App Store review account (architecture.md §5.7).
+	// ExamNotices lets it have the exam notification kinds planned, under
+	// the device rule like every account (DEMO_EXAM_NOTICES, default
+	// false). Off, the account keeps its seeded exam and GET /me/exams but
+	// gets no exam rows: the reviewers on app 1.0 sign in after the seed
+	// planned them, so the device rule cannot hold the rows back, and one
+	// row breaks their notification history until the next seed. To be
+	// turned on once no reviewer is on 1.0 any more.
 	Demo struct {
-		Enabled bool
-		Code    string
+		Enabled     bool
+		Code        string
+		ExamNotices bool
 	}
 
 	// Logtime is the logtime mirror behind the home tab (data-model.md §5
@@ -217,6 +226,9 @@ func LoadFromEnv(get func(string) string) (*Config, error) {
 	c.Demo.Code = get("DEMO_CODE")
 	if c.Demo.Enabled && len(c.Demo.Code) < 8 {
 		fail("DEMO_CODE must be at least 8 characters when DEMO_ENABLED=true")
+	}
+	if c.Demo.ExamNotices, err = parseBool(get, "DEMO_EXAM_NOTICES", false); err != nil {
+		fail("%v", err)
 	}
 
 	if c.Logtime.Enabled, err = parseBool(get, "LOGTIME_ENABLED", false); err != nil {

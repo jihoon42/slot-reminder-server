@@ -50,6 +50,11 @@ type Options struct {
 	Timezone string    // users.timezone
 	Locale   string    // users.locale (ko/en/fr/pt)
 	Logger   *slog.Logger
+	// ExamNotices plans the exam notification kinds for the demo account
+	// too, under the device rule (DEMO_EXAM_NOTICES; the hook's
+	// WithDemoExamNotices). Off, the seeded exam is mirrored and listed
+	// but gets no rows.
+	ExamNotices bool
 }
 
 // Summary is what one run wrote.
@@ -343,7 +348,8 @@ func seed(ctx context.Context, q *dbgen.Queries, o Options, loc *time.Location) 
 	// -- notifications, through the planner a real sync would run: the
 	// "evaluation scheduled" and "cancelled" notices go out at once, the
 	// reminders and conflict notices wait for their time.
-	if err := notify.NewHook(o.Logger).AfterSync(ctx, q, &syncer.Result{UserID: UserID, Events: events}); err != nil {
+	hook := notify.NewHook(o.Logger, notify.WithDemoExamNotices(o.ExamNotices))
+	if err := hook.AfterSync(ctx, q, &syncer.Result{UserID: UserID, Events: events}); err != nil {
 		return s, err
 	}
 	rows, err := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100, Skip: 0})

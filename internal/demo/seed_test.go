@@ -175,54 +175,67 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 
 	// Notifications came through the planner: scheduled/cancelled notices now,
 	// reminders and a conflict notice later. The exam kinds are not among
-	// them: the account has no recent install, let alone one on an app
-	// that knows them.
-	kinds := map[string]int{}
-	rows, _ := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
-	for _, r := range rows {
-		kinds[r.Kind]++
+	// them: the review account gets none unless Options.ExamNotices.
+	countKinds := func() map[string]int {
+		t.Helper()
+		kinds := map[string]int{}
+		rows, err := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			kinds[r.Kind]++
+		}
+		return kinds
 	}
+	examKinds := []string{"exam_reminder", "exam_conflict", "exam_slot_open"}
+	kinds := countKinds()
 	for _, k := range []string{"eval_created", "eval_cancelled", "eval_reminder", "conflict", "slot_reminder"} {
 		if kinds[k] == 0 {
 			t.Errorf("no %s notification: %v", k, kinds)
 		}
 	}
-	for _, k := range []string{"exam_reminder", "exam_conflict", "exam_slot_open"} {
+	for _, k := range examKinds {
 		if kinds[k] != 0 {
-			t.Errorf("%s planned without a 1.1 device: %v", k, kinds)
+			t.Errorf("%s planned for the demo account: %v", k, kinds)
 		}
 	}
-	// With an install on app 1.1.0 the next seed plans them too: the
-	// reminders, the conflict with the dentist, the slot open during it.
+	// An install on app 1.1.0 changes nothing while the switch is off:
+	// reviewers on 1.0 sign in after the seed, and one exam row would
+	// break their history until the next seed.
 	if _, err := pool.Exec(ctx, `INSERT INTO devices (user_id, install_id, platform, app_version) VALUES ($1, '11111111-2222-4333-8444-555555555555', 'ios', '1.1.0 (7)')`, UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Seed(ctx, pool, Options{Now: now}); err != nil {
 		t.Fatal(err)
 	}
-	kinds = map[string]int{}
-	rows, _ = q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
-	for _, r := range rows {
-		kinds[r.Kind]++
+	kinds = countKinds()
+	for _, k := range examKinds {
+		if kinds[k] != 0 {
+			t.Errorf("%s planned with the switch off: %v", k, kinds)
+		}
 	}
+	// With the switch on, the device rule: the 1.1 install alone gets
+	// them (the reminders, the conflict with the dentist, the slot open
+	// during the exam) ...
+	if _, err := Seed(ctx, pool, Options{Now: now, ExamNotices: true}); err != nil {
+		t.Fatal(err)
+	}
+	kinds = countKinds()
 	if kinds["exam_reminder"] == 0 || kinds["exam_conflict"] != 1 || kinds["exam_slot_open"] == 0 {
-		t.Errorf("exam notifications with a 1.1 device: %v", kinds)
+		t.Errorf("exam notifications with the switch on and a 1.1 device: %v", kinds)
 	}
-	// A reviewer signs in on the 1.0 app as well (the demo account is
-	// shared): from the next seed on there are none again, whatever the
-	// 1.1 install, until that 1.0 install has not been opened for two weeks.
+	// ... and a reviewer who signs in on the 1.0 app as well takes them
+	// away from the next seed on, until that install has not been opened
+	// for two weeks.
 	if _, err := pool.Exec(ctx, `INSERT INTO devices (user_id, install_id, platform, app_version) VALUES ($1, '22222222-2222-4333-8444-555555555555', 'ios', '1.0.0 (5)')`, UserID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Seed(ctx, pool, Options{Now: now}); err != nil {
+	if _, err := Seed(ctx, pool, Options{Now: now, ExamNotices: true}); err != nil {
 		t.Fatal(err)
 	}
-	kinds = map[string]int{}
-	rows, _ = q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
-	for _, r := range rows {
-		kinds[r.Kind]++
-	}
-	for _, k := range []string{"exam_reminder", "exam_conflict", "exam_slot_open"} {
+	kinds = countKinds()
+	for _, k := range examKinds {
 		if kinds[k] != 0 {
 			t.Errorf("%s planned next to a recent 1.0 device: %v", k, kinds)
 		}

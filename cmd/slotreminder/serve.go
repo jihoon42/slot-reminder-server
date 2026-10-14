@@ -36,7 +36,7 @@ func runServe(ctx context.Context, cfg *config.Config) error {
 		Exams: api.ExamsConfig{Enabled: cfg.Exams.Enabled, PilotLogins: cfg.Exams.PilotLogins}}
 	// DELETE /me on the demo account puts the seed back (architecture §5.7).
 	deps.DemoReset = func(ctx context.Context) error {
-		_, err := demo.Seed(ctx, pool, demo.Options{})
+		_, err := demo.Seed(ctx, pool, demo.Options{ExamNotices: cfg.Demo.ExamNotices})
 		return err
 	}
 	fortyTwo, err := connectIntra(cfg)
