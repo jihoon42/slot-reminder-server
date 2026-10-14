@@ -5,7 +5,7 @@
 
 -- name: ClaimExamsRead :execrows
 -- Asked right before the exams read (F): records the attempt and says, by
--- the row count, whether to read now — not again within refresh_seconds of
+-- the row count, whether to read now. Not again within refresh_seconds of
 -- the previous attempt, whatever came of it. Once in six hours in the
 -- background, once a quarter hour after the app asked for a sync.
 UPDATE sync_states
