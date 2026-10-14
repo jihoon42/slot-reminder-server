@@ -175,7 +175,8 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 
 	// Notifications came through the planner: scheduled/cancelled notices now,
 	// reminders and a conflict notice later. The exam kinds are not among
-	// them: the account has no device on an app that knows them.
+	// them: the account has no recent install, let alone one on an app
+	// that knows them.
 	kinds := map[string]int{}
 	rows, _ := q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
 	for _, r := range rows {
@@ -207,6 +208,25 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	if kinds["exam_reminder"] == 0 || kinds["exam_conflict"] != 1 || kinds["exam_slot_open"] == 0 {
 		t.Errorf("exam notifications with a 1.1 device: %v", kinds)
 	}
+	// A reviewer signs in on the 1.0 app as well (the demo account is
+	// shared): from the next seed on there are none again, whatever the
+	// 1.1 install, until that 1.0 install has not been opened for two weeks.
+	if _, err := pool.Exec(ctx, `INSERT INTO devices (user_id, install_id, platform, app_version) VALUES ($1, '22222222-2222-4333-8444-555555555555', 'ios', '1.0.0 (5)')`, UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Seed(ctx, pool, Options{Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	kinds = map[string]int{}
+	rows, _ = q.ListNotificationHistory(ctx, dbgen.ListNotificationHistoryParams{UserID: UserID, MaxRows: 100})
+	for _, r := range rows {
+		kinds[r.Kind]++
+	}
+	for _, k := range []string{"exam_reminder", "exam_conflict", "exam_slot_open"} {
+		if kinds[k] != 0 {
+			t.Errorf("%s planned next to a recent 1.0 device: %v", k, kinds)
+		}
+	}
 
 	// Running again replaces the demo data, keeps the session, and leaves
 	// the real user alone.
@@ -228,7 +248,7 @@ func TestSeedIsRelativeAndRepeatable(t *testing.T) {
 	for table, want := range map[string]int{
 		"users WHERE id = -1": 1, "intra_users WHERE id < 0": 4, "timetables WHERE user_id = -1": 1, "personal_events WHERE user_id = -1": 3,
 		"evaluations WHERE id < 0": 5, "slots WHERE user_id = -1": 24, "sessions WHERE user_id = -1": 1,
-		"exams WHERE id < 0": 1, "exam_registrations WHERE user_id = -1": 1, "devices WHERE user_id = -1": 1,
+		"exams WHERE id < 0": 1, "exam_registrations WHERE user_id = -1": 1, "devices WHERE user_id = -1": 2,
 		"timetables WHERE user_id = 100001": 1, "evaluations WHERE id = 9000001": 1, "slots WHERE user_id = 100001": 1,
 		"evaluation_participants WHERE evaluation_id = 9000001": 1,
 	} {

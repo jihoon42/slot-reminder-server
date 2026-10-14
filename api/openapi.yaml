@@ -1270,9 +1270,10 @@ components:
         kind:
           type: string
           description: |
-            `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts with
-            a device on app 1.1.0 or later: the 1.0 app decodes this history with a closed enum. Their `data`
-            carries `exam_id`, and `exam_slot_open` also `window_begin`/`window_end`.
+            `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+            recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+            this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+            `window_begin`/`window_end`.
           enum: [eval_created, eval_cancelled, eval_rescheduled, eval_reminder, slot_reminder, conflict, daily_digest, intra_token_invalid,
                  exam_reminder, exam_conflict, exam_slot_open]
         title: { type: string }

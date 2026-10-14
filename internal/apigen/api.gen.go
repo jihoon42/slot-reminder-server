@@ -627,9 +627,10 @@ type Notification struct {
 	Data *map[string]interface{} `json:"data,omitempty"`
 	Id   int64                   `json:"id"`
 
-	// Kind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts with
-	// a device on app 1.1.0 or later: the 1.0 app decodes this history with a closed enum. Their `data`
-	// carries `exam_id`, and `exam_slot_open` also `window_begin`/`window_end`.
+	// Kind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+	// recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+	// this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+	// `window_begin`/`window_end`.
 	Kind         NotificationKind   `json:"kind"`
 	ScheduledFor time.Time          `json:"scheduled_for"`
 	SentAt       *time.Time         `json:"sent_at,omitempty"`
@@ -637,9 +638,10 @@ type Notification struct {
 	Title        string             `json:"title"`
 }
 
-// NotificationKind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts with
-// a device on app 1.1.0 or later: the 1.0 app decodes this history with a closed enum. Their `data`
-// carries `exam_id`, and `exam_slot_open` also `window_begin`/`window_end`.
+// NotificationKind `exam_reminder`, `exam_conflict` and `exam_slot_open` (2026-10-14) are planned only for accounts whose
+// recent devices (seen within 14 days, not invalidated) all run app 1.1.0 or later: the 1.0 app decodes
+// this history with a closed enum. Their `data` carries `exam_id`, and `exam_slot_open` also
+// `window_begin`/`window_end`.
 type NotificationKind string
 
 // NotificationStatus defines model for Notification.Status.

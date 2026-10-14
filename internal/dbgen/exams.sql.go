@@ -123,25 +123,34 @@ func (q *Queries) GetUserExam(ctx context.Context, arg GetUserExamParams) (GetUs
 }
 
 const listDeviceAppVersions = `-- name: ListDeviceAppVersions :many
-SELECT app_version FROM devices WHERE user_id = $1
+SELECT app_version, last_seen_at, invalidated_at FROM devices WHERE user_id = $1 ORDER BY id
 `
 
-// Every install of the user with the app version it last reported. The
-// exam notification kinds are planned only when one of them runs app
-// 1.1.0 or later (the 1.0 history screen cannot decode them).
-func (q *Queries) ListDeviceAppVersions(ctx context.Context, userID int64) ([]*string, error) {
+type ListDeviceAppVersionsRow struct {
+	AppVersion    *string    `json:"app_version"`
+	LastSeenAt    time.Time  `json:"last_seen_at"`
+	InvalidatedAt *time.Time `json:"invalidated_at"`
+}
+
+// Every install of the user with the app version it last reported, when
+// it was last seen and whether its push token was invalidated. The exam
+// notification kinds are planned only when the recent installs (seen
+// within fourteen days, not invalidated) all run app 1.1.0 or later and
+// there is at least one of them (notify/versions.go: the 1.0 history
+// screen cannot decode them).
+func (q *Queries) ListDeviceAppVersions(ctx context.Context, userID int64) ([]ListDeviceAppVersionsRow, error) {
 	rows, err := q.db.Query(ctx, listDeviceAppVersions, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []*string{}
+	items := []ListDeviceAppVersionsRow{}
 	for rows.Next() {
-		var app_version *string
-		if err := rows.Scan(&app_version); err != nil {
+		var i ListDeviceAppVersionsRow
+		if err := rows.Scan(&i.AppVersion, &i.LastSeenAt, &i.InvalidatedAt); err != nil {
 			return nil, err
 		}
-		items = append(items, app_version)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

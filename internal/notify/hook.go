@@ -82,7 +82,8 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 	}
 	// The exams the user is registered for, running or ahead inside the
 	// slot horizon; whether their rows may be planned depends on the
-	// user's installs (versions.go), asked only when there is an exam.
+	// user's recent installs (versions.go), asked only when there is an
+	// exam.
 	exams, err := q.ListUserExams(ctx, dbgen.ListUserExamsParams{UserID: r.UserID, FromTs: now, ToTs: now.Add(ExamSlotHorizon)})
 	if err != nil {
 		return Input{}, fmt.Errorf("notify: exams: %w", err)
@@ -95,11 +96,11 @@ func (h *Hook) gather(ctx context.Context, q *dbgen.Queries, r *syncer.Result) (
 		}
 	}
 	if len(in.Exams) > 0 {
-		versions, err := q.ListDeviceAppVersions(ctx, r.UserID)
+		devices, err := q.ListDeviceAppVersions(ctx, r.UserID)
 		if err != nil {
 			return Input{}, fmt.Errorf("notify: device versions: %w", err)
 		}
-		in.ExamNotices = examNoticesEnabled(versions)
+		in.ExamNotices = examNoticesEnabled(devices, now)
 	}
 	windows, err := q.ListOpenSlotWindows(ctx, dbgen.ListOpenSlotWindowsParams{UserID: r.UserID, FromTs: now, ToTs: windowsTo})
 	if err != nil {

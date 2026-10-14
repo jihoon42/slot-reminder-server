@@ -81,7 +81,10 @@ WHERE user_id = sqlc.arg(user_id)
 ORDER BY id;
 
 -- name: ListDeviceAppVersions :many
--- Every install of the user with the app version it last reported. The
--- exam notification kinds are planned only when one of them runs app
--- 1.1.0 or later (the 1.0 history screen cannot decode them).
-SELECT app_version FROM devices WHERE user_id = sqlc.arg(user_id);
+-- Every install of the user with the app version it last reported, when
+-- it was last seen and whether its push token was invalidated. The exam
+-- notification kinds are planned only when the recent installs (seen
+-- within fourteen days, not invalidated) all run app 1.1.0 or later and
+-- there is at least one of them (notify/versions.go: the 1.0 history
+-- screen cannot decode them).
+SELECT app_version, last_seen_at, invalidated_at FROM devices WHERE user_id = sqlc.arg(user_id) ORDER BY id;

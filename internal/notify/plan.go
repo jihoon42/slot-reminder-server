@@ -131,8 +131,8 @@ type Input struct {
 	Busy        []Busy   // classes and personal events inside ReminderHorizon
 	// Exams the user is registered for that are running or upcoming inside
 	// ExamSlotHorizon, in time order. Their rows are planned only when
-	// ExamNotices is set: the account has a device on app 1.1.0 or later
-	// (versions.go), the first app that knows the exam kinds.
+	// ExamNotices is set: the account's recent installs all run app 1.1.0
+	// or later (versions.go), the first app that knows the exam kinds.
 	Exams       []Exam
 	ExamNotices bool
 }

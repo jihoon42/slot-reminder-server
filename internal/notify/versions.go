@@ -3,32 +3,51 @@ package notify
 import (
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/jihoon42/slot-reminder-server/internal/dbgen"
 )
 
-// The exam notification kinds reach an account only when one of its
-// installs runs an app that knows them. The 1.0 iOS app decodes the
-// notification history with a closed enum (Components.Schemas.Notification
-// .kindPayload) and fails the whole page on a kind it does not know, while
-// a push with an unknown kind only opens the Week tab. So the rows are
-// planned for an account with at least one device on app 1.1.0 or later
-// (devices.app_version, as the app reports it: "1.1.0 (3)"), and for
-// nobody else. An account with a 1.1 phone and a 1.0 tablet gets them and
-// the tablet's history page fails until it is updated; that is the
-// trade-off of judging by the newest install.
+// The exam notification kinds reach an account only when every app it is
+// still used from knows them. The 1.0 iOS app decodes the notification
+// history with a closed enum (Components.Schemas.Notification.kindPayload)
+// and fails the whole page on a kind it does not know, whatever the row's
+// status, while a push with an unknown kind only opens the Week tab. So
+// the rows are planned for an account whose recent installs, the devices
+// not invalidated and seen within recentDeviceWindow, all run app 1.1.0 or
+// later (devices.app_version, as the app reports it: "1.1.0 (3)"), and
+// only when there is at least one such install. One recent install on 1.0
+// holds the rows back even next to a 1.1 one: the demo account is shared
+// with reviewers on 1.0 while a 1.1 build is tried on it, and an own
+// account may run a 1.0 TestFlight build next to a 1.1 one; a row, once
+// written, stays in the history and cannot be taken back. The price is an
+// account that keeps an old 1.0 install around getting no exam notices
+// for up to fourteen days after that install was last opened, and a
+// broken history screen is worse (2026-10-14).
 
 // examNoticesMinVersion is the first app version that knows the exam kinds.
 var examNoticesMinVersion = [3]int{1, 1, 0}
 
-// examNoticesEnabled reports whether any of the versions (one per device,
-// nil when the device never reported one) is examNoticesMinVersion or
-// later.
-func examNoticesEnabled(versions []*string) bool {
-	for _, v := range versions {
-		if v != nil && versionAtLeast(*v, examNoticesMinVersion) {
-			return true
+// recentDeviceWindow is how long after it was last seen an install still
+// counts as one the account is used from.
+const recentDeviceWindow = 14 * 24 * time.Hour
+
+// examNoticesEnabled judges the account's installs (ListDeviceAppVersions
+// rows) as of now: true when at least one is recent and every recent one
+// runs examNoticesMinVersion or later. An install that never reported a
+// version counts as older.
+func examNoticesEnabled(devices []dbgen.ListDeviceAppVersionsRow, now time.Time) bool {
+	recent := 0
+	for _, d := range devices {
+		if d.InvalidatedAt != nil || d.LastSeenAt.Before(now.Add(-recentDeviceWindow)) {
+			continue
+		}
+		recent++
+		if d.AppVersion == nil || !versionAtLeast(*d.AppVersion, examNoticesMinVersion) {
+			return false
 		}
 	}
-	return false
+	return recent > 0
 }
 
 // versionAtLeast parses the leading dotted number of v ("1.1.0 (3)",

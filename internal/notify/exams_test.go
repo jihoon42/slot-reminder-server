@@ -24,19 +24,46 @@ func TestVersionAtLeast(t *testing.T) {
 			t.Errorf("versionAtLeast(%q) = %v, want %v", c.v, got, c.want)
 		}
 	}
-	one, old, none := "1.1.0 (3)", "1.0.0 (1)", ""
+}
+
+// The gate: at least one recent install (not invalidated, seen within
+// fourteen days), and every recent one on 1.1 or later.
+func TestExamNoticesEnabled(t *testing.T) {
+	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	device := func(version string, seenAgo time.Duration) dbgen.ListDeviceAppVersionsRow {
+		d := dbgen.ListDeviceAppVersionsRow{LastSeenAt: now.Add(-seenAgo)}
+		if version != "none" {
+			d.AppVersion = &version
+		}
+		return d
+	}
+	invalidated := func(d dbgen.ListDeviceAppVersionsRow) dbgen.ListDeviceAppVersionsRow {
+		at := now.Add(-time.Hour)
+		d.InvalidatedAt = &at
+		return d
+	}
+	type rows = []dbgen.ListDeviceAppVersionsRow
 	for _, c := range []struct {
-		name     string
-		versions []*string
-		want     bool
+		name    string
+		devices rows
+		want    bool
 	}{
 		{"no devices", nil, false},
-		{"one on 1.1", []*string{&one}, true},
-		{"one on 1.0", []*string{&old}, false},
-		{"a 1.0 and a 1.1", []*string{&old, &one}, true},
-		{"unknown versions", []*string{nil, &none}, false},
+		{"one recent install on 1.1", rows{device("1.1.0 (3)", time.Hour)}, true},
+		{"every recent install on 1.1 or later", rows{device("1.1.0 (3)", time.Hour), device("1.1.1 (12)", 13*day), device("2.0", 0)}, true},
+		{"one recent install on 1.0", rows{device("1.0.0 (1)", time.Hour)}, false},
+		{"mixed: a 1.0 opened two days ago next to a 1.1", rows{device("1.1.0 (3)", 0), device("1.0.0 (1)", 2*day)}, false},
+		{"a 1.0 seen exactly fourteen days ago still counts", rows{device("1.1.0 (3)", 0), device("1.0.0 (1)", 14*day)}, false},
+		{"a 1.0 not seen for fifteen days is ignored", rows{device("1.1.0 (3)", 0), device("1.0.0 (1)", 15*day)}, true},
+		{"an invalidated 1.0 is ignored", rows{device("1.1.0 (3)", 0), invalidated(device("1.0.0 (1)", 0))}, true},
+		{"no recent install: all stale", rows{device("1.1.0 (3)", 20*day)}, false},
+		{"no recent install: all invalidated", rows{invalidated(device("1.1.0 (3)", 0))}, false},
+		{"a recent install that never reported a version counts as older", rows{device("1.1.0 (3)", 0), device("none", 0)}, false},
+		{"a recent install with an empty version counts as older", rows{device("1.1.0 (3)", 0), device("", 0)}, false},
+		{"a stale install without a version is ignored", rows{device("1.1.0 (3)", 0), device("none", 30*day)}, true},
 	} {
-		if got := examNoticesEnabled(c.versions); got != c.want {
+		if got := examNoticesEnabled(c.devices, now); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -225,10 +252,10 @@ func TestVanishedExamRows(t *testing.T) {
 
 // ---------------------------------------------------------------- hook
 
-// The hook plans the exam rows from the registrations for an account with
-// a 1.1 install, cancels them when the registration is withdrawn, the exam
-// moves or the slot over it is closed, and never plans them for an
-// account whose installs are all on 1.0.
+// The hook plans the exam rows from the registrations for an account whose
+// recent installs all run 1.1, cancels them when the registration is
+// withdrawn, the exam moves or the slot over it is closed, and never plans
+// them while a 1.0 install was opened within fourteen days.
 func TestHookPlansAndCancelsExamRows(t *testing.T) {
 	h := newHookHarness(t)
 	ctx := context.Background()
@@ -244,18 +271,29 @@ func TestHookPlansAndCancelsExamRows(t *testing.T) {
 	exam := h.eval.Add(24 * time.Hour)
 	exec(`INSERT INTO exams (id, name, begin_at, end_at, location, campus_id) VALUES (20001, 'EXAM', $1, $2, 'cluster3', 69)`, exam, exam.Add(3*time.Hour))
 	exec(`INSERT INTO exam_registrations (user_id, exam_id) VALUES (100001, 20001)`)
-	exec(`INSERT INTO devices (user_id, install_id, platform, app_version) VALUES (100001, '11111111-2222-4333-8444-555555555555', 'ios', '1.0.0 (1)')`)
-
-	// A 1.0 install only: nothing about exams.
-	h.afterSync()
-	for k := range h.rows() {
-		if strings.HasPrefix(k, "exam_") {
-			t.Errorf("exam row for a 1.0 account: %s", k)
+	exec(`INSERT INTO devices (user_id, install_id, platform, app_version, last_seen_at) VALUES (100001, '11111111-2222-4333-8444-555555555555', 'ios', '1.0.0 (1)', $1)`, h.now)
+	noExamRows := func(when string) {
+		t.Helper()
+		for k := range h.rows() {
+			if strings.HasPrefix(k, "exam_") {
+				t.Errorf("exam row %s: %s", when, k)
+			}
 		}
 	}
 
-	// The install updates to 1.1: the rows come.
-	exec(`UPDATE devices SET app_version = '1.1.0 (3)'`)
+	// A 1.0 install only: nothing about exams.
+	h.afterSync()
+	noExamRows("for a 1.0 account")
+
+	// A 1.1 install next to it, the 1.0 one opened two days ago: still
+	// nothing, or the 1.0 history screen would break.
+	exec(`INSERT INTO devices (user_id, install_id, platform, app_version, last_seen_at) VALUES (100001, '22222222-2222-4333-8444-555555555555', 'ios', '1.1.0 (3)', $1)`, h.now)
+	exec(`UPDATE devices SET last_seen_at = $1 WHERE app_version = '1.0.0 (1)'`, h.now.Add(-2*24*time.Hour))
+	h.afterSync()
+	noExamRows("next to a 1.0 install opened two days ago")
+
+	// The 1.0 install was last opened fifteen days ago: the rows come.
+	exec(`UPDATE devices SET last_seen_at = $1 WHERE app_version = '1.0.0 (1)'`, h.now.Add(-15*24*time.Hour))
 	h.afterSync()
 	got := h.rows()
 	reminder := "exam_reminder:u100001:x20001:t" + itoa(exam.Unix()) + ":l1440"
