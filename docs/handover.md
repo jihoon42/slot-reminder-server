@@ -78,6 +78,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 `.env`와 `probe-out/`는 커밋 금지(둘 다 `.gitignore`). `probe-out/`에는 다른 학생들의 실제 데이터가 있다.
 
+**개인정보 점검(2026-10-17, 브랜치 `pre-submission`)**: 추적 파일 전부와 94개 커밋의 모든 트리·커밋 메시지를 프로브 캡처의 다른 카뎃 로그인 33개·사용자 id 33개·이름·이메일과 대조해 0건, 토큰 조각(64자 hex, `s4t2ud` 접두, Bearer 값) 0건, 픽스처는 `userNN`/`User NN`/`example.com`으로 익명화 확인; `probe-out*`은 커밋된 적이 없고 작업 트리에만 있던 사본 6개(캡처 토큰 포함)는 지웠다(`.gitignore`·`.dockerignore`가 `probe-out*/`를 막는다). 저장소에 남은 개인 식별 정보는 운영자 본인 것뿐이다(처리방침의 운영자 이름, 문서·테스트의 본인 42 id와 로그인).
+
 ## 6. 열린 문제
 
 1. **42 API 미확인 2건**(본인이 **피평가자**로 예약된 평가가 있을 때 프로브 재실행): 피평가자 쪽에서 corrector가 미리 보이는지(`"invisible"` 처리는 돼 있음 — 반대쪽은 확인됐다: corrector 쪽에서는 상대 팀이 `team` 없음·`correcteds` `"invisible"`로 숨겨지고 서버는 `team_id NULL`로 받는다, 2026-10-08), 42가 예약을 "이동"시키는지 "취소+재예약"으로 표현하는지(둘 다 처리는 돼 있음, 확인만 남음). `tools/intra-probe/README.md`.

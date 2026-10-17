@@ -6,7 +6,7 @@
 bin/
 dist/
 vendor/
-probe-out/
+probe-out*/
 deploy/
 docs/
 *.log
