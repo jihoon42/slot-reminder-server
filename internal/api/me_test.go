@@ -44,6 +44,45 @@ func countRows(t *testing.T, pool *store.Pool, where string) int {
 	return n
 }
 
+// The review account's campus is the seed's synthetic row (demo.CampusID),
+// not a 42 campus: /me and the login response leave campus_id out for it,
+// so the apps' settings screens do not show "campus -1". A real account's
+// campus is shown as before.
+func TestDemoAccountHasNoCampusId(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	if _, err := demo.Seed(ctx, pool, demo.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	h := New(Deps{DB: fakeDB{}, Queries: pool, Tx: pool, Version: "test", Auth: newAuthService(t, pool)})
+
+	rec, body := request(t, h, http.MethodPost, "/v1/auth/demo", "", `{"code":"review-code-2026"}`)
+	if rec.Code != 200 {
+		t.Fatalf("demo login: %d %s", rec.Code, rec.Body.String())
+	}
+	user, _ := body["user"].(map[string]any)
+	if _, has := user["campus_id"]; has || user["is_demo"] != true {
+		t.Errorf("login response user: %v", user)
+	}
+	token := body["session_token"].(string)
+	rec, body = request(t, h, http.MethodGet, "/v1/me", token, "")
+	if _, has := body["campus_id"]; rec.Code != 200 || has || body["is_demo"] != true {
+		t.Errorf("GET /me on the demo account: %d %v", rec.Code, body)
+	}
+	if n := countRows(t, pool, "intra_users WHERE id = -1 AND campus_id = -1"); n != 1 {
+		t.Errorf("the synthetic campus should stay on the row (the logtime marks hang on it): %d", n)
+	}
+
+	// A real account shows its 42 campus.
+	mustExec(t, pool, `INSERT INTO intra_users (id, login, campus_id) VALUES (100001, 'user01', 69)`)
+	mustExec(t, pool, `INSERT INTO users (id) VALUES (100001)`)
+	mustExec(t, pool, `INSERT INTO sessions (user_id, token_hash, platform, expires_at) VALUES (100001, $1, 'ios', now() + interval '1 day')`, auth.HashSecret("tok-real"))
+	rec, body = request(t, h, http.MethodGet, "/v1/me", "tok-real", "")
+	if rec.Code != 200 || body["campus_id"] != float64(69) || body["is_demo"] != false {
+		t.Errorf("GET /me on a real account: %d %v", rec.Code, body)
+	}
+}
+
 // The review account survives its own DELETE /me: the data is put back to
 // the seed, the session that asked is gone, and the next demo login works
 // (docs/architecture.md §5.7). A real account is deleted outright.

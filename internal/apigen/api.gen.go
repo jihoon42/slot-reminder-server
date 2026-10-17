@@ -827,6 +827,7 @@ type TimetableItemInput struct {
 
 // User defines model for User.
 type User struct {
+	// CampusId 42 campus id. Absent for the demo account, whose campus is the seed's synthetic one, not a 42 campus.
 	CampusId    *int      `json:"campus_id,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	DisplayName *string   `json:"display_name,omitempty"`
