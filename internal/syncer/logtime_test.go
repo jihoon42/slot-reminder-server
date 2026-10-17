@@ -106,6 +106,18 @@ func (h *harness) logtimeEngine() {
 	h.engine.now = func() time.Time { return h.now }
 }
 
+// campusAt is hh:mm on the campus day `days` from today (midnight in the
+// fixture user's campus zone, Asia/Seoul). The sessions these tests script
+// are anchored to campus days, never to the clock's time of day: a session
+// "an hour ago to half an hour ago" lands on two days when the tests run
+// between 00:30 and 01:00 KST, and the totals and row counts asserted below
+// would change with the time of day. Only the dates follow the clock: the
+// gates compare their stamps with the database's now().
+func (h *harness) campusAt(days, hh, mm int) time.Time {
+	n := h.now.In(seoul)
+	return time.Date(n.Year(), n.Month(), n.Day()+days, hh, mm, 0, 0, seoul)
+}
+
 func (h *harness) backdateLogtimeAttempt(d time.Duration) {
 	h.t.Helper()
 	if _, err := h.pool.Exec(context.Background(),
@@ -158,11 +170,7 @@ func TestLogtimeIsMirroredWhenEnabled(t *testing.T) {
 	if !ok || campus.TimeZone != "Asia/Seoul" {
 		t.Fatalf("fixture campus: %+v", campus)
 	}
-	n := h.now.In(seoul)
-	today := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, seoul)
-	at := func(days, hh, mm int) time.Time {
-		return today.AddDate(0, 0, days).Add(time.Duration(hh)*time.Hour + time.Duration(mm)*time.Minute)
-	}
+	at := h.campusAt
 	fx.Sessions = []intra.Location{
 		{ID: 1, BeginAt: at(-1, 22, 0), EndAt: ptr(at(0, 1, 0)), CampusID: campus.ID, Primary: true}, // crosses midnight: 2h yesterday, 1h today
 		{ID: 2, BeginAt: h.now.Add(-30 * time.Minute), CampusID: campus.ID, Primary: true},           // still open: counted up to now
@@ -202,7 +210,7 @@ func TestLogtimeIsMirroredWhenEnabled(t *testing.T) {
 		}
 	}
 	// The two hours before midnight are on yesterday, whatever the clock says now.
-	if yesterday := today.AddDate(0, 0, -1).Format(civilDate); rows[yesterday] < 7200 {
+	if yesterday := at(-1, 0, 0).Format(civilDate); rows[yesterday] < 7200 {
 		t.Errorf("yesterday %s: %d seconds, want at least 7200", yesterday, rows[yesterday])
 	}
 	st := h.state()
@@ -305,7 +313,8 @@ func TestFailedLogtimeReadIsNotTheSyncsFailure(t *testing.T) {
 	logs := h.captureLogs()
 	h.engine.o.Logtime = true
 	h.engine.now = func() time.Time { return h.now }
-	fx.Sessions = []intra.Location{{ID: 1, BeginAt: h.now.Add(-time.Hour), EndAt: ptr(h.now.Add(-30 * time.Minute))}}
+	// Yesterday 10:00-11:00 campus time: one day, 3600 s, at any time of day.
+	fx.Sessions = []intra.Location{{ID: 1, BeginAt: h.campusAt(-1, 10, 0), EndAt: ptr(h.campusAt(-1, 11, 0))}}
 
 	// /v2/me, asked for the campus, fails.
 	fx.FailNext("Me", &intra.Error{Kind: intra.KindTransient, Op: "GET /v2/me", Status: 502})
@@ -442,7 +451,8 @@ func TestLogtimePilotLoginsReadWithTheSwitchOff(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	fx := h.fake.fixture
-	fx.Sessions = []intra.Location{{ID: 1, BeginAt: h.now.Add(-time.Hour), EndAt: ptr(h.now.Add(-30 * time.Minute))}}
+	// Yesterday 10:00-11:00 campus time: one day, one row, at any time of day.
+	fx.Sessions = []intra.Location{{ID: 1, BeginAt: h.campusAt(-1, 10, 0), EndAt: ptr(h.campusAt(-1, 11, 0))}}
 
 	// Not a pilot: no /v2/me, no locations, the gate untouched.
 	h.engine = New(h.pool, h.fake, h.cipher, Options{Notifier: h.notifier, LogtimePilotLogins: map[string]bool{"someone-else": true}})
