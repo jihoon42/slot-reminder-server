@@ -199,7 +199,10 @@ func userResponse(u auth.User) apigen.User {
 		IsDemo:      u.IsDemo,
 		CreatedAt:   utc(u.CreatedAt),
 	}
-	if u.CampusID != nil {
+	// The review account sits in the seed's synthetic campus (a negative
+	// id, internal/demo.CampusID, there for the logtime marks), which is no
+	// 42 campus: the apps' settings screens must not show it as one.
+	if u.CampusID != nil && !u.IsDemo {
 		id := int(*u.CampusID)
 		out.CampusId = &id
 	}

@@ -38,6 +38,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	_ "time/tzdata" // the campus zone (me.json) in a scratch container as well
 )
 
 const pageSize = 100

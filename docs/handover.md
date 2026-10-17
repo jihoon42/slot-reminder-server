@@ -51,7 +51,7 @@ make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 
 확인 루틴: `curl localhost:8080/healthz` → 브라우저로 `http://localhost:8080/v1/auth/login?platform=ios` → `slotreminder://auth?code=…`의 code를 `POST /v1/auth/exchange {"code":…}` → 응답의 `session_token`으로 `GET /v1/me`, `GET /v1/me/agenda?from=…&to=…`, `GET /v1/me/notifications`. 워커 로그의 `msg=sync` 줄이 동기화 결과다(토큰은 절대 안 찍힌다; 운영은 `LOG_FORMAT=json`이라 `"msg":"sync"`로 찾는다).
 
-42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001).
+42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001). Go 없이 Docker만으로 전체(Postgres·가짜 42·마이그레이션·데모 시드·서버)를 띄우는 길은 `make demo-local`(`docker-compose.demo.yml`, README "로컬에서 돌려 보기"; 2026-10-17, 심사위원용). `scripts/demo-local-check.sh`가 데모 로그인·아젠다·가짜 42 로그인·첫 동기화를 curl로 확인한다.
 
 데모 계정(심사용, 42 불필요):
 
@@ -67,7 +67,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 
 | 항목 | 어디서 | 상태 |
 |---|---|---|
-| `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "Telecadeta"(2026-10-11까지의 이름은 "42 Slot Reminder (dev)"; `../ios/docs/release.md` §1). redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 주기적으로 만료**된다 — 로그인이 `intra_denied`로 실패하면 먼저 의심 | 사용자 보유(`.env`) |
+| `INTRA_CLIENT_ID`, `INTRA_CLIENT_SECRET` | 42 인트라 Settings → API, 앱 "Telecadeta"(2026-10-11까지의 이름은 "42 Slot Reminder (dev)"; `../ios/docs/release.md` §1). redirect URI에 `http://localhost:8080/v1/auth/callback`이 등록돼 있다. **시크릿은 28일마다 만료**된다(교체 주기 28일, 절차는 deploy.md §2·§10). 로그인이 `intra_denied`로 실패하거나 `check-sync.sh`가 "without a successful sync for 3 hours" 경보를 내면 먼저 의심 | 사용자 보유(`.env`) |
 | `STATE_HMAC_KEY`, `TOKEN_ENC_KEYS` | `make gen-keys` | 사용자 보유. **`TOKEN_ENC_KEYS`를 바꾸면 저장된 42 토큰을 못 풀어 재로그인 필요**(회전은 새 버전을 추가하는 방식, §8) |
 | `PUBLIC_BASE_URL`, `APP_RETURN_URL` | 운영에서는 compose가 `https://<DOMAIN>`으로 채운다(`deploy/.env`의 `DOMAIN=api.slotremind.com`); `APP_RETURN_URL`은 앱에 universal link가 생길 때까지 `slotreminder://auth` | 도메인 `slotremind.com`, A 레코드 `api` → `52.231.68.106`(2026-09-15) |
 | `POSTGRES_PASSWORD`, `ACME_EMAIL`, GHCR `read:packages` 토큰 | `deploy/.env`(VM에만, 커밋 금지), `docker login ghcr.io`(VM) | VM 만들 때 |
@@ -77,6 +77,8 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 | `DEMO_EXAM_NOTICES` | 기본 `false`. 데모 계정에 시험 알림 행을 만들지. 1.0 심사관은 재시드 뒤에 로그인하므로 기기 규칙으로는 못 막는다(deploy.md §12) | 1.0이 심사에서 완전히 빠진 뒤 `true` |
 
 `.env`와 `probe-out/`는 커밋 금지(둘 다 `.gitignore`). `probe-out/`에는 다른 학생들의 실제 데이터가 있다.
+
+**개인정보 점검(2026-10-17, 브랜치 `pre-submission`)**: 추적 파일 전부와 94개 커밋의 모든 트리·커밋 메시지를 프로브 캡처의 다른 카뎃 로그인 33개·사용자 id 33개·이름·이메일과 대조해 0건, 토큰 조각(64자 hex, `s4t2ud` 접두, Bearer 값) 0건, 픽스처는 `userNN`/`User NN`/`example.com`으로 익명화 확인; `probe-out*`은 커밋된 적이 없고 작업 트리에만 있던 사본 6개(캡처 토큰 포함)는 지웠다(`.gitignore`·`.dockerignore`가 `probe-out*/`를 막는다). 저장소에 남은 개인 식별 정보는 운영자 본인 것뿐이다(처리방침의 운영자 이름, 문서·테스트의 본인 42 id와 로그인).
 
 ## 6. 열린 문제
 
@@ -118,7 +120,7 @@ ICS 피드: `POST /v1/me/feeds {}` → 응답의 `url`(한 번만 보여 준다)
 ### §13-9 — 배포 (`docs/deploy.md`가 절차)
 
 - [x] 형태 결정: 작은 VM(1 vCPU / 1 GB, Ubuntu LTS, 서울·도쿄) + Docker Compose. `Dockerfile`(distroless, `slotreminder healthcheck`), CI `image` 잡(GHCR, amd64+arm64, `latest`·`sha-`·`v*`), `deploy/docker-compose.yml`(postgres·migrate·app·caddy·backup, 메모리 상한), `Caddyfile`, `.env.example`.
-- [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분).
+- [x] 백업·복구: `deploy/backup.sh` 일 1회 + 14개 보존, `fetch-backup.sh` 주 1회 맥 복사, 복구 연습(새 DB·덮어쓰기) 완료. 경보 `deploy/check-sync.sh`(healthz·컨테이너·`sync_states` 10분; 2026-10-17부터 3시간 성공 없음도, VM 사본 교체는 아래 "pre-submission 배포 뒤 확인").
 - [x] VM 만들기: Azure Korea Central, Ubuntu 24.04, 2 vCPU / 1 GB, `azureuser@52.231.68.106`(2026-09-15). `docs/deploy.md` §3(스왑·ufw·Docker·로그 회전)까지 적용; GHCR 로그인은 사용자 터미널에서.
 - [x] `api.slotremind.com` A 레코드 → `52.231.68.106`(TTL 300).
 - [x] `deploy/`를 `~/slotreminder`로 복사, `.env`는 VM에서 생성(`STATE_HMAC_KEY`·`TOKEN_ENC_KEYS`·`POSTGRES_PASSWORD`는 VM 안에서만 만들어짐; `INTRA_CLIENT_ID/SECRET`은 사용자가 직접).
@@ -322,6 +324,15 @@ docker compose exec -T postgres psql -U slotreminder -d slotreminder -c "SELECT 
 - [ ] 정리 작업(시작 1분 뒤 첫 실행): `docker compose logs --since 5m app | grep '"msg":"cleanup"'` 줄에 `exams` 필드가 있다(끝난 지 7일이 지난 시험이 생기면 그 수).
 - [ ] 개인정보 처리방침: `/privacy`의 시행일이 두 언어 모두 2026년 10월 22일이고, 개정 안내 줄에 접속 시간과 시험 신청 항목이, 1항에 "이용자를 대신해 42에서 받아 오는 시험 신청 정보"가, 3항에 "시험이 끝난 뒤 7일"이 보이는지.
 - [ ] 전체 켜기(2026-10-22 이후, iOS 1.1 출시에 맞춰): `.env`에 `EXAMS_ENABLED=true` → `docker compose up -d app` → `worker started`에 `exams=true` → 여섯 시간 안에 다른 계정의 `"msg":"sync"` 줄에도 `exams_call=true`, DB 질의의 `failed_users`가 0. 그러면 §6-18을 지운다.
+
+### pre-submission 배포 뒤 확인 (2026-10-17, 심사 동결 해제 뒤)
+
+브랜치 `pre-submission`(마이그레이션 없음). 1.0 App Store 심사가 끝날 때까지 운영 서버에는 배포하지 않는다.
+
+- [ ] PR 머지 → CI `image` 잡 → VM에서 `docker compose pull && docker compose up -d` → `app: healthy`.
+- [ ] 데모: `POST /v1/auth/demo` 세션으로 `GET /v1/me`에 `campus_id`가 없는지(`is_demo: true`), 두 앱의 설정 화면에 "캠퍼스 -1"이 안 보이는지. 운영자 계정에는 `campus_id: 69` 그대로.
+- [ ] 경보 스크립트 교체: 맥에서 `scp deploy/check-sync.sh azureuser@api.slotremind.com:~/slotreminder/` 뒤 VM에서 `~/slotreminder/check-sync.sh; echo $?` → 출력 없이 0. 다음 cron 회차의 `check-sync.log`도 조용한지.
+- [ ] 42 클라이언트 시크릿 28일 교체 알림을 달력에 넣었는지(deploy.md §2), 운영 `.env`에 `LOGTIME_*`·`EXAMS_*`·`DEMO_EXAM_NOTICES` 줄이 `deploy/.env.example`과 같은 이름으로 있는지.
 
 ### 앱이 붙을 때
 

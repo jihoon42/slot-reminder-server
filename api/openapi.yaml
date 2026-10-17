@@ -874,7 +874,7 @@ components:
         login: { type: string }
         display_name: { type: string }
         image_url: { type: string, format: uri }
-        campus_id: { type: integer }
+        campus_id: { type: integer, description: "42 campus id. Absent for the demo account, whose campus is the seed's synthetic one, not a 42 campus." }
         timezone: { type: string, example: Asia/Seoul }
         locale: { $ref: "#/components/schemas/Locale" }
         is_demo: { type: boolean }

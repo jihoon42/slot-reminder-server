@@ -25,11 +25,11 @@ flowchart LR
 | `Caddyfile` | `{$DOMAIN}` → `app:8080`, Let's Encrypt 자동, JSON 접근 로그. 경로 규칙은 없다 — 개인정보 처리방침·지원 페이지(`/privacy`, `/support`)도 앱이 서빙한다(`internal/api/site/`의 HTML을 바이너리에 임베드; 바꾸면 이미지 재배포가 곧 반영이다) |
 | `.env.example` | `.env`의 견본. `DATABASE_URL`·`PUBLIC_BASE_URL`·`LISTEN_ADDR`·`TRUST_PROXY`·`LOG_FORMAT`은 compose가 채우므로 여기엔 없다 |
 | `backup.sh` | backup 컨테이너 안에서 도는 루프: 시작 시 1회 + 매일 `BACKUP_HOUR`(`TZ`) → `backups/slotreminder-YYYYMMDD-HHMM.dump`(custom 포맷, 압축), `latest.dump` 링크, `BACKUP_KEEP`개 보존 |
-| `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음. 문제 있을 때만 출력하고 1로 끝난다 |
+| `check-sync.sh` | cron용 경보: `/healthz` 200, 컨테이너 전부 healthy, 10분 이상 밀린 동기화 없음, 일시정지가 아닌 계정 중 3시간 넘게 성공한 동기화가 없는 행 없음(반복 실패를 잡는다. 실패한 동기화는 백오프로 다시 예약되므로 밀린 행으로는 안 보인다, 2026-10-17). 문제 있을 때만 출력하고 1로 끝난다 |
 | `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사, 최근 8개만 보존 |
 | `fetch-backup.launchd.plist` | 위 스크립트를 월요일 09:00에 돌리는 macOS LaunchAgent 견본(`__REPO__`·`__HOST__`·`__HOME__` 치환) |
 
-이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다).
+이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다). `Dockerfile`의 `fake-intra` 타깃(`--target fake-intra`)은 로컬 데모 스택(`docker-compose.demo.yml`, README) 전용이고 기본 타깃(배포 이미지)은 그대로다.
 
 ## 2. 준비 목록 (한 번)
 
@@ -38,7 +38,7 @@ flowchart LR
 | VM | Ubuntu 24.04 LTS, 1 GB RAM 이상, 디스크 20 GB 이상, 인바운드 22·80·443. 아키텍처는 amd64·arm64 아무거나(이미지가 둘 다). Azure면 아래 "Azure로 만들 때" |
 | 도메인 | `api.<도메인>` A 레코드(IPv6가 있으면 AAAA도) → VM 공인 IP. `up` 전에 전파돼 있어야 인증서가 나온다 |
 | GHCR 읽기 토큰 | GitHub → Settings → Developer settings → Personal access tokens (classic) → `read:packages`. 저장소가 private이라 패키지도 private이다 |
-| 42 앱 | 인트라 Settings → API → 앱 → redirect URI에 `https://api.<도메인>/v1/auth/callback` **추가**(localhost 것은 개발용으로 남긴다) |
+| 42 앱 | 인트라 Settings → API → 앱 → redirect URI에 `https://api.<도메인>/v1/auth/callback` **추가**(localhost 것은 개발용으로 남긴다). 클라이언트 시크릿은 **28일마다 만료**되므로 교체 주기도 28일이다: 만료 전에 인트라 앱 페이지에서 새 시크릿을 받아 `.env`의 `INTRA_CLIENT_SECRET`을 바꾸고 `docker compose up -d app`(사용자 재로그인은 필요 없다). 달력에 28일 반복 알림을 둔다. 놓치면 로그인이 `intra_denied`로 돌아오고 모든 계정의 토큰 갱신·앱 토큰 발급이 `invalid_client`로 실패해 `check-sync.sh`가 3시간 뒤 경보한다(§7, §10) |
 | 비밀 | 맥에서 `make gen-keys`(`STATE_HMAC_KEY`, `TOKEN_ENC_KEYS`), `openssl rand -base64 24`(`POSTGRES_PASSWORD`), `DEMO_CODE`(8자 이상) |
 
 `TOKEN_ENC_KEYS`는 운영용을 새로 만들고, 그 뒤로는 바꾸지 않는다(바꾸면 저장된 42 토큰을 못 풀어 전원 재로그인, `docs/handover.md` §5).
@@ -151,7 +151,7 @@ docker compose start app && docker compose ps
 
 ## 7. 경보
 
-- `check-sync.sh`를 10분마다: `crontab -e` → `MAILTO=you@example.com` 줄과 `*/10 * * * * /home/azureuser/slotreminder/check-sync.sh`. 메일 대신 웹훅이면 `… || curl -s -X POST <webhook> -d "slotreminder: $(…)"`처럼 감싼다. 검사 내용: `https://<DOMAIN>/healthz` 200, `docker compose ps`의 컨테이너 전부 healthy(migrate 제외), `sync_states`에 `next_sync_at`이 10분 이상 지난 행이 없음(architecture §10).
+- `check-sync.sh`를 10분마다: `crontab -e` → `MAILTO=you@example.com` 줄과 `*/10 * * * * /home/azureuser/slotreminder/check-sync.sh`. 메일 대신 웹훅이면 `… || curl -s -X POST <webhook> -d "slotreminder: $(…)"`처럼 감싼다. 검사 내용: `https://<DOMAIN>/healthz` 200, `docker compose ps`의 컨테이너 전부 healthy(migrate 제외), `sync_states`에 `next_sync_at`이 10분 이상 지난 행이 없음, 일시정지(`paused_reason`)가 아닌 계정 중 마지막 성공 동기화(`last_success_at`, 한 번도 없으면 가입 시각)가 3시간 이전인 행이 없음(architecture §10). 마지막 규칙이 반복 실패를 잡는다(2026-10-17): 실패한 동기화는 백오프(최대 1시간)로 다시 예약되므로 `next_sync_at`은 밀리지 않고, 성공 시각만 멈춘다. 경보 줄에는 사용자 수, 연속 실패 최대치, `last_error` 종류가 붙는다(엔진의 오류 문자열이라 토큰이나 다른 사용자의 정보는 들어가지 않는다). 스크립트를 고치면 VM에도 복사한다: 맥에서 `scp deploy/check-sync.sh azureuser@api.<도메인>:~/slotreminder/` 뒤 VM에서 한 번 손으로 돌려(`~/slotreminder/check-sync.sh; echo $?`) 출력 없이 0인지 본다.
 - 밖에서 한 번 더: UptimeRobot 같은 무료 감시로 `https://api.<도메인>/healthz` 5분 간격(선택). `/healthz`는 GET·HEAD 모두 200(UptimeRobot 기본 HEAD).
 - 디스크: 덤프는 사용자 수백 명이어도 수 MB, 로그는 daemon.json으로 회전. 가끔 `df -h`, `docker system prune -f`(옛 이미지 정리).
 
@@ -248,11 +248,11 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(docker compose 
 
 | 증상 | 확인 |
 |---|---|
-| 로그인이 `?error=intra_denied`로 돌아옴 | 42 클라이언트 시크릿 만료(`handover` §5). 인트라에서 새 시크릿 → `.env` → `docker compose up -d app` |
+| 로그인이 `?error=intra_denied`로 돌아옴 | 42 클라이언트 시크릿 만료(28일 주기, §2; `handover` §5). 인트라에서 새 시크릿 → `.env` → `docker compose up -d app` |
 | 인증서가 안 나옴 / 443 응답 없음 | DNS가 VM IP를 가리키는지, 80·443이 열렸는지, `docker compose logs caddy` |
 | `app`이 안 뜸 | `docker compose logs migrate`(마이그레이션 실패면 app은 시작하지 않는다), `docker compose logs app`(설정 오류는 시작 시 한꺼번에 나열된다) |
 | `app`이 재시작을 반복, 로그에 `APNs: … must be set together` / `APNS_KEY_P8: neither an existing file path nor base64` / `apns: key must be an ECDSA P-256 key` | `APNS_*` 네 줄이 일부만 있거나 base64가 깨졌다 — §9 "되돌리기" |
-| `sync` 경보 | `docker compose logs --since 30m app \| grep '"msg":"sync'`(운영 로그는 JSON); 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상 |
+| `sync` 경보 | `docker compose logs --since 30m app \| grep '"msg":"sync'`(운영 로그는 JSON); 42 API 429면 예산(architecture §1), `paused_reason=token_invalid`면 사용자 재로그인 대상. `without a successful sync for 3 hours`면 반복 실패다: 붙어 오는 `last_error`가 `invalid_client`(토큰 갱신·앱 토큰 발급 거부)면 42 클라이언트 시크릿 만료(§2의 28일 주기, 아래 `intra_denied` 줄과 같은 조치), 5xx·429면 인트라 장애나 예산(기다린다), 한 계정만이면 그 `user_id`의 `"msg":"sync failed"` 줄을 본다 |
 | 메모리 부족 | `docker stats`; 상한은 compose에 있다. 스왑이 잡혀 있는지 `free -m` |
 | 이미지 pull 실패 | `docker login ghcr.io` 다시(토큰 만료), 패키지가 private인지 |
 
