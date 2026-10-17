@@ -20,6 +20,29 @@
 | `tools/intra-probe/` | 42 API 가정 검증 CLI — `tools/intra-probe/README.md` |
 | `tools/fake-intra/` | 로컬 개발용 가짜 42 API (아래 "42 없이 돌리기") |
 
+## 로컬에서 돌려 보기 (42 계정 없이, Docker만)
+
+전체 스택을 이 저장소만으로 띄워 본다: PostgreSQL, 가짜 42 API(`tools/fake-intra`, 익명화 픽스처), 마이그레이션, 심사용 데모 계정 시드, 서버. 42 계정·OAuth 앱·APNs·FCM 키는 필요 없다(푸시는 보내지 않고 알림 행만 남는다). 필요한 것은 Docker(Compose v2 포함, Docker Desktop이면 그대로)와 8080·8484 포트.
+
+```sh
+make demo-local        # 이미지 빌드(처음 몇 분) → 기동 → scripts/demo-local-check.sh 가 curl 로 한 바퀴 돌고 결과를 찍는다
+make demo-local-down   # 정리(컨테이너와 데이터베이스 볼륨 삭제)
+```
+
+`make demo-local`이 끝나면 다음이 손에 있다.
+
+- **데모 계정**(앱 심사용과 같은 것, 42 없이): `POST /v1/auth/demo`에 코드 `telecadeta-demo`를 보내면 세션이 온다. 그 세션으로 `GET /v1/me`, `GET /v1/me/agenda?from&to`(시간표·일정·평가·열린 슬롯과 충돌), `GET /v1/me/notifications`, `GET /v1/me/logtime`, `GET /v1/me/exams?from&to`를 부른다. 데이터는 시드 시점(오늘) 기준이다.
+
+```sh
+curl -s localhost:8080/v1/auth/demo -H 'content-type: application/json' -d '{"code":"telecadeta-demo"}'
+curl -s "localhost:8080/v1/me/agenda?from=$(date -u +%Y-%m-%dT00:00:00Z)&to=$(date -u -v+7d +%Y-%m-%dT00:00:00Z)" -H 'authorization: Bearer <session_token>'   # Linux: date -u -d '+7 days'
+```
+
+- **가짜 42 로그인과 동기화**: 브라우저로 `http://localhost:8080/v1/auth/login?platform=ios`를 열면 가짜 인트라(`localhost:8484`)가 바로 승인하고 `slotreminder://auth?code=…`로 돌아온다(앱이 받을 URL이라 브라우저는 열지 못하지만 주소에 code가 있다). 그 code를 `POST /v1/auth/exchange {"code": …}`에 넣으면 세션이 오고, 워커가 10초 안에 그 사용자(`user01`)를 동기화해 평가·슬롯이 미러되고 알림이 계획된다(`GET /v1/me/sync`, `GET /v1/me/agenda`). `scripts/demo-local-check.sh`가 이 과정을 curl로 재현한다.
+- 서버 로그: `docker compose -f docker-compose.demo.yml logs -f app`(`msg=sync`, `msg="notify: planned"`). 페이지: `http://localhost:8080/privacy`, `/support`.
+
+구성은 `docker-compose.demo.yml` 하나다(프로젝트 이름 `slotreminder-demo`, 개발용 `docker-compose.yml`의 DB와 겹치지 않는다). 그 안의 키는 이 스택 전용 임시값이고, 서버 컨테이너는 가짜 인트라 컨테이너의 네트워크 네임스페이스에서 돌아 `localhost:8484`가 서버에게도 브라우저에게도 같은 가짜 42가 된다(42 로그인은 브라우저를 `INTRA_BASE_URL`로 보내므로). 8080이나 8484가 이미 쓰이고 있으면 그 프로세스를 멈추고 다시 `make demo-local`.
+
 ## 처음 한 번
 
 ```sh

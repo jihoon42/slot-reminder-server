@@ -6,7 +6,7 @@ VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X main.version=$(VERSION)
 
 .PHONY: build run vet test test-db check vendor generate generate-api generate-db \
-        db-up db-down migrate-up migrate-reset schema-test lint-spec gen-keys clean
+        db-up db-down demo-local demo-local-down migrate-up migrate-reset schema-test lint-spec gen-keys clean
 
 build:
 	$(GO) build -ldflags '$(LDFLAGS)' -o $(BIN) ./cmd/slotreminder
@@ -48,6 +48,16 @@ db-up:
 
 db-down:
 	docker compose down
+
+# The whole stack on this machine without a 42 account or any secret (README
+# "로컬에서 돌려 보기"): PostgreSQL, the fake intra, the migrations, the demo
+# seed and the server, all built from this tree, then a curl walk-through.
+demo-local:
+	docker compose -f docker-compose.demo.yml up --build -d --wait
+	scripts/demo-local-check.sh
+
+demo-local-down:
+	docker compose -f docker-compose.demo.yml down -v
 
 migrate-up: build
 	./$(BIN) migrate up

@@ -29,7 +29,7 @@ flowchart LR
 | `fetch-backup.sh` | 맥에서 실행: VM의 `latest.dump`를 `~/Backups/slotreminder/`로 복사, 최근 8개만 보존 |
 | `fetch-backup.launchd.plist` | 위 스크립트를 월요일 09:00에 돌리는 macOS LaunchAgent 견본(`__REPO__`·`__HOST__`·`__HOME__` 치환) |
 
-이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다).
+이미지는 `ghcr.io/jihoon42/slot-reminder-server`. CI(`.github/workflows/ci.yml`의 `image` 잡)가 `main` 푸시와 `v*` 태그마다 linux/amd64 + linux/arm64로 빌드해 `latest`·`sha-xxxxxxx`·`vX.Y.Z` 태그로 올린다. **VM에서는 빌드하지 않는다**(1 GB에서 Go 빌드는 무리고, 재현성도 이미지 쪽이 낫다). 이미지는 distroless·nonroot·6 MB, 컨테이너 HEALTHCHECK는 `slotreminder healthcheck`(자기 `/healthz`를 두드린다). `Dockerfile`의 `fake-intra` 타깃(`--target fake-intra`)은 로컬 데모 스택(`docker-compose.demo.yml`, README) 전용이고 기본 타깃(배포 이미지)은 그대로다.
 
 ## 2. 준비 목록 (한 번)
 

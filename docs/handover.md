@@ -51,7 +51,7 @@ make build && ./bin/slotreminder serve   # API + 워커(ROLE=all)
 
 확인 루틴: `curl localhost:8080/healthz` → 브라우저로 `http://localhost:8080/v1/auth/login?platform=ios` → `slotreminder://auth?code=…`의 code를 `POST /v1/auth/exchange {"code":…}` → 응답의 `session_token`으로 `GET /v1/me`, `GET /v1/me/agenda?from=…&to=…`, `GET /v1/me/notifications`. 워커 로그의 `msg=sync` 줄이 동기화 결과다(토큰은 절대 안 찍힌다; 운영은 `LOG_FORMAT=json`이라 `"msg":"sync"`로 찾는다).
 
-42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001).
+42 없이(오프라인, 데모 데이터): `go run ./tools/fake-intra` 띄우고 `INTRA_BASE_URL=http://localhost:8484`로 서버를 띄운다. 로그인은 자동 승인, 사용자는 `user01`(100001). Go 없이 Docker만으로 전체(Postgres·가짜 42·마이그레이션·데모 시드·서버)를 띄우는 길은 `make demo-local`(`docker-compose.demo.yml`, README "로컬에서 돌려 보기"; 2026-10-17, 심사위원용). `scripts/demo-local-check.sh`가 데모 로그인·아젠다·가짜 42 로그인·첫 동기화를 curl로 확인한다.
 
 데모 계정(심사용, 42 불필요):
 
